@@ -98,7 +98,7 @@ useMobileBack('settings', () => {
               },
             ]"
           >
-            <UiButton size="compact" variant="ghost" class="settings-more" aria-label="更多设置操作">
+            <UiButton size="compact" variant="secondary" class="settings-more" aria-label="更多设置操作">
               <UIcon name="i-tabler-dots" class="size-5" />
             </UiButton>
           </UDropdownMenu>
@@ -140,7 +140,7 @@ useMobileBack('settings', () => {
                 v-for="section in availableSettingsSections.filter((item) => item.group === group)"
                 :key="section.id"
                 class="settings-index-row"
-                variant="ghost"
+                variant="secondary"
                 color="neutral"
                 :ui="{ label: 'contents' }"
                 @click="ui.mobileSettingsPath.push(section.mobilePage)"

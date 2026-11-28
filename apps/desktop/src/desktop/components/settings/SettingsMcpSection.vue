@@ -87,7 +87,7 @@ async function copyConfig() {
           </UiButton>
         </template>
         <template v-else>
-          <UiButton v-if="connection?.error" variant="ghost" :disabled="busy" @click="setEnabled(false)"
+          <UiButton v-if="connection?.error" variant="secondary" :disabled="busy" @click="setEnabled(false)"
             >重置接入</UiButton
           >
           <UiButton v-if="!connection && error" variant="secondary" :disabled="busy" @click="refresh">重试</UiButton>

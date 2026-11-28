@@ -111,19 +111,18 @@ const speedLimitPreset = computed({
             @update:model-value="updateTaskStartInterval"
           />
         </div>
-        <div class="grid min-w-0 content-start gap-2">
+        <div class="settings-speed-limit grid min-w-0 content-start gap-2">
           <UiSelect v-model="speedLimitPreset" label="下载总限速" :options="globalSpeedLimitOptions" tall-menu />
           <UiTextField
             v-if="speedLimitPreset === 'custom'"
             :model-value="settingsGlobalSpeedLimitMb"
             label="全局下载限速（MB/s）"
-            placeholder="留空时不限速"
+            placeholder="不限速"
             :error="settingsGlobalSpeedLimitError ?? undefined"
             @update:model-value="updateGlobalSpeedLimit"
           />
         </div>
       </div>
-      <p class="settings-note">下载任务共享带宽上限。合并单独排队，每次处理 1 个。</p>
     </SettingsCard>
     <SettingsCard v-if="group === 'tasks'" title="重试与续传">
       <div class="settings-inline-grid settings-download-options">

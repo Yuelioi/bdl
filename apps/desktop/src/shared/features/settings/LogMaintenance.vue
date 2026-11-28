@@ -54,7 +54,7 @@ onMounted(refresh);
   <div class="grid min-w-0 gap-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <span>占用空间</span>
-      <UiButton variant="ghost" :disabled="loading || busy" @click="refresh">{{ loading ? '读取中' : '刷新用量' }}</UiButton>
+      <UiButton variant="secondary" :disabled="loading || busy" @click="refresh">{{ loading ? '读取中' : '刷新用量' }}</UiButton>
     </div>
     <UiInlineNotice v-if="error" tone="danger">{{ error }}</UiInlineNotice>
     <UiInlineNotice v-if="notice" tone="success">{{ notice }}</UiInlineNotice>

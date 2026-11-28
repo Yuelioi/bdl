@@ -92,7 +92,7 @@ const move = (kind: 'video' | 'audio', index: number, offset: number) => {
             />
             <div class="preference-actions">
               <UiButton
-                variant="ghost"
+                variant="secondary"
                 size="compact"
                 :disabled="disabled || index === 0"
                 :aria-label="`上移第 ${index + 1} 条视频偏好`"
@@ -100,7 +100,7 @@ const move = (kind: 'video' | 'audio', index: number, offset: number) => {
                 ><UIcon name="i-tabler-arrow-up"
               /></UiButton>
               <UiButton
-                variant="ghost"
+                variant="secondary"
                 size="compact"
                 :disabled="disabled || index === model.video.length - 1"
                 :aria-label="`下移第 ${index + 1} 条视频偏好`"
@@ -131,7 +131,7 @@ const move = (kind: 'video' | 'audio', index: number, offset: number) => {
             }}</span>
             <div class="preference-actions">
               <UiButton
-                variant="ghost"
+                variant="secondary"
                 size="compact"
                 :disabled="disabled || index === 0"
                 :aria-label="`上移第 ${index + 1} 条音频偏好`"
@@ -139,7 +139,7 @@ const move = (kind: 'video' | 'audio', index: number, offset: number) => {
                 ><UIcon name="i-tabler-arrow-up"
               /></UiButton>
               <UiButton
-                variant="ghost"
+                variant="secondary"
                 size="compact"
                 :disabled="disabled || index === model.audio.length - 1"
                 :aria-label="`下移第 ${index + 1} 条音频偏好`"

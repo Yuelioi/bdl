@@ -187,6 +187,9 @@
     margin-top: 0;
     min-width: 0;
   }
+  .platform-mobile .settings-speed-limit > .ui-form-field:last-child {
+    border-bottom: 0;
+  }
   .platform-mobile .settings-download-options .field-label label {
     color: var(--color-text);
     font-weight: 400;
@@ -210,7 +213,7 @@
   }
   .platform-mobile .settings-quality-options .ui-form-field {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 11rem;
+    grid-template-columns: calc(5 * var(--font-13) + var(--space-4)) minmax(0, 1fr);
     align-items: center;
     gap: 0.5rem;
   }

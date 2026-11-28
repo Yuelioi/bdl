@@ -164,7 +164,7 @@ const videoLabel = (quality: string) =>
 const audioLabel = (quality: string) =>
   audioQualityOptions.find((option) => option.value === quality)?.label ?? quality;
 const videoSummary = computed(() => {
-  if (settings.draft.quality === 'best') return videoOrdered.value ? '最佳可用按优先顺序选择。' : '';
+  if (settings.draft.quality === 'best') return '';
   if (settings.draft.quality === 'sdr')
     return videoOrdered.value
       ? '按优先顺序选择 SDR，不选择 HDR 或杜比视界。'
@@ -174,7 +174,7 @@ const videoSummary = computed(() => {
     : '仅下载 ' + videoLabel(settings.draft.quality) + '；没有时不创建任务。';
 });
 const audioSummary = computed(() => {
-  if (settings.draft.audio_quality === 'best') return audioOrdered.value ? '音质按优先顺序选择。' : '';
+  if (settings.draft.audio_quality === 'best') return '';
   return missingPolicy.value === 'lower'
     ? '优先 ' + audioLabel(settings.draft.audio_quality) + '；没有时允许使用其他可用音质。'
     : '仅下载 ' + audioLabel(settings.draft.audio_quality) + '；没有时不创建任务。';
@@ -190,7 +190,7 @@ const audioSummary = computed(() => {
         <div class="quality-choice">
           <UiSelect v-model="video" label="视频清晰度" :options="videoOptions" :disabled="disabled" />
           <UiButton
-            variant="ghost"
+            variant="secondary"
             size="compact"
             aria-label="清晰度优先顺序"
             :aria-pressed="videoEditorVisible"
@@ -202,7 +202,7 @@ const audioSummary = computed(() => {
         <div class="quality-choice">
           <UiSelect v-model="videoCodec" label="视频编码" :options="videoCodecOptions" :disabled="disabled" />
           <UiButton
-            variant="ghost"
+            variant="secondary"
             size="compact"
             aria-label="视频编码优先顺序"
             :aria-pressed="videoCodecVisible"
@@ -217,7 +217,7 @@ const audioSummary = computed(() => {
         <div class="quality-choice">
           <UiSelect v-model="audio" label="音频质量" :options="audioOptions" :disabled="disabled" />
           <UiButton
-            variant="ghost"
+            variant="secondary"
             size="compact"
             aria-label="音质优先顺序"
             :aria-pressed="audioEditorVisible"
@@ -229,7 +229,7 @@ const audioSummary = computed(() => {
         <div class="quality-choice">
           <UiSelect v-model="audioCodec" label="音频编码" :options="audioCodecOptions" :disabled="disabled" />
           <UiButton
-            variant="ghost"
+            variant="secondary"
             size="compact"
             aria-label="音频编码优先顺序"
             :aria-pressed="audioCodecVisible"
@@ -249,14 +249,13 @@ const audioSummary = computed(() => {
       />
     </div>
     <div
-      v-if="videoSummary || audioSummary || videoCodecOrdered || audioCodecOrdered"
+      v-if="videoSummary || audioSummary"
       class="quality-summary"
       role="status"
       aria-live="polite"
     >
       <p v-if="videoSummary">{{ videoSummary }}</p>
       <p v-if="audioSummary">{{ audioSummary }}</p>
-      <p v-if="videoCodecOrdered || audioCodecOrdered">先选画质或音质，同档位按编码顺序选择。</p>
     </div>
     <MediaPreferenceEditor
       v-if="videoEditorVisible || audioEditorVisible || videoCodecVisible || audioCodecVisible"
@@ -321,5 +320,15 @@ const audioSummary = computed(() => {
 
 .quality-choice > :deep(button) {
   margin-bottom: var(--space-4);
+}
+
+@media (width <= 600px) {
+  .platform-mobile .quality-choice {
+    align-items: center;
+  }
+
+  .platform-mobile .quality-choice > :deep(button) {
+    margin-bottom: 0;
+  }
 }
 </style>

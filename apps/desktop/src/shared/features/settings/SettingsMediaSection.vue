@@ -10,7 +10,7 @@ const { form } = defineProps<{ form: SettingsForm }>();
   <SettingsCard title="影音偏好">
     <template #title-actions>
       <UPopover :content="{ align: 'start', sideOffset: 6, collisionPadding: 12 }">
-        <UiIconButton icon="?" label="画质与编码说明" size="compact" variant="ghost" />
+        <UiIconButton icon="?" label="画质与编码说明" size="compact" variant="secondary" />
         <template #content>
           <section class="quality-help" aria-label="画质与编码说明">
             <h4>档位与优先顺序</h4>

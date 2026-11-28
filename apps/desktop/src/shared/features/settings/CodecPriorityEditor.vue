@@ -32,7 +32,7 @@ const move = (index: number, offset: number) => {
         <span class="codec-name">{{ options.find((option) => option.value === value)?.label ?? value }}</span>
         <div class="codec-actions">
           <UiButton
-            variant="ghost"
+            variant="secondary"
             size="compact"
             :disabled="disabled || index === 0"
             :aria-label="`上移第 ${index + 1} 条${label}`"
@@ -40,7 +40,7 @@ const move = (index: number, offset: number) => {
             ><UIcon name="i-tabler-arrow-up"
           /></UiButton>
           <UiButton
-            variant="ghost"
+            variant="secondary"
             size="compact"
             :disabled="disabled || index === model.length - 1"
             :aria-label="`下移第 ${index + 1} 条${label}`"

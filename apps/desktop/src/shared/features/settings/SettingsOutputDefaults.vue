@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useUiStore } from '../../stores/ui';
 import UiButton from '../../ui/Button.vue';
+import UiIconButton from '../../ui/IconButton.vue';
 import UiSelect from '../../ui/Select.vue';
 import NamingTemplatePicker from '../../ui/NamingTemplatePicker.vue';
 import SettingsCard from './SettingsCard.vue';
@@ -55,7 +56,7 @@ const disabled = computed(() => settings.loading || settings.saving);
         :disabled="disabled"
       />
       <UPopover>
-        <UiButton variant="ghost" aria-label="重名处理说明"><UIcon name="i-tabler-help" /></UiButton>
+        <UiIconButton icon="?" label="重名处理说明" />
         <template #content
           ><p class="max-w-72 m-0 p-3 text-xs text-(--color-muted)">{{ settingsDuplicateDescription }}</p></template
         >

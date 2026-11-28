@@ -153,7 +153,7 @@ onActivated(focusRequestedFfmpeg);
             <UiInlineNotice v-else-if="settings.notice" :tone="settings.notice.tone">{{ settings.notice.message }}</UiInlineNotice>
           </div>
           <footer v-if="hasDraftActions" class="settings-footer">
-            <UiButton variant="ghost" :disabled="settings.loading || settings.saving" @click="restoreOpen = true">
+            <UiButton variant="secondary" :disabled="settings.loading || settings.saving" @click="restoreOpen = true">
               <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
               恢复默认
             </UiButton>
@@ -161,7 +161,7 @@ onActivated(focusRequestedFfmpeg);
               <span v-if="settingsFormChanged" class="dirty-indicator" role="status">有未保存的修改</span>
               <UiButton
                 v-if="settingsFormChanged"
-                variant="ghost"
+                variant="secondary"
                 :disabled="settings.loading || settings.saving"
                 @click="resetSettingsDraft"
               >撤销</UiButton>

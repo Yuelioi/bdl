@@ -42,7 +42,7 @@ const {
         >
       </div>
       <div v-if="desktopPaths && settings.draft.data_dir" class="settings-actions">
-        <UiButton variant="ghost" :disabled="settings.loading || settings.saving" @click="settings.clearDataDir"
+        <UiButton variant="secondary" :disabled="settings.loading || settings.saving" @click="settings.clearDataDir"
           >使用默认数据目录</UiButton
         >
       </div>

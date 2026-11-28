@@ -27,7 +27,7 @@ const emit = defineEmits<{
           health.ffmpeg.version ?? health.ffmpeg.message
         }}</span>
       </div>
-      <UiButton size="compact" variant="ghost" :disabled="checking" @click="emit('check')">重新检查</UiButton>
+      <UiButton size="compact" variant="secondary" :disabled="checking" @click="emit('check')">重新检查</UiButton>
     </header>
     <p v-if="health?.ffmpeg.path" class="m-0 break-all text-xs text-(--color-muted)">
       {{ health.ffmpeg.source === 'configured' ? '指定路径' : '系统路径' }}：{{ health.ffmpeg.path }}
@@ -42,7 +42,7 @@ const emit = defineEmits<{
       <UiButton
         v-if="health.ffmpeg.source === 'configured'"
         size="compact"
-        variant="ghost"
+        variant="secondary"
         @click="emit('useSystemFfmpeg')"
       >
         使用系统版本
