@@ -15,8 +15,9 @@ const props = defineProps<{
   visibleItemIds?: string[];
   query?: string;
   disabled?: boolean;
+  canOpenVideo?: boolean;
 }>();
-const emit = defineEmits<{ toggle: [ids: string[]] }>();
+const emit = defineEmits<{ toggle: [ids: string[]]; openVideo: [url: string] }>();
 const queue = useQueueStore();
 const ui = useUiStore();
 const media = computed(() => sourceMediaByPart(props.source));
@@ -72,11 +73,17 @@ watch(
 function toggle(node: CollectionTreeNode) {
   if (!props.disabled && node.partIds.length) emit('toggle', node.partIds);
 }
+function activateVideo(node: CollectionTreeNode) {
+  const url = details(node)?.url;
+  if (props.canOpenVideo && url) emit('openVideo', url);
+  else toggle(node);
+}
 function select(event: Event, node: CollectionTreeNode) {
   event.preventDefault();
   if (props.disabled) return;
   const original = (event as CustomEvent<{ originalEvent: Event }>).detail?.originalEvent;
-  if (node.kind === 'video' || !node.children?.length || (original instanceof KeyboardEvent && original.key === ' '))
+  if (node.kind === 'video' && !(original instanceof KeyboardEvent && original.key === ' ')) activateVideo(node);
+  else if (!node.children?.length || (original instanceof KeyboardEvent && original.key === ' '))
     toggle(node);
   else if (original instanceof KeyboardEvent && original.key === 'Enter') {
     expanded.value = expanded.value.includes(node.id)
@@ -116,6 +123,8 @@ function select(event: Event, node: CollectionTreeNode) {
           :selected="treeSelection(item.partIds, selected) === true"
           :indeterminate="treeSelection(item.partIds, selected) === 'indeterminate'"
           :disabled="disabled"
+          :opens-detail="canOpenVideo && Boolean(details(item)?.url)"
+          @open-detail="activateVideo(item)"
           :playable="Boolean(details(item)?.url || completed(item))"
           :playback-label="`${completed(item) ? '播放本地文件' : '播放'} ${item.label}`"
           @click.stop

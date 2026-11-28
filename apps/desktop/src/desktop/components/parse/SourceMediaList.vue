@@ -23,8 +23,9 @@ const props = defineProps<{
   label?: string;
   compact?: boolean;
   hideSelectionCount?: boolean;
+  canOpenVideo?: boolean;
 }>();
-const emit = defineEmits<{ toggle: [id: string]; toggleAll: [] }>();
+const emit = defineEmits<{ toggle: [id: string]; toggleAll: []; openVideo: [url: string] }>();
 const queue = useQueueStore();
 const ui = useUiStore();
 const selected = computed(() => new Set(props.selectedIds));
@@ -161,6 +162,8 @@ async function play(entry: (typeof entries.value)[number]) {
         :size-label="compact ? null : entry.size"
         :selected="entry.selected"
         :disabled="disabled"
+        :opens-detail="canOpenVideo && Boolean(entry.details?.url)"
+        @open-detail="entry.details?.url && emit('openVideo', entry.details.url)"
         :playable="Boolean(entry.completed || entry.details?.url)"
         :playback-label="entry.completed ? `播放本地文件 ${entry.title}` : `播放 ${entry.title}`"
         @toggle="!disabled && emit('toggle', entry.id)"

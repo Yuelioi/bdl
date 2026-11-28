@@ -7,7 +7,6 @@ import ParseDownloadPlanner from '../../shared/features/parse/ParseDownloadPlann
 import ParseBatchWorkspace from '../components/parse/ParseBatchWorkspace.vue';
 import ParseResultWorkspace from '../components/parse/ParseResultWorkspace.vue';
 import { useParsePage } from '../../shared/features/parse/useParsePage';
-import { sourcePartCount } from '../../shared/features/parse/parseResultTree';
 import { useUiStore } from '../../shared/stores/ui';
 const {
   parse,
@@ -20,7 +19,6 @@ const {
   pasteSingleInput,
   pasteInput,
   downloadSelected,
-  openAllDownloadSettings,
   runNoticeAction,
 } = useParsePage();
 const ui = useUiStore();
@@ -31,11 +29,6 @@ const sourceBusy = computed(() => {
   const id = result.value?.source.id;
   return Boolean(id && (parse.loadingBySource[id] || parse.pacedParsingBySource[id]));
 });
-const downloadAllSourceId = computed(() => {
-  const source = result.value;
-  return source && (source.source.has_more || sourcePartCount(source) > 0) ? source.source.id : undefined;
-});
-
 watch(activeStage, (stage) => {
   if (ui.activeTab !== 'parse') return;
   const destination = stage === 'content' ? resultNavigation.value : inputHeading.value;
@@ -100,15 +93,7 @@ watch(activeStage, (stage) => {
         <ParseBatchWorkspace v-if="parse.isBatch" embedded inline-download @download="downloadSelected" />
         <ParseResultWorkspace v-else />
       </template>
-      <ParseDownloadPlanner ref="download-planner" :inline="activeStage === 'content'">
-        <template v-if="downloadAllSourceId" #download-scope="{ busy }">
-          <UiButton
-            variant="secondary"
-            :disabled="busy || sourceBusy"
-            @click="openAllDownloadSettings(downloadAllSourceId)"
-          >下载全部</UiButton>
-        </template>
-      </ParseDownloadPlanner>
+      <ParseDownloadPlanner ref="download-planner" :inline="activeStage === 'content'" />
     </section>
   </section>
 </template>

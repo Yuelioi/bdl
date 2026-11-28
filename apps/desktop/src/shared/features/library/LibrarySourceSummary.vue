@@ -3,7 +3,7 @@ import { ref, watch } from 'vue';
 import type { LibraryContentSource } from '../../api/dto';
 import { coverUrl } from '../../utils/coverUrl';
 import ExternalLinkButton from '../../ui/ExternalLinkButton.vue';
-const props = defineProps<{ folder: LibraryContentSource; total: number; loading?: boolean }>();
+const props = defineProps<{ folder: LibraryContentSource; total: number | null; video?: boolean; loading?: boolean }>();
 const failed = ref(false);
 watch(
   () => props.folder.cover_url,
@@ -24,11 +24,11 @@ watch(
     /></span>
     <div class="folder-summary-copy">
       <h2 :title="folder.title">
-        <ExternalLinkButton :href="folder.source_url" :label="`在 Bilibili 打开 ${folder.title}`">{{
-          folder.title
-        }}</ExternalLinkButton>
+        <ExternalLinkButton class="folder-title-link" :href="folder.source_url" :label="`在 Bilibili 打开 ${folder.title}`">
+          <span class="folder-title-text">{{ folder.title }}</span>
+        </ExternalLinkButton>
       </h2>
-      <p>{{ folder.owner_name || 'Bilibili' }} · {{ loading ? '正在加载…' : `共 ${total} 个视频` }}</p>
+      <p>{{ folder.owner_name || 'Bilibili' }}<template v-if="loading || total != null"> · {{ loading ? '正在加载…' : video ? `共 ${total} P` : `共 ${total} 个视频` }}</template></p>
     </div>
   </div>
 </template>
@@ -69,8 +69,21 @@ watch(
   overflow: hidden;
   font-size: var(--font-14);
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.folder-title-link {
+  max-width: 100%;
+  color: var(--color-text-strong);
+  font-size: var(--font-14);
+  font-weight: 600;
+}
+
+.folder-title-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .folder-summary-copy p {

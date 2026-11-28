@@ -5,7 +5,7 @@ import { hasCollectionSections } from '../../../shared/features/parse/collection
 import ParseResultListMobile from '../parse/ParseResultListMobile.vue';
 import MobilePagination from '../MobilePagination.vue';
 import UiButton from '../../../shared/ui/Button.vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useMobileBack } from '../../app/useMobileBack';
 import MobileListActions from '../MobileListActions.vue';
 import MobileListSearch from '../MobileListSearch.vue';
@@ -13,23 +13,30 @@ import UiCheckbox from '../../../shared/ui/Checkbox.vue';
 import UiEmptyState from '../../../shared/ui/EmptyState.vue';
 import UiInlineNotice from '../../../shared/ui/InlineNotice.vue';
 
+import ParseDownloadPlanner from '../../../shared/features/parse/ParseDownloadPlanner.vue';
 import SourceParseControls from '../../../shared/features/parse/SourceParseControls.vue';
-import MobileDownloadScope from '../MobileDownloadScope.vue';
 
 import { useLibraryFolderDetail } from '../../../shared/features/library/useLibraryFolderDetail';
 import type { LibraryContentSource } from '../../../shared/api/dto';
 const props = defineProps<{
   folder: LibraryContentSource;
+  backLabel: string;
   categoryLabel?: string;
   embedded?: boolean;
   loadingInitial?: boolean;
+  stoppingInitial: boolean;
+  initialOperationSource: string;
+  ensureFirstPage: () => Promise<string | undefined>;
 }>();
-const emit = defineEmits<{ back: []; download: []; downloadAll: [sourceId: string] }>();
+const emit = defineEmits<{ back: []; parseVideo: [url: string]; start: []; stopInitial: [] }>();
 const {
   parse,
+  subscribedCollection,
   pageSize,
   currentPage,
   source,
+  items,
+  canOpenVideo,
 
   totalCount,
   pageItems,
@@ -43,18 +50,21 @@ const {
   activeError,
   activeErrorDetail,
   hasMore,
-  itemOwnerName,
+  rows,
   currentPageSelected,
   toggleItem,
   toggleCurrentPageSelection,
   clearSelection,
-  downloadSelected,
   parseAll,
   stopParsing,
   goToPage,
-} = useLibraryFolderDetail(props, () => emit('download'));
+} = useLibraryFolderDetail(props);
 const query = ref('');
 const searching = ref(false);
+watch(sourceId, () => {
+  searching.value = false;
+  query.value = '';
+});
 const searchOpen = computed({
   get: () => searching.value,
   set: (open: boolean) => {
@@ -67,11 +77,11 @@ useMobileBack('library', () => {
   searchOpen.value = false;
   return true;
 }, 1);
-const visibleItems = computed(() => {
+const visibleRows = computed(() => {
   const term = query.value.trim().toLocaleLowerCase();
   return term
-    ? pageItems.value.filter((item) => `${item.title} ${itemOwnerName(item)}`.toLocaleLowerCase().includes(term))
-    : pageItems.value;
+    ? rows.value.filter(row => `${row.title} ${row.meta}`.toLocaleLowerCase().includes(term))
+    : rows.value;
 });
 </script>
 <template>
@@ -83,17 +93,32 @@ const visibleItems = computed(() => {
         type="button"
         class="mobile-icon-button"
         v-if="!embedded"
-        aria-label="返回内容库"
+        :aria-label="backLabel"
         @click="emit('back')"
       >
         <UIcon name="i-tabler-arrow-left" />
       </UButton>
       <div class="mobile-detail-copy">
-        <h2>{{ categoryLabel || '内容库' }}</h2>
+        <h2>{{ subscribedCollection ? '合集详情' : categoryLabel || '内容库' }}</h2>
       </div>
-      <MobileListActions v-model:search-open="searchOpen" search-label="搜索本页视频" />
+      <MobileListActions v-if="source" v-model:search-open="searchOpen" search-label="搜索本页视频" />
     </header>
-    <LibrarySourceSummary :folder="folder" :total="totalCount" :loading="loadingInitial" />
+    <div class="folder-source-toolbar">
+      <LibrarySourceSummary :folder="folder" :total="source || folder.media_count ? totalCount : null" :video="source?.source.kind === 'video'" />
+      <div v-if="!subscribedCollection && (!source || hasMore || pacedParsing)" class="folder-parse-actions">
+        <span v-if="source" class="folder-loaded-count">已解析 {{ source.source.kind === 'video' ? items.length : source.source.loaded_count }} 项</span>
+        <SourceParseControls
+          :initial="!source"
+          :source-id="sourceId ?? initialOperationSource"
+          :has-more="hasMore"
+          :loading="loadingInitial || sourceRequestLoading"
+          :parsing-all="pacedParsing"
+          :stopping="loadingInitial ? stoppingInitial : pacedStopping"
+          @parse-all="source ? parseAll() : emit('start')"
+          @stop="loadingInitial ? emit('stopInitial') : stopParsing()"
+        />
+      </div>
+    </div>
     <MobileListSearch v-model="query" v-model:open="searchOpen" label="搜索本页视频" placeholder="搜索本页标题或作者" />
     <UiInlineNotice v-if="parse.notice" :tone="parse.notice.tone" :detail="parse.notice.detail">{{
       parse.notice.message
@@ -101,29 +126,46 @@ const visibleItems = computed(() => {
     <UiInlineNotice v-if="activeError" tone="danger" :detail="activeErrorDetail ?? undefined">{{
       activeError
     }}</UiInlineNotice>
-    <div v-if="loadingInitial" class="folder-loading" role="status">正在加载内容…</div>
-    <template v-else>
+    <template v-if="subscribedCollection && !source">
+      <span v-if="loadingInitial" role="status" class="text-sm text-(--color-muted)">正在加载合集内容…</span>
+      <UiButton v-else variant="secondary" class="self-start" @click="ensureFirstPage()">重新加载</UiButton>
+    </template>
+    <template v-if="source && !loadingInitial">
+      <div class="folder-selection-controls">
+        <UiCheckbox
+          :model-value="
+            currentPageSelected
+              ? true
+              : pageItems.some((item) => item.parts.some((part) => parse.activeSelection.includes(part.id)))
+                ? 'indeterminate'
+                : false
+          "
+          label="全选本页"
+          :disabled="loading"
+          @update:model-value="toggleCurrentPageSelection"
+        />
+        <UiButton v-if="selectedCount" class="folder-clear-selection" size="compact" variant="ghost" :disabled="loading" aria-label="清空选择" @click="clearSelection">
+          清空
+        </UiButton>
+      </div>
       <CollectionTree
-        v-if="source && hasCollectionSections(source)"
+        v-if="hasCollectionSections(source)"
         :source="source"
         :selected-ids="parse.activeSelection"
         :visible-item-ids="pageItems.map((item) => item.id)"
+        :can-open-video="canOpenVideo"
+        @open-video="emit('parseVideo', $event)"
         :disabled="loading"
         :query="query"
         @toggle="parse.togglePartIds(source.source.id, $event)"
       />
       <ParseResultListMobile
-        v-else-if="source && visibleItems.length"
+        v-else-if="visibleRows.length"
         roomy
-        :rows="
-          visibleItems.map((item) => ({
-            id: item.id,
-            title: item.title,
-            meta: itemOwnerName(item),
-            partIds: item.parts.map((part) => part.id),
-          }))
-        "
+        :rows="visibleRows"
         :source="source"
+        :can-parse-video="canOpenVideo"
+        @parse-video="emit('parseVideo', $event)"
         managing
         :selected-ids="parse.activeSelection"
         :disabled="loading"
@@ -142,9 +184,8 @@ const visibleItems = computed(() => {
         compact
         embedded
       />
-      <div v-if="totalCount > pageSize || hasMore || pacedParsing" class="folder-pagination">
+      <div v-if="totalCount > pageSize" class="folder-pagination">
         <MobilePagination
-          v-if="totalCount > pageSize"
           :page="currentPage"
           :total="totalCount"
           :items-per-page="pageSize"
@@ -152,64 +193,48 @@ const visibleItems = computed(() => {
           label="集合内容分页"
           @update:page="goToPage"
         />
-        <SourceParseControls
-          :source-id="sourceId ?? undefined"
-          :has-more="hasMore"
-          :loading="sourceRequestLoading"
-          :parsing-all="pacedParsing"
-          :stopping="pacedStopping"
-          @parse-all="parseAll"
-          @stop="stopParsing"
-        />
+
       </div>
-      <footer class="mobile-download-footer folder-download">
-        <div class="folder-selection-controls">
-          <UiCheckbox
-            :model-value="
-              currentPageSelected
-                ? true
-                : pageItems.some((item) => item.parts.some((part) => parse.activeSelection.includes(part.id)))
-                  ? 'indeterminate'
-                  : false
-            "
-            label="全选本页"
-            :disabled="loading"
-            @update:model-value="toggleCurrentPageSelection"
-          />
-          <UiButton v-if="selectedCount" class="folder-clear-selection" size="compact" variant="ghost" :disabled="loading" aria-label="清空选择" @click="clearSelection">
-            清空
-          </UiButton>
-        </div>
-        <div class="folder-download-actions" :class="{ split: source && (hasMore || totalCount > 1) }">
-          <UiButton
-            class="folder-download-action"
-            :variant="selectedCount ? 'primary' : 'secondary'"
-            :aria-label="`下载所选 (${selectedCount})`"
-            :disabled="loading || !selectedCount"
-            @click="downloadSelected"
-          >
-            <UIcon name="i-tabler-download" class="size-4" aria-hidden="true" />
-            {{ selectedCount ? `下载 ${selectedCount} 项` : '下载所选' }}
-          </UiButton>
-          <MobileDownloadScope
-            v-if="source && (hasMore || totalCount > 1)"
-            :disabled="loading"
-            @download="emit('downloadAll', source.source.id)"
-          />
-        </div>
-      </footer>
+
     </template>
+    <div class="mt-auto"><ParseDownloadPlanner inline :pending="!source" :ensure-first-page="ensureFirstPage" /></div>
   </section>
 </template>
 <style scoped>
+.folder-source-toolbar {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.folder-parse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+
+.folder-loaded-count {
+  margin-inline-end: auto;
+  color: var(--color-muted);
+  font-size: var(--font-12);
+  font-variant-numeric: tabular-nums;
+}
+
 .folder-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   color: var(--color-muted);
   font-size: var(--font-12);
   flex-shrink: 0;
+}
+
+.folder-pagination > .mobile-pagination {
+  width: auto;
+  flex: 1 0 auto;
 }
 
 .mobile-folder {
@@ -219,17 +244,6 @@ const visibleItems = computed(() => {
   gap: var(--space-8);
   min-height: 0;
   min-width: 0;
-}
-
-.folder-loading {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  color: var(--color-muted);
-}
-
-.folder-download {
-  flex-wrap: wrap;
 }
 
 .folder-selection-controls {
@@ -244,17 +258,4 @@ const visibleItems = computed(() => {
   min-height: 2.75rem;
 }
 
-.folder-download-actions {
-  display: flex;
-  margin-inline-start: auto;
-}
-
-.folder-download-action {
-  min-height: 2.75rem;
-}
-
-.folder-download-actions.split .folder-download-action {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
 </style>

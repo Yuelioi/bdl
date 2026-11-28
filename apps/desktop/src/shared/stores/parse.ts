@@ -234,6 +234,35 @@ export const useParseStore = defineStore('parse', {
         this.noticeTimer = null
       }
     },
+    async openLibraryVideo(input: string, isCurrent: () => boolean) {
+      const parent = this.activeSource?.source
+      if (!parent || !selectsWholePosts(parent.kind) || this.loadingBySource[parent.id] || this.pacedParsingBySource[parent.id]) return
+      const expandCollection = parent.kind !== 'collection' && parent.kind !== 'series'
+      const generation = this.createGeneration
+      const epoch = this.sourceEpochById[parent.id]
+      const operation = this.beginOperation(parent.id)
+      this.loadingBySource[parent.id] = true
+      this.clearNotice()
+      try {
+        const tree = await parseCreateSource({ input, fetch_streams: false, expand_video_collection: expandCollection }, operation)
+        if (!isCurrent() || !this.ownsSource(parent.id, generation, epoch) || this.activeSourceId !== parent.id) return
+        this.upsertSource(tree)
+        this.activeSourceId = tree.source.id
+        if (expandCollection && tree.source.kind === 'video') this.setNotice('该视频没有所属合集。', 'info')
+        else this.clearNotice()
+        return tree
+      } catch (error) {
+        if (isCurrent() && this.activeSourceId === parent.id && this.ownsSource(parent.id, generation, epoch) && !this.pacedParsingStopRequestedBySource[parent.id]) {
+          this.setNotice(errorMessage(error), 'danger', undefined, commandDiagnostic(error, `操作: 解析内容库视频\n来源: ${input}`))
+        }
+      } finally {
+        this.endOperation(parent.id, operation)
+        if (this.ownsSource(parent.id, generation, epoch)) {
+          this.loadingBySource[parent.id] = false
+          this.pacedParsingStopRequestedBySource[parent.id] = false
+        }
+      }
+    },
     async createSource(input?: string, options: { singleVideo?: boolean; expandVideoCollection?: boolean } = {}): Promise<boolean> {
       const inputs = splitParseInputs(input ?? this.input)
 

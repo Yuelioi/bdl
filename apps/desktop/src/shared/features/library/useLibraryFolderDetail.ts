@@ -3,25 +3,20 @@ import type { LibraryContentSource, NormalizedItem } from '../../api/dto';
 import { useParseStore } from '../../stores/parse';
 import { bilibiliVideoUrl } from '../../utils/bilibiliLinks';
 import { useSourceParsing } from '../parse/useSourceParsing';
-import { selectableParts } from '../parse/parseResultTree';
+import { selectableParts, selectsWholePosts } from '../parse/parseResultTree';
 
 export function useLibraryFolderDetail(
   props: { folder: LibraryContentSource; loadingInitial?: boolean },
-  onDownload: () => void,
 ) {
   const parse = useParseStore();
+  const subscribedCollection = computed(() => props.folder.kind === 'collected_favorite');
   const pageSize = 20;
   const currentPage = ref(1);
   const pageItemIds = ref<Record<number, string[]>>({});
   const failedCoverIds = ref<string[]>([]);
-  const source = computed(() => {
-    const activeSource = parse.activeSource;
-    const matches = props.folder.parsed_source_id
-      ? activeSource?.source.id === props.folder.parsed_source_id
-      : activeSource?.source.input === props.folder.source_url;
-    return !props.loadingInitial && matches ? activeSource : null;
-  });
+  const source = computed(() => parse.sources[props.folder.parsed_source_id ?? ''] ?? null);
   const parsing = useSourceParsing(source);
+  const canOpenVideo = computed(() => !!source.value && selectsWholePosts(source.value.source.kind));
   const { sourceId, activeLoading } = parsing;
   const items = computed(() => {
     const entries = source.value?.groups.flatMap((group) => group.items) ?? [];
@@ -32,6 +27,7 @@ export function useLibraryFolderDetail(
   const totalCount = computed(() => source.value?.source.kind === 'video' ? items.value.length : source.value?.source.total_count ?? props.folder.media_count);
   const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize)));
   const pageItems = computed(() => {
+    if (totalPages.value === 1) return items.value;
     const byId = new Map(items.value.map((item) => [item.id, item]));
     return (pageItemIds.value[currentPage.value] ?? []).flatMap((id) => {
       const item = byId.get(id);
@@ -54,6 +50,12 @@ export function useLibraryFolderDetail(
     selectableParts(item, source.value?.source.kind ?? 'unknown').map((part) => part.id);
   const itemOwnerName = (item: NormalizedItem): string =>
     item.owner_name?.trim() || props.folder.owner_name?.trim() || '未知 UP 主';
+  const rows = computed(() => pageItems.value.map(item => ({
+    id: item.id,
+    title: item.title,
+    meta: itemOwnerName(item),
+    partIds: itemPartIds(item),
+  })));
   const itemSelected = (item: NormalizedItem): boolean => {
     const partIds = itemPartIds(item);
     return partIds.length > 0 && partIds.every((partId) => selectedSet.value.has(partId));
@@ -75,14 +77,6 @@ export function useLibraryFolderDetail(
   };
   const clearSelection = () => {
     if (sourceId.value) parse.clearSelection(sourceId.value);
-  };
-  const downloadItem = (item: NormalizedItem) => {
-    if (!sourceId.value) return;
-    parse.selectPartIds(sourceId.value, itemPartIds(item), 'replace');
-    onDownload();
-  };
-  const downloadSelected = () => {
-    if (selectedCount.value > 0) onDownload();
   };
   const goToPage = async (targetPage: number) => {
     if (!sourceId.value || loading.value) return;
@@ -110,24 +104,24 @@ export function useLibraryFolderDetail(
   return {
     ...parsing,
     parse,
+    subscribedCollection,
     pageSize,
     currentPage,
     failedCoverIds,
     source,
+    canOpenVideo,
     items,
     totalCount,
     totalPages,
     pageItems,
     selectedCount,
     loading,
-    itemOwnerName,
+    rows,
     itemSelected,
     currentPageSelected,
     toggleItem,
     toggleCurrentPageSelection,
     clearSelection,
-    downloadItem,
-    downloadSelected,
     goToPage,
     formatDuration,
     bilibiliVideoUrl,

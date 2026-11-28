@@ -146,10 +146,15 @@ useMobileBack('parse', () => {
 
 .result-source-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
   flex-shrink: 0;
   padding-block: var(--space-4);
+}
+
+.result-source-row > .source-parse-controls {
+  flex-basis: 100%;
 }
 
 .result-source {

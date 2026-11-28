@@ -11,7 +11,6 @@ import MobileListSearch from '../components/MobileListSearch.vue';
 import UiPagination from '../components/MobilePagination.vue';
 import UiTabs from '../components/MobileTabs.vue';
 import LibraryFolderDetail from '../components/library/LibraryFolderDetail.vue';
-import ParseDownloadPlanner from '../../shared/features/parse/ParseDownloadPlanner.vue';
 import { useLibraryPage } from '../../shared/features/library/useLibraryPage';
 import { useMobileBack } from '../app/useMobileBack';
 const {
@@ -21,6 +20,8 @@ const {
   query,
   failedCoverIds,
   detailFolder,
+  detailDepth,
+  backLabel,
   detailLoading,
   activeCategory,
   categoryFilter,
@@ -29,9 +30,13 @@ const {
   visibleItems,
   load,
   openFolder,
+  openLibraryVideo,
   closeFolder,
-  openDownloadSettings,
-  openAllDownloadSettings,
+  startParsing,
+  ensureFirstPage,
+  stopInitial,
+  stoppingInitial,
+  initialOperationSource,
 } = useLibraryPage();
 const searching = ref(false);
 const searchOpen = computed({
@@ -66,15 +71,22 @@ useMobileBack('library', () => {
       </MobileListHeader>
       <UiTabs v-if="!detailFolder && account.profile.logged_in" v-model="categoryFilter" :tabs="categoryTabs" />
 
-      <LibraryFolderDetail
-        :category-label="activeCategory.label"
-        v-if="detailFolder"
-        :folder="detailFolder"
-        :loading-initial="detailLoading"
-        @back="closeFolder"
-        @download="openDownloadSettings"
-        @download-all="openAllDownloadSettings"
-      />
+      <KeepAlive v-if="detailFolder">
+        <LibraryFolderDetail
+          :key="detailDepth"
+          :category-label="detailDepth ? '解析结果' : activeCategory.label"
+          :back-label="backLabel"
+          :folder="detailFolder"
+          :loading-initial="detailLoading"
+          @back="closeFolder"
+          @parse-video="openLibraryVideo"
+          :stopping-initial="stoppingInitial"
+          :initial-operation-source="initialOperationSource"
+          @start="startParsing"
+          :ensure-first-page="ensureFirstPage"
+          @stop-initial="stopInitial"
+        />
+      </KeepAlive>
 
       <section v-else class="library-content" aria-labelledby="library-heading" :aria-busy="library.loading">
         <h1 id="library-heading" class="sr-only">{{ activeCategory.label }}</h1>
@@ -175,7 +187,6 @@ useMobileBack('library', () => {
         </footer>
       </section>
     </section>
-    <ParseDownloadPlanner ref="download-planner" />
   </section>
 </template>
 

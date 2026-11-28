@@ -20,8 +20,9 @@ const props = defineProps<{
   disabled?: boolean;
   managing?: boolean;
   roomy?: boolean;
+  canParseVideo?: boolean;
 }>();
-const emit = defineEmits<{ toggle: [id: string] }>();
+const emit = defineEmits<{ toggle: [id: string]; parseVideo: [url: string] }>();
 const menuEntry = ref<{ id: string; title: string; url?: string | null; selected: boolean } | null>(null);
 const menuOpen = ref(false);
 const selected = computed(() => new Set(props.selectedIds));
@@ -51,13 +52,19 @@ const entries = computed(() => {
     selected: row.partIds.length > 0 && row.partIds.every((id) => selected.value.has(id)),
   }));
 });
-function toggleCard(event: MouseEvent, id?: string) {
+type Entry = (typeof entries.value)[number];
+function activate(entry: Entry) {
+  if (props.disabled) return;
+  if (props.canParseVideo && entry.url) emit('parseVideo', entry.url);
+  else emit('toggle', entry.id);
+}
+function activateCard(event: MouseEvent, entry: Entry) {
   if (
     props.disabled ||
     (event.target instanceof Element && event.target.closest('button, input, a, label, [role="checkbox"]'))
   )
     return;
-  if (id) emit('toggle', id);
+  activate(entry);
 }
 </script>
 
@@ -69,7 +76,7 @@ function toggleCard(event: MouseEvent, id?: string) {
       class="mobile-result"
       :class="{ selected: entry.selected }"
       role="listitem"
-      @click="toggleCard($event, entry.id)"
+      @click="activateCard($event, entry)"
     >
       <UiCheckbox
         v-if="managing"
@@ -86,9 +93,9 @@ function toggleCard(event: MouseEvent, id?: string) {
         class="mobile-result-content"
         type="button"
         :disabled="disabled"
-        :aria-label="`${entry.selected ? '取消选择' : '选择'} ${entry.title}`"
-        :aria-pressed="entry.selected"
-        @click="emit('toggle', entry.id)"
+        :aria-label="`${canParseVideo && entry.url ? '进入' : entry.selected ? '取消选择' : '选择'} ${entry.title}`"
+        :aria-pressed="canParseVideo && entry.url ? undefined : entry.selected"
+        @click="activate(entry)"
       >
         <MediaArtwork class="result-cover" :src="entry.cover" />
         <span v-if="entry.index" class="result-index">{{ entry.index }}</span>
@@ -96,9 +103,11 @@ function toggleCard(event: MouseEvent, id?: string) {
           <strong>{{ entry.title }}</strong>
           <span v-if="!entry.index && entry.meta" class="result-author">{{ entry.meta }}</span>
         </span>
+        <span class="result-duration">{{ entry.duration == null ? '—' : formatDuration(entry.duration) }}</span>
+        <UIcon v-if="canParseVideo && entry.url" name="i-tabler-chevron-right" class="size-4 shrink-0 text-(--color-muted)" aria-hidden="true" />
       </UButton>
-      <span class="result-duration">{{ entry.duration == null ? '—' : formatDuration(entry.duration) }}</span>
       <UButton
+        v-if="!canParseVideo"
         variant="ghost"
         color="neutral"
         :ui="{ base: 'p-0', label: 'contents' }"
@@ -116,8 +125,8 @@ function toggleCard(event: MouseEvent, id?: string) {
     <slot />
   </MobileListCard>
   <MobileSheet v-model="menuOpen" title="视频操作" :description="menuEntry?.title">
-    <template v-if="menuEntry"
-      ><UiButton
+    <template v-if="menuEntry">
+      <UiButton
         :disabled="disabled"
         variant="secondary"
         @click="

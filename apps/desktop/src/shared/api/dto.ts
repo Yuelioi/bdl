@@ -536,6 +536,7 @@ export interface ParseRules {
 
 export type LibraryCategory = AccountLibraryFolderKind | 'watch_later';
 export type LibraryContentSource = Pick<AccountLibraryFolder, 'title' | 'source_url' | 'owner_name' | 'media_count'> & {
+  kind?: LibraryCategory;
   parsed_source_id?: string;
   cover_url?: string | null;
 };

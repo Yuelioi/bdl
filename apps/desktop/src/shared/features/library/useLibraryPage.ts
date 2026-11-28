@@ -1,11 +1,12 @@
-import { computed, onActivated, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue';
-import type { LibraryContentSource, LibraryCategory } from '../../api/dto';
+import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue';
+import type { LibraryContentSource, LibraryCategory, NormalizedSourceTree } from '../../api/dto';
 import type { ParseCancelReason } from '../../api/tauri';
 import { useAccountStore } from '../../stores/account';
 import { useLibraryStore } from '../../stores/library';
 import { useParseStore } from '../../stores/parse';
 import { useUiStore } from '../../stores/ui';
-import { bilibiliFavoriteCategoryUrl } from '../../utils/bilibiliLinks';
+import { bilibiliFavoriteCategoryUrl, bilibiliVideoUrl } from '../../utils/bilibiliLinks';
+import { sourceKindLabels } from '../parse/parseResultTree';
 
 export function useLibraryPage() {
   const account = useAccountStore();
@@ -15,8 +16,15 @@ export function useLibraryPage() {
   const query = ref('');
   const failedCoverIds = ref<string[]>([]);
   const detailFolder = ref<LibraryContentSource | null>(null);
+  const parents = ref<LibraryContentSource[]>([]);
+  const detailDepth = computed(() => parents.value.length);
+  const backLabel = computed(() => {
+    const id = parents.value.at(-1)?.parsed_source_id;
+    return id && parse.sources[id] ? `返回${sourceKindLabels[parse.sources[id].source.kind]}` : '返回内容库';
+  });
   const detailLoading = ref(false);
-  const downloadPlanner = useTemplateRef<{ openDialog: () => Promise<void>; openAllDialog: (sourceId: string) => Promise<void> }>('download-planner');
+  const initialOperationSource = computed(() => parents.value.at(-1)?.parsed_source_id ?? '__create__');
+  const stoppingInitial = ref(false);
   let detailRequestId = 0;
   let pageActive = false;
   const categories: Array<{
@@ -57,37 +65,92 @@ export function useLibraryPage() {
     await library.load(kind, targetPage);
   };
   const selectCategory = async (kind: LibraryCategory) => {
-    if (detailFolder.value || detailLoading.value) await closeFolder();
+    if (detailFolder.value || detailLoading.value) await clearFolder('library_folder_closed');
     query.value = '';
     await library.selectKind(kind);
   };
-  const loadFolder = async (item: LibraryContentSource, requestId: number) => {
-    const opened = await parse.createSource(item.source_url);
-    if (requestId !== detailRequestId) return;
-    if (opened && parse.activeSource) {
-      const resolved = parse.activeSource.source;
-      detailFolder.value = { ...item, title: resolved.title, parsed_source_id: resolved.id,
-        source_url: /^https?:\/\//.test(resolved.input) ? resolved.input : item.source_url };
+  const showDetail = (item: LibraryContentSource, tree: NormalizedSourceTree) => {
+    const resolved = tree.source;
+    parse.clearSelection(resolved.id);
+    detailFolder.value = { ...item, title: resolved.title, parsed_source_id: resolved.id,
+      source_url: /^https?:\/\//.test(resolved.input) ? resolved.input : item.source_url };
+  };
+  let firstPage: Promise<string | undefined> | undefined;
+  const loadFirstPage = async (item: LibraryContentSource, requestId: number) => {
+    const current = () => requestId === detailRequestId;
+    stoppingInitial.value = false;
+    detailLoading.value = true;
+    try {
+      const tree = parents.value.length
+        ? await parse.openLibraryVideo(item.source_url, current)
+        : await parse.createSource(item.source_url) && parse.activeSource;
+      if (!current() || !tree || stoppingInitial.value) return;
+      showDetail(item, tree);
+      return tree.source.id;
+    } finally {
+      if (current()) detailLoading.value = false;
     }
-    detailLoading.value = false;
-    if (opened) parse.clearNotice();
+  };
+  const ensureFirstPage = () => {
+    const item = detailFolder.value;
+    if (!item || item.parsed_source_id) return Promise.resolve(item?.parsed_source_id);
+    if (detailLoading.value && firstPage) return firstPage;
+    firstPage = loadFirstPage(item, ++detailRequestId);
+    return firstPage;
+  };
+  const startParsing = async () => {
+    const id = await ensureFirstPage();
+    if (id && detailFolder.value?.parsed_source_id === id && parse.sources[id]?.source.has_more) {
+      await parse.parseAllPages(id);
+    }
+  };
+  const stopInitial = () => {
+    stoppingInitial.value = true;
+    void parse.stopPacedParsing(initialOperationSource.value);
   };
   const openFolder = (item: LibraryContentSource) => {
-    const requestId = ++detailRequestId;
+    detailRequestId++;
+    stoppingInitial.value = false;
     detailFolder.value = item;
-    detailLoading.value = true;
     parse.clearNotice();
-    void loadFolder(item, requestId);
+    if (item.kind === 'collected_favorite') void ensureFirstPage();
   };
   const clearFolder = async (reason: ParseCancelReason) => {
+    const ownsWorkspace = detailLoading.value || detailFolder.value?.parsed_source_id || parents.value.length;
     detailRequestId += 1;
+    parents.value = [];
     detailFolder.value = null;
     detailLoading.value = false;
-    await parse.clearWorkspace(reason);
+    if (ownsWorkspace) await parse.clearWorkspace(reason);
   };
-  const closeFolder = () => clearFolder('library_folder_closed');
-  const openDownloadSettings = () => void downloadPlanner.value?.openDialog();
-  const openAllDownloadSettings = (sourceId: string) => void downloadPlanner.value?.openAllDialog(sourceId);
+  const openLibraryVideo = (url: string) => {
+    const folder = detailFolder.value;
+    if (!folder?.parsed_source_id) return;
+    const item = parse.sources[folder.parsed_source_id]?.groups.flatMap(group => group.items)
+      .find(entry => bilibiliVideoUrl(entry) === url);
+    if (!item) return;
+    parents.value.push(folder);
+    openFolder({
+      title: item.title,
+      source_url: url,
+      owner_name: item.owner_name,
+      cover_url: item.cover_url,
+      media_count: 1,
+    });
+  };
+  const closeFolder = async () => {
+    detailRequestId++;
+    if (!parents.value.length) return clearFolder('library_folder_closed');
+    if (detailLoading.value) stopInitial();
+    detailLoading.value = false;
+    const parent = parents.value.pop();
+    if (!parent?.parsed_source_id) return clearFolder('library_folder_closed');
+    const childId = detailFolder.value?.parsed_source_id;
+    parse.activeSourceId = parent.parsed_source_id;
+    detailFolder.value = parent;
+    parse.clearNotice();
+    if (childId) await parse.removeSource(childId);
+  };
   onMounted(() => {
     if (pageActive) return;
     pageActive = true;
@@ -124,6 +187,8 @@ export function useLibraryPage() {
     query,
     failedCoverIds,
     detailFolder,
+    detailDepth,
+    backLabel,
     detailLoading,
     activeCategory,
     activeCategoryUrl,
@@ -133,8 +198,12 @@ export function useLibraryPage() {
     visibleItems,
     load,
     openFolder,
+    openLibraryVideo,
     closeFolder,
-    openDownloadSettings,
-    openAllDownloadSettings,
+    startParsing,
+    ensureFirstPage,
+    stopInitial,
+    stoppingInitial,
+    initialOperationSource,
   };
 }

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import CollectionTree from '../../../shared/ui/CollectionTree.vue';
 import { hasCollectionSections } from '../../../shared/features/parse/collectionTree';
-import { computed } from 'vue';
 import SourceMediaList from '../parse/SourceMediaList.vue';
 import UiButton from '../../../shared/ui/Button.vue';
 import UiEmptyState from '../../../shared/ui/EmptyState.vue';
@@ -9,21 +8,28 @@ import UiInlineNotice from '../../../shared/ui/InlineNotice.vue';
 import UiPagination from '../../../shared/ui/Pagination.vue';
 import SelectionActionBar from '../../../shared/ui/SelectionActionBar.vue';
 import LibrarySourceSummary from '../../../shared/features/library/LibrarySourceSummary.vue';
+import ParseDownloadPlanner from '../../../shared/features/parse/ParseDownloadPlanner.vue';
 import SourceParseControls from '../../../shared/features/parse/SourceParseControls.vue';
 import SourceLoadStatus from '../parse/SourceLoadStatus.vue';
 import { useLibraryFolderDetail } from '../../../shared/features/library/useLibraryFolderDetail';
 import type { LibraryContentSource } from '../../../shared/api/dto';
 const props = defineProps<{
   folder: LibraryContentSource;
+  backLabel: string;
   embedded?: boolean;
   loadingInitial?: boolean;
+  stoppingInitial: boolean;
+  initialOperationSource: string;
+  ensureFirstPage: () => Promise<string | undefined>;
 }>();
-const emit = defineEmits<{ back: []; download: []; downloadAll: [sourceId: string] }>();
+const emit = defineEmits<{ back: []; parseVideo: [url: string]; start: []; stopInitial: [] }>();
 const {
   parse,
+  subscribedCollection,
   pageSize,
   currentPage,
   source,
+  canOpenVideo,
   sourceId,
   items,
   totalCount,
@@ -37,23 +43,14 @@ const {
   activeError,
   activeErrorDetail,
   hasMore,
-  itemOwnerName,
+  rows,
   toggleItem,
   toggleCurrentPageSelection,
   clearSelection,
-  downloadSelected,
   parseAll,
   stopParsing,
   goToPage,
-} = useLibraryFolderDetail(props, () => emit('download'));
-const rows = computed(() =>
-  pageItems.value.map((item) => ({
-    id: item.id,
-    title: item.title,
-    meta: itemOwnerName(item),
-    partIds: item.parts.map((part) => part.id),
-  })),
-);
+} = useLibraryFolderDetail(props);
 </script>
 <template>
   <section class="flex min-h-0 flex-1 flex-col gap-4" :aria-busy="loading">
@@ -64,27 +61,30 @@ const rows = computed(() =>
         icon="i-tabler-arrow-left"
         size="xs"
         @click="emit('back')"
-      >返回内容库</UButton>
+      >{{ backLabel }}</UButton>
     </div>
     <header
       class="library-folder-header flex min-w-0 items-center justify-between gap-4 border-b border-(--color-border) pb-4"
     >
-      <LibrarySourceSummary class="min-w-0 flex-1" :folder="folder" :total="totalCount" :loading="loadingInitial" />
-      <div v-if="!loadingInitial" class="source-function-toolbar">
+      <LibrarySourceSummary class="min-w-0 flex-1" :folder="folder" :total="source || folder.media_count ? totalCount : null" :video="source?.source.kind === 'video'" :loading="loadingInitial" />
+      <div class="source-function-toolbar">
         <SourceLoadStatus
+          v-if="source"
           :loaded="source?.source.kind === 'video' ? items.length : (source?.source.loaded_count ?? items.length)"
           :total="totalCount"
         />
         <SourceParseControls
-          :source-id="sourceId ?? undefined"
-          v-if="hasMore || pacedParsing"
+          v-if="!subscribedCollection && (!source || hasMore || pacedParsing)"
+          :initial="!source"
+          :source-id="sourceId ?? initialOperationSource"
           :has-more="hasMore"
-          :loading="sourceRequestLoading"
+          :loading="loadingInitial || sourceRequestLoading"
           :parsing-all="pacedParsing"
-          :stopping="pacedStopping"
-          @parse-all="parseAll"
-          @stop="stopParsing"
+          :stopping="loadingInitial ? stoppingInitial : pacedStopping"
+          @parse-all="source ? parseAll() : emit('start')"
+          @stop="loadingInitial ? emit('stopInitial') : stopParsing()"
         />
+        <UiButton v-if="subscribedCollection && !source && !loadingInitial" variant="secondary" @click="ensureFirstPage()">重新加载</UiButton>
       </div>
     </header>
 
@@ -105,6 +105,8 @@ const rows = computed(() =>
       :source="source"
       :selected-ids="parse.activeSelection"
       :visible-item-ids="pageItems.map((item) => item.id)"
+      :can-open-video="canOpenVideo"
+      @open-video="emit('parseVideo', $event)"
       :disabled="loading"
       @toggle="parse.togglePartIds(source.source.id, $event)"
     />
@@ -115,6 +117,8 @@ const rows = computed(() =>
       selection-label="全选本页"
       :source="source"
       :rows="rows"
+      :can-open-video="canOpenVideo"
+      @open-video="emit('parseVideo', $event)"
       :fallback-owner="folder.owner_name"
       :selected-ids="parse.activeSelection"
       hide-selection-count
@@ -129,7 +133,7 @@ const rows = computed(() =>
     />
 
     <UiEmptyState
-      v-else-if="!parse.notice && !activeError"
+      v-else-if="source && !parse.notice && !activeError"
       title="这个集合暂时没有内容"
       icon="i-tabler-folder-open"
       layout="stacked"
@@ -137,7 +141,7 @@ const rows = computed(() =>
       embedded
     />
 
-    <SelectionActionBar v-if="!loadingInitial" :selected-count="selectedCount" :total-count="totalCount">
+    <SelectionActionBar v-if="source" :selected-count="selectedCount" :total-count="totalCount">
       <template #leading>
         <div class="library-pagination-status">
           <span class="library-selection-count">已选 {{ selectedCount }} / {{ totalCount }}</span>
@@ -156,24 +160,9 @@ const rows = computed(() =>
         <UiButton v-if="selectedCount > 0" size="compact" variant="ghost" :disabled="loading" @click="clearSelection">
           取消选择
         </UiButton>
-        <UiButton
-          v-if="sourceId && totalCount"
-          variant="secondary"
-          :disabled="loading"
-          @click="emit('downloadAll', sourceId)"
-        >
-          下载全部
-        </UiButton>
-        <UiButton
-          :variant="selectedCount ? 'primary' : 'secondary'"
-          :aria-label="`下载所选 (${selectedCount})`"
-          :disabled="loading || selectedCount === 0"
-          @click="downloadSelected"
-        >
-          下载所选
-        </UiButton>
       </template>
     </SelectionActionBar>
+    <div class="mt-auto"><ParseDownloadPlanner inline :pending="!source" :ensure-first-page="ensureFirstPage" /></div>
   </section>
 </template>
 

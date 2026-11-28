@@ -20,8 +20,9 @@ const props = defineProps<{
   disabled?: boolean;
   playable?: boolean;
   playbackLabel?: string;
+  opensDetail?: boolean;
 }>();
-const emit = defineEmits<{ toggle: []; play: [] }>();
+const emit = defineEmits<{ toggle: []; play: []; openDetail: [] }>();
 const failed = ref(false);
 watch(
   () => props.cover,
@@ -29,13 +30,17 @@ watch(
     failed.value = false;
   },
 );
-function toggleCard(event: MouseEvent) {
+function activate() {
+  if (props.opensDetail) emit('openDetail');
+  else emit('toggle');
+}
+function activateCard(event: MouseEvent) {
   if (
     props.disabled ||
     (event.target instanceof Element && event.target.closest('button, input, a, label, [role="checkbox"]'))
   )
     return;
-  emit('toggle');
+  activate();
 }
 </script>
 
@@ -45,7 +50,7 @@ function toggleCard(event: MouseEvent) {
     :class="{ 'is-selected': selected, 'media-list-row-flat': flat, 'media-list-row-compact': compact }"
     :data-selected="Boolean(selected)"
     role="listitem"
-    @click="toggleCard($event)"
+    @click="activateCard($event)"
   >
     <div class="media-selection">
       <UiCheckbox
@@ -65,12 +70,12 @@ function toggleCard(event: MouseEvent) {
         loading="lazy"
         @error="failed = true"
       />
-      <UIcon v-else-if="!playable" name="i-tabler-video" class="cover-placeholder" aria-hidden="true" />
+      <UIcon v-else-if="opensDetail || !playable" name="i-tabler-video" class="cover-placeholder" aria-hidden="true" />
       <UButton
         variant="ghost"
         color="neutral"
         :ui="{ base: 'p-0', label: 'contents' }"
-        v-if="playable"
+        v-if="playable && !opensDetail"
         class="media-play"
         type="button"
         :aria-label="playbackLabel || `播放 ${title}`"
@@ -96,10 +101,10 @@ function toggleCard(event: MouseEvent) {
           :ui="{ base: 'p-0', label: 'contents' }"
           class="media-title"
           type="button"
-          :aria-label="`${selected ? '取消选择' : '选择'} ${title}`"
-          :aria-pressed="Boolean(selected)"
+          :aria-label="`${opensDetail ? '进入' : selected ? '取消选择' : '选择'} ${title}`"
+          :aria-pressed="opensDetail ? undefined : Boolean(selected)"
           :disabled="disabled"
-          @click="emit('toggle')"
+          @click="activate"
         >
           {{ title }}
         </UButton>
@@ -123,7 +128,8 @@ function toggleCard(event: MouseEvent) {
       <slot name="detail" />
       <slot name="facts" />
     </div>
-    <div v-if="$slots.actions" class="media-actions" @click.stop @keydown.stop><slot name="actions" /></div>
+    <UIcon v-if="opensDetail" name="i-tabler-chevron-right" class="media-actions size-4 text-(--color-muted)" aria-hidden="true" />
+    <div v-else-if="$slots.actions" class="media-actions" @click.stop @keydown.stop><slot name="actions" /></div>
   </article>
 </template>
 

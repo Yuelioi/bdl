@@ -2,7 +2,7 @@
 import { commandDiagnostic } from '../../utils/commandDiagnostic';
 import ErrorDetails from '../../ui/ErrorDetails.vue';
 import { open } from '@tauri-apps/plugin-dialog';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
 
 import type { SettingsSnapshot, DocumentTreeDirectory } from '../../api/dto';
 import { mobilePickExportDirectory } from '../../api/tauri';
@@ -22,13 +22,20 @@ import UiInlineNotice from '../../ui/InlineNotice.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
 import { hasMp3Output, workflowError, workflowExtension, workflowOutputs } from '../../utils/downloadWorkflow';
-import { selectsWholePosts } from './parseResultTree';
+import { selectsWholePosts, sourcePartCount } from './parseResultTree';
 
 const parse = useParseStore();
 const settings = useSettingsStore();
 const mobile = isMobilePlatform();
-const { inline = false } = defineProps<{ inline?: boolean }>();
-const preparing = ref(false);
+const { inline = false, pending = false, ensureFirstPage } = defineProps<{
+  inline?: boolean;
+  pending?: boolean;
+  ensureFirstPage?: () => Promise<string | undefined>;
+}>();
+const viewRevision = ref(0);
+onBeforeUnmount(() => { viewRevision.value++; });
+onDeactivated(() => { viewRevision.value++; });
+const preparing = ref<'settings' | 'all' | 'selected' | null>(null);
 const submitting = ref(false);
 let dialogTrigger: HTMLElement | null = null;
 const rememberTrigger = () => {
@@ -77,16 +84,21 @@ const sizeEstimateError = ref('');
 let sizeEstimateRevision = 0;
 
 const androidPlatform = isAndroidPlatform();
-const activeSource = computed(() => parse.activeSource);
+const activeSource = computed(() => pending ? null : parse.activeSource);
+const canDownloadAll = computed(() => !parse.isBatch && activeSource.value && (activeSource.value.source.has_more || sourcePartCount(activeSource.value) > 0));
+const sourceBusy = computed(() => {
+  const id = parse.activeSourceId;
+  return !!id && (parse.loadingBySource[id] || parse.pacedParsingBySource[id]);
+});
 const selectedSourceIds = computed(() =>
-  parse.isBatch
+  pending ? [] : parse.isBatch
     ? parse.selectedSourceIds
     : activeSource.value && parse.activeSelection.length > 0
       ? [activeSource.value.source.id]
       : [],
 );
 const selectedCount = computed(() =>
-  parse.isBatch ? parse.selectedBatchEntryIds.length : parse.activeSelection.length,
+  pending ? 0 : parse.isBatch ? parse.selectedBatchEntryIds.length : parse.activeSelection.length,
 );
 const allSource = computed(() => allSourceId.value ? parse.sources[allSourceId.value] : undefined);
 const dialogSourceIds = computed(() => allSourceId.value ? (allSource.value ? [allSourceId.value] : []) : selectedSourceIds.value);
@@ -100,7 +112,7 @@ const dialogDescription = computed(() => {
   }
   const titleLimit = mobile ? 18 : 36;
   const title = selectionTitle.value;
-  return `${title.length > titleLimit ? title.slice(0, titleLimit) + '…' : title} · ${selectedCount.value} ${selectionUnit.value}`;
+  return selectedCount.value ? `${title.length > titleLimit ? title.slice(0, titleLimit) + '…' : title} · ${selectedCount.value} ${selectionUnit.value}` : undefined;
 });
 const savedPreset = computed(() =>
   settings.saved.download_presets.find((preset) => preset.id === settings.saved.selected_download_preset),
@@ -113,7 +125,7 @@ const savedDirectory = computed(() =>
     ? settings.saved.document_tree_output?.display_name || '选择导出目录'
     : settings.saved.download_dir || 'downloads',
 );
-const downloadBusy = computed(() => preparing.value || submitting.value || activeLoading.value || settings.loading ||
+const downloadBusy = computed(() => Boolean(preparing.value) || submitting.value || activeLoading.value || settings.loading ||
   (mobile && Boolean(parse.loadingBySource.__create__)));
 const selectionUnit = computed(() => {
   const kind = activeSource.value?.source.kind;
@@ -214,8 +226,8 @@ const restoreDefaults = () => {
   duplicateNamingStrategy.value = defaults.duplicate_naming_strategy;
 };
 
-const prepareOptions = async () => {
-  if (dialogSourceIds.value.length === 0 || (!allSourceId.value && selectedCount.value === 0)) {
+const prepareOptions = async (settingsOnly = false) => {
+  if (!settingsOnly && dialogSourceIds.value.length === 0) {
     parse.setNotice('请选择要下载的内容', 'warning');
     return false;
   }
@@ -232,20 +244,28 @@ const prepareOptions = async () => {
   return true;
 };
 
-const openPlanner = async (sourceId: string | null, showAdvanced = false) => {
+const openDialog = async () => {
   if (preparing.value || submitting.value) return;
   rememberTrigger();
-  allSourceId.value = sourceId;
-  advancedOpen.value = showAdvanced;
-  preparing.value = true;
+  allSourceId.value = null;
+  advancedOpen.value = true;
+  preparing.value = 'settings';
   try {
-    if (await prepareOptions()) downloadDialogOpen.value = true;
+    if (await prepareOptions(true)) downloadDialogOpen.value = true;
   } finally {
-    preparing.value = false;
+    preparing.value = null;
   }
 };
-const openDialog = () => openPlanner(null);
-const openAllDialog = (sourceId: string) => openPlanner(sourceId);
+const saveDefaults = async () => {
+  submitting.value = true;
+  try {
+    const saved = await settings.saveAppPreferences({
+      duplicate_naming_strategy: duplicateNamingStrategy.value,
+      ...(mobile ? { document_tree_output: documentTreeOutput.value } : { download_dir: downloadDir.value }),
+    });
+    if (saved) downloadDialogOpen.value = false;
+  } finally { submitting.value = false; }
+};
 
 const updateDownloadDir = (value: string) => {
   downloadDir.value = value;
@@ -293,6 +313,10 @@ const submitTasks = async () => {
   const result = await parse.submitTasksForSources(sourceIds, options);
   if (result?.failures.length) {
     const firstFailure = result.failures[0];
+    if (source && !downloadDialogOpen.value) {
+      parse.setNotice(firstFailure.message, 'danger', undefined, firstFailure.detail);
+      return;
+    }
     downloadNotice.value = {
       message:
         result.failures.length === 1
@@ -304,7 +328,10 @@ const submitTasks = async () => {
     downloadDialogOpen.value = true;
     return;
   }
-  if (!result) { downloadDialogOpen.value = true; return; }
+  if (!result) {
+    parse.setNotice('当前没有可加入队列的内容。', 'warning');
+    return;
+  }
   downloadDialogOpen.value = false;
 };
 
@@ -318,21 +345,55 @@ const createTasks = async () => {
   }
 };
 
-const downloadSaved = async () => {
-  if (downloadBusy.value) return;
+const addingAll = computed(() => parse.backgroundJob?.status === 'running' && parse.backgroundJob.sourceId === activeSource.value?.source.id);
+const downloadSaved = async (all = false) => {
+  if (preparing.value || submitting.value || (all ? addingAll.value : downloadBusy.value || sourceBusy.value)) return;
+  const revision = viewRevision.value;
   rememberTrigger();
-  allSourceId.value = null;
   advancedOpen.value = false;
-  preparing.value = true;
+  preparing.value = all ? 'all' : 'selected';
   try {
-    if (!(await prepareOptions())) return;
+    const sourceId = all ? (pending ? await ensureFirstPage?.() : activeSource.value?.source.id) : null;
+    if (viewRevision.value !== revision || (all && (!sourceId || parse.activeSourceId !== sourceId))) return;
+    allSourceId.value = sourceId ?? null;
+    const activeId = parse.activeSourceId;
+    const epoch = activeId ? parse.sourceEpochById[activeId] : undefined;
+    const current = () => viewRevision.value === revision && parse.activeSourceId === activeId && (!activeId || parse.sourceEpochById[activeId] === epoch);
+    if (!(await prepareOptions()) || !current()) return;
+    if (sourceId && (presetError.value || namingError.value)) {
+      parse.setNotice(`${presetError.value ?? namingError.value}，请打开下载设置调整后重试。`, 'warning');
+      return;
+    }
+    if (backgroundUnavailable.value) {
+      parse.setNotice('还有一批内容正在添加，请到传输页查看或停止添加。', 'warning');
+      return;
+    }
+    if (sourceId && mobile && !documentTreeOutput.value) {
+      await chooseDocumentTreeOutput();
+      rememberDocumentTreeOutput.value = false;
+      if (!documentTreeOutput.value || !current()) {
+        if (current() && downloadNotice.value) parse.setNotice(downloadNotice.value.message, 'danger', undefined, downloadNotice.value.detail);
+        return;
+      }
+    }
     if (presetError.value || namingError.value || (isMobilePlatform() && !documentTreeOutput.value)) {
       downloadDialogOpen.value = true;
       return;
     }
-    await createTasks();
+    if (sourceId && sourceBusy.value) {
+      if (parse.pacedParsingBySource[sourceId]) await parse.stopPacedParsing(sourceId);
+      if (current() && sourceBusy.value) {
+        await new Promise<void>((resolve) => {
+          const stop = watch(() => current() && sourceBusy.value, (busy) => {
+            if (!busy) { stop(); resolve(); }
+          });
+        });
+      }
+    }
+    if (current()) await createTasks();
   } finally {
-    preparing.value = false;
+    preparing.value = null;
+    if (!downloadDialogOpen.value) allSourceId.value = null;
   }
 };
 
@@ -370,7 +431,7 @@ const chooseDocumentTreeOutput = async () => {
   }
 };
 
-defineExpose({ openDialog, openAllDialog, downloadSaved });
+defineExpose({ openDialog, downloadSaved });
 </script>
 
 <template>
@@ -378,61 +439,47 @@ defineExpose({ openDialog, openAllDialog, downloadSaved });
     v-if="inline"
     class="parse-download-summary"
     :class="{ 'is-mobile': mobile }"
-    :aria-label="$slots['download-scope'] ? '下载操作' : '下载所选内容'"
+    aria-label="下载操作"
   >
-    <UiButton
-      v-if="mobile"
-      class="mobile-download-settings"
-      variant="ghost"
-      aria-label="调整下载设置"
-      :disabled="downloadBusy || !selectedCount"
-      @click="openPlanner(null, true)"
-    >
-      <UIcon name="i-tabler-adjustments-horizontal" class="size-5 shrink-0" aria-hidden="true" />
-      下载设置
-    </UiButton>
-    <div v-else class="download-summary-details">
+    <div v-if="!mobile" class="download-summary-details">
       <span class="truncate" :title="savedOutput">{{ savedPreset?.name || '下载预设' }} · {{ savedOutput }}</span>
       <span v-if="savedDirectory" class="download-summary-directory">
         <UIcon name="i-tabler-folder" class="size-4 shrink-0" aria-hidden="true" />
         <span class="truncate" :title="savedDirectory">{{ savedDirectory }}</span>
       </span>
     </div>
-    <div class="download-summary-actions" :class="{ split: mobile && $slots['download-scope'] }">
+    <div class="download-summary-actions">
       <UiButton
-        v-if="!mobile"
+        class="download-summary-settings"
         variant="secondary"
-        size="compact"
+        :size="mobile ? 'default' : 'compact'"
         :disabled="downloadBusy"
         aria-label="调整下载设置"
         @click="openDialog"
       >
         <UIcon name="i-tabler-adjustments-horizontal" class="size-4" aria-hidden="true" />
-        下载设置
+        {{ mobile ? '设置' : '下载设置' }}
       </UiButton>
-      <slot v-if="!mobile" name="download-scope" :busy="downloadBusy" />
+      <UiButton v-if="pending || canDownloadAll || addingAll" class="download-summary-all" variant="secondary" :disabled="Boolean(preparing) || submitting || addingAll" @click="downloadSaved(true)">
+        {{ addingAll ? '正在添加…' : preparing === 'all' ? '准备中…' : '全部下载' }}
+      </UiButton>
       <UiButton
         class="download-summary-submit"
         :variant="selectedCount ? 'primary' : 'secondary'"
         :aria-label="`下载所选 (${selectedCount})`"
-        :disabled="downloadBusy || selectedCount === 0"
-        @click="downloadSaved"
+        :disabled="downloadBusy || sourceBusy || selectedCount === 0"
+        @click="downloadSaved()"
       >
-        <UIcon
-          :name="downloadBusy ? 'i-tabler-loader-2' : 'i-tabler-download'"
-          :class="{ 'animate-spin': downloadBusy }"
-          aria-hidden="true"
-        />
-        {{ downloadBusy ? '正在创建…' : !selectedCount ? '下载所选' : `下载 ${selectedCount} 项` }}
+        <UIcon v-if="!mobile" name="i-tabler-download" aria-hidden="true" />
+        {{ selectedCount ? `下载所选 (${selectedCount})` : '下载所选' }}
       </UiButton>
-      <slot v-if="mobile" name="download-scope" :busy="downloadBusy" />
     </div>
   </footer>
   <UiDialog
     v-model="downloadDialogOpen"
     :dismissible="!submitting"
     :show-close="!submitting"
-    :title="allSourceId ? '下载全部' : '下载设置'"
+    title="下载设置"
     :content="{ onCloseAutoFocus: restoreTrigger }"
     :description="dialogDescription"
   >
@@ -455,7 +502,7 @@ defineExpose({ openDialog, openAllDialog, downloadSaved });
           {{ documentTreeOutput ? '更换目录' : '选择目录' }}
         </UiButton>
       </div>
-      <UiCheckbox v-if="mobile && documentTreeOutput" v-model="rememberDocumentTreeOutput" label="设为默认保存位置" />
+      <UiCheckbox v-if="mobile && documentTreeOutput && dialogSourceIds.length" v-model="rememberDocumentTreeOutput" label="设为默认保存位置" />
       <UiButton v-if="mobile" variant="ghost" class="planner-advanced-toggle" :aria-expanded="advancedOpen" :disabled="submitting" @click="advancedOpen = !advancedOpen">
         <UIcon name="i-tabler-adjustments-horizontal" class="size-4" aria-hidden="true" />
         更多设置
@@ -534,7 +581,9 @@ defineExpose({ openDialog, openAllDialog, downloadSaved });
         <span v-if="!allSourceId && (!mobile || advancedOpen)" class="planner-estimate" title="按媒体轨道码率与时长估算，附加文件大小可能未知。">{{
           sizeEstimateLabel
         }}</span>
+        <UiButton v-if="!dialogSourceIds.length" :disabled="submitting || Boolean(namingError || presetError)" @click="saveDefaults">保存设置</UiButton>
         <UiButton
+          v-else
           class="planner-confirm"
           :disabled="
             downloadBusy || (!allSourceId && sizeEstimateLoading) || dialogSourceIds.length === 0 || backgroundUnavailable ||
@@ -578,13 +627,10 @@ defineExpose({ openDialog, openAllDialog, downloadSaved });
   min-width: 0;
 }
 
-.parse-download-summary:not(.is-mobile) .download-summary-actions {
+:where(.parse-download-summary:not(.is-mobile)) .download-summary-actions {
   align-items: center;
 }
 
-.download-summary-actions.split {
-  gap: 0;
-}
 
 .download-summary-details {
   display: grid;
@@ -616,34 +662,69 @@ defineExpose({ openDialog, openAllDialog, downloadSaved });
   height: 1rem;
 }
 
+.download-summary-all.variant-secondary:not(:disabled) {
+  color: var(--color-accent-strong);
+  border-color: var(--color-accent);
+}
+
+.download-summary-all.variant-secondary:hover:not(:disabled) {
+  background: var(--color-accent-faint);
+}
+
 .parse-download-summary.is-mobile {
+  display: block;
+  container-type: inline-size;
+  padding-block: var(--space-8);
+}
+
+.is-mobile .download-summary-actions {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: stretch;
-  gap: var(--space-12);
-  padding-block: var(--space-12) var(--space-4);
+  grid-template-columns: 1fr auto;
+  row-gap: var(--space-16);
 }
 
-.is-mobile .mobile-download-settings,
-.is-mobile .download-summary-submit {
+.is-mobile .download-summary-actions:has(> :nth-child(3)) {
+  grid-template-columns: 1fr auto auto;
+}
+
+.is-mobile .download-summary-actions > button {
   min-width: 0;
-  min-height: 3rem;
+  position: relative;
+  min-height: 2rem;
+  padding: var(--space-4) var(--space-12);
 }
 
-.is-mobile .download-summary-submit {
-  flex: 1;
+.is-mobile .download-summary-actions > button::after {
+  position: absolute;
+  inset: -0.5rem 0;
+  content: '';
 }
 
-.download-summary-actions.split .download-summary-submit {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
+.is-mobile .download-summary-actions > .download-summary-submit {
+  font-variant-numeric: tabular-nums;
 }
 
-.is-mobile .mobile-download-settings {
-  justify-content: flex-start;
-  gap: var(--space-8);
-  padding: var(--space-4) var(--space-8);
-  text-align: start;
+.is-mobile .download-summary-actions > .download-summary-settings {
+  justify-self: start;
+  padding-inline: var(--space-8);
+  border-color: transparent;
+  background: var(--color-control);
+}
+
+.is-mobile .download-summary-actions > button:disabled {
+  color: var(--color-dimmed);
+  background: var(--color-inset);
+}
+
+@container (inline-size < 17rem) {
+  .is-mobile .download-summary-actions:has(> :nth-child(3)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .download-summary-actions:has(> :nth-child(3)) > .download-summary-submit {
+    grid-column: 1 / -1;
+  }
+
 }
 
 .mobile-save-location {
@@ -681,18 +762,6 @@ defineExpose({ openDialog, openAllDialog, downloadSaved });
 .planner-advanced-toggle {
   justify-self: start;
   padding-inline: var(--space-4);
-}
-
-@media (orientation: landscape) and (height <= 480px) {
-  .parse-download-summary.is-mobile {
-    grid-template-columns: minmax(0, 12rem) max-content;
-    padding-block: var(--space-4) 0;
-  }
-
-  .is-mobile .mobile-download-settings,
-  .is-mobile .download-summary-submit {
-    min-height: 2.5rem;
-  }
 }
 
 .download-options-scroll {
