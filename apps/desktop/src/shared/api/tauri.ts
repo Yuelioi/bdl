@@ -9,6 +9,8 @@ import type {
   OperationErrorRecord,
   AccountLibraryFolderKind,
   AccountLibraryPage,
+  PlaybackHistoryPage,
+  PlaybackCursor,
   BulkQueueResult,
   DiagnosticsExportResponse,
   DiagnosticEnvironment,
@@ -279,6 +281,9 @@ export const accountImportCookie = (request: AccountImportCookieRequest) =>
 export const accountLogout = () => invokeCommand<AccountSummary>('account_logout')
 
 export const accountVerify = () => invokeCommand<AccountSummary>('account_verify')
+
+export const accountPlaybackHistory = (cursor: PlaybackCursor | null) =>
+  invokeCommand<PlaybackHistoryPage>('account_playback_history', { cursor })
 
 export const accountLibraryList = (request: AccountLibraryRequest) =>
   invokeCommand<AccountLibraryPage>('account_library_list', { request })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NormalizedSourceTree } from '../../api/dto';
-import { collectionTree, hasCollectionSections, treeSelection } from './collectionTree';
+import { collectionTree, hasMultipleCollectionSections, treeSelection } from './collectionTree';
 
 const source: NormalizedSourceTree = {
   source: {
@@ -40,7 +40,13 @@ const source: NormalizedSourceTree = {
 };
 describe('collection tree selection scope', () => {
   it('selects each collection video as a whole within its section', () => {
-    expect(hasCollectionSections(source)).toBe(true);
+    expect(hasMultipleCollectionSections(source)).toBe(true);
+    const singleSection = { ...source.groups[0]!, title: '正片' };
+    expect(hasMultipleCollectionSections({ ...source, groups: [singleSection] })).toBe(false);
+    expect(hasMultipleCollectionSections({
+      ...source,
+      groups: [singleSection, { ...source.groups[1]!, kind: 'collection', title: '其他视频' }],
+    })).toBe(false);
     const root = collectionTree(source)[0];
     expect(root.children?.map((group) => group.label)).toEqual(['分组 1', '分组 2']);
     expect(root.children?.[0].children?.[0]).toMatchObject({ id: 'v1', partIds: ['p1-1'] });
@@ -49,11 +55,9 @@ describe('collection tree selection scope', () => {
     expect(treeSelection(root.partIds, new Set(root.partIds))).toBe(true);
     expect(treeSelection([], new Set())).toBe(false);
   });
-  it('limits group selection to the visible page and search result without including hidden items', () => {
+  it('limits group selection to the visible page without including hidden items', () => {
     const page = collectionTree(source, ['v2'])[0];
     expect(page.children).toHaveLength(1);
     expect(page.partIds).toEqual(['p2-1']);
-    expect(collectionTree(source, undefined, '分组 1')[0].partIds).toEqual(['p1-1']);
-    expect(collectionTree(source, ['v1'], '视频 2')[0].partIds).toEqual([]);
   });
 });

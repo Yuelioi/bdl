@@ -1,147 +1,143 @@
 <script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue';
 import { usePagination, type PaginationProps } from '../../shared/ui/usePagination';
 const props = withDefaults(defineProps<PaginationProps>(), { itemsPerPage: 20, disabled: false, label: '分页' });
 const emit = defineEmits<{ 'update:page': [page: number] }>();
 const { pageCount, targetPage, validTarget, jump } = usePagination(props, (page) => emit('update:page', page));
-
-const commitTarget = () => {
-  if (!validTarget.value) {
-    targetPage.value = String(props.page);
-    return;
+const editing = ref(false);
+const field = ref<HTMLInputElement>();
+const pages = computed(() => {
+  const last = pageCount.value;
+  const start = Math.max(1, Math.min(props.page - 1, last - 2));
+  const numbers = [...new Set([1, start, start + 1, start + 2, last].filter((n) => n <= last))].sort((a, b) => a - b);
+  const result: Array<number | string> = [];
+  for (const [i, n] of numbers.entries()) {
+    if (i && n - numbers[i - 1] > 1) result.push('gap-' + n);
+    result.push(n);
   }
+  return result;
+});
+async function edit() {
+  editing.value = true;
+  targetPage.value = String(props.page);
+  await nextTick();
+  field.value?.focus();
+  field.value?.select();
+}
+function submit() {
+  if (!validTarget.value) return;
   jump();
-};
-
-const selectTarget = (event: FocusEvent) => {
-  (event.currentTarget as HTMLInputElement).select();
-};
+  editing.value = false;
+}
+watch(
+  () => props.page,
+  () => {
+    editing.value = false;
+  },
+);
 </script>
 <template>
   <nav class="mobile-pagination" :aria-label="label">
-    <UButton
-      variant="ghost"
-      color="neutral"
-      :ui="{ base: 'p-0', label: 'contents' }"
-      class="page-step page-step-previous"
+    <button
       type="button"
+      class="page-step"
       :disabled="disabled || page <= 1"
       aria-label="上一页"
       @click="emit('update:page', page - 1)"
     >
-      <UIcon name="i-tabler-chevron-left" aria-hidden="true" />
-    </UButton>
-    <form class="page-position" @submit.prevent="commitTarget">
-      <div class="page-current">
-        <UInput
-          class="page-target"
-          color="neutral"
-          variant="outline"
-          size="xs"
-          :ui="{ base: 'h-6 px-0 py-0 text-center text-(length:--font-13) tabular-nums' }"
-          v-model="targetPage"
-          type="text"
-          inputmode="numeric"
-          enterkeyhint="go"
-          :aria-label="`${label}：当前第 ${page} 页，输入 1 到 ${pageCount} 跳转`"
-          :disabled="disabled"
-          @focus="selectTarget"
-          @change="commitTarget"
-        />
-        <span aria-hidden="true">/ {{ pageCount }}</span>
-      </div>
+      <UIcon name="i-tabler-chevron-left" />
+    </button>
+    <form v-if="editing" class="page-jump" @submit.prevent="submit" @keydown.esc="editing = false">
+      <input
+        ref="field"
+        v-model="targetPage"
+        aria-label="目标页码"
+        inputmode="numeric"
+        enterkeyhint="go"
+        :disabled="disabled"
+      />
+      <span>/ {{ pageCount }}</span>
+      <button type="submit" :disabled="disabled || !validTarget">跳转</button>
+      <button type="button" aria-label="取消跳页" @click="editing = false"><UIcon name="i-tabler-x" /></button>
     </form>
-    <UButton
-      variant="ghost"
-      color="neutral"
-      :ui="{ base: 'p-0', label: 'contents' }"
-      class="page-step page-step-next"
+    <template v-else>
+      <button
+        v-for="entry in pages"
+        :key="entry"
+        type="button"
+        class="page-step"
+        :disabled="disabled"
+        :aria-current="entry === page ? 'page' : undefined"
+        :aria-label="typeof entry === 'number' ? `第 ${entry} 页` : '输入页码跳转'"
+        @click="typeof entry === 'string' ? edit() : entry !== page && emit('update:page', entry)"
+      >
+        <span>{{ typeof entry === 'number' ? entry : '…' }}</span>
+      </button>
+    </template>
+    <button
       type="button"
+      class="page-step"
       :disabled="disabled || page >= pageCount"
       aria-label="下一页"
       @click="emit('update:page', page + 1)"
     >
-      <UIcon name="i-tabler-chevron-right" aria-hidden="true" />
-    </UButton>
+      <UIcon name="i-tabler-chevron-right" />
+    </button>
   </nav>
 </template>
 <style scoped>
-.mobile-pagination {
-  width: 100%;
-  min-width: 0;
-  min-height: 2rem;
+.mobile-pagination,
+.page-jump,
+.page-step {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
-  flex-shrink: 0;
-  padding: 0 0.125rem;
-  border: 0;
-  background: transparent;
+}
+
+.mobile-pagination {
+  min-width: 0;
+  flex: 0 0 auto;
+  width: 100%;
+  font-size: var(--font-13);
+  font-variant-numeric: tabular-nums;
 }
 
 .page-step {
-  width: 1.875rem;
-  height: 1.875rem;
-  flex: 0 0 1.875rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 0.375rem;
-  background: transparent;
-  color: var(--color-text);
-  font-family: inherit;
-  font-size: var(--mobile-font-body);
-  font-weight: var(--mobile-weight-item);
-  transition:
-    color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out);
+  min-width: 0;
+  width: 2.625rem;
+  height: 2.625rem;
+  padding: 0;
 }
 
-.page-step svg {
-  width: 1.0625rem;
-  height: 1.0625rem;
-  flex-shrink: 0;
+.page-step span {
+  min-width: 1.75rem;
+  line-height: 1.75rem;
+  border-radius: var(--radius-6);
+}
+
+.page-step[aria-current='page'] span {
+  color: var(--color-accent-strong);
+  background: var(--color-accent-faint);
+  font-weight: 600;
 }
 
 .page-step:disabled {
   color: var(--color-dimmed);
-  opacity: 0.55;
 }
 
-.page-step:active:not(:disabled) {
-  background: var(--color-accent-faint);
-  color: var(--color-accent-strong);
+.page-jump {
+  gap: var(--space-8);
 }
 
-.page-position {
-  min-width: 3.625rem;
-  height: 1.875rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--color-text);
+.page-jump input,
+.page-jump button {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-6);
+  padding: var(--space-4) var(--space-8);
 }
 
-.page-current {
-  display: flex;
-  align-items: baseline;
-  gap: 0.1875rem;
-  font-size: var(--mobile-font-body);
-  font-weight: var(--mobile-weight-item);
-  white-space: nowrap;
-}
-
-.page-target {
-  width: 2.25rem;
-}
-
-@media (hover: hover) {
-  .page-step:hover:not(:disabled) {
-    background: var(--color-accent-faint);
-    color: var(--color-accent-strong);
-  }
+.page-jump input {
+  width: 3.5rem;
+  text-align: center;
 }
 </style>

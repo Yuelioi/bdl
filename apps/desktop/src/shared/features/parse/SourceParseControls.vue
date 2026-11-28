@@ -8,22 +8,22 @@ const {
   parsingAll = false,
   stopping = false,
   sourceId,
-  initial = false,
+  compact,
 } = defineProps<{
+  compact?: boolean
   hasMore: boolean
   loading?: boolean
   parsingAll?: boolean
   stopping?: boolean
   sourceId?: string
-  initial?: boolean
 }>()
 const emit = defineEmits<{ parseAll: []; stop: [] }>()
 </script>
 
 <template>
-  <div v-if="parsingAll || loading || initial || hasMore" class="source-parse-controls">
+  <div v-if="parsingAll || loading || hasMore" class="source-parse-controls">
     <template v-if="parsingAll || loading">
-      <span v-if="!stopping" class="paced-parse-status" role="status">
+      <span v-if="!stopping && !compact" class="paced-parse-status" role="status">
         <ParseActivityStatus v-if="sourceId" :source-id="sourceId" />
         <span v-else>正在解析…</span>
       </span>
@@ -32,10 +32,10 @@ const emit = defineEmits<{ parseAll: []; stop: [] }>()
         {{ stopping ? '正在停止…' : '停止解析' }}
       </UiButton>
     </template>
-    <template v-else-if="initial || hasMore">
-      <UiButton :variant="initial ? 'primary' : 'secondary'" @click="emit('parseAll')">
+    <template v-else-if="hasMore">
+      <UiButton variant="secondary" @click="emit('parseAll')">
         <UIcon name="i-tabler-player-play" class="size-4" aria-hidden="true" />
-        {{ initial ? '解析' : '继续解析' }}
+        继续解析
       </UiButton>
     </template>
   </div>

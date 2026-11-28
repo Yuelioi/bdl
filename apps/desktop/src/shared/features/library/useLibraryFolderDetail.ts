@@ -1,3 +1,5 @@
+import { useResultPages } from '../parse/useResultPages';
+import { useLibraryFolderSource } from './useLibraryFolderSource';
 import { computed, ref, watch } from 'vue';
 import type { LibraryContentSource, NormalizedItem } from '../../api/dto';
 import { useParseStore } from '../../stores/parse';
@@ -10,38 +12,18 @@ export function useLibraryFolderDetail(
 ) {
   const parse = useParseStore();
   const subscribedCollection = computed(() => props.folder.kind === 'collected_favorite');
-  const pageSize = 20;
-  const currentPage = ref(1);
-  const pageItemIds = ref<Record<number, string[]>>({});
   const failedCoverIds = ref<string[]>([]);
-  const source = computed(() => parse.sources[props.folder.parsed_source_id ?? ''] ?? null);
+  const source = useLibraryFolderSource(() => props.folder);
+  const { items, pageSize, currentPage, totalCount, totalPages, pageItems, goToPage } = useResultPages(source, () => props.folder.media_count);
   const parsing = useSourceParsing(source);
   const canOpenVideo = computed(() => !!source.value && selectsWholePosts(source.value.source.kind));
   const { sourceId, activeLoading } = parsing;
-  const items = computed(() => {
-    const entries = source.value?.groups.flatMap((group) => group.items) ?? [];
-    return source.value?.source.kind === 'video'
-      ? entries.flatMap(item => item.parts.map(part => ({ ...item, id: part.id, title: part.title || item.title, parts: [part] })))
-      : entries;
-  });
-  const totalCount = computed(() => source.value?.source.kind === 'video' ? items.value.length : source.value?.source.total_count ?? props.folder.media_count);
-  const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize)));
-  const pageItems = computed(() => {
-    if (totalPages.value === 1) return items.value;
-    const byId = new Map(items.value.map((item) => [item.id, item]));
-    return (pageItemIds.value[currentPage.value] ?? []).flatMap((id) => {
-      const item = byId.get(id);
-      return item ? [item] : [];
-    });
-  });
   const selectedSet = computed(() => new Set(parse.activeSelection));
   const selectedCount = computed(() => parse.activeSelection.length);
   const loading = computed(() => props.loadingInitial || activeLoading.value);
   watch(
     sourceId,
     () => {
-      currentPage.value = 1;
-      pageItemIds.value = sourceId.value ? { 1: items.value.slice(0, pageSize).map((item) => item.id) } : {};
       failedCoverIds.value = [];
     },
     { immediate: true },
@@ -77,20 +59,6 @@ export function useLibraryFolderDetail(
   };
   const clearSelection = () => {
     if (sourceId.value) parse.clearSelection(sourceId.value);
-  };
-  const goToPage = async (targetPage: number) => {
-    if (!sourceId.value || loading.value) return;
-    const requestedSource = sourceId.value;
-    const nextPage = Math.min(Math.max(1, targetPage), totalPages.value);
-    if (source.value?.source.kind === 'watch_later' || source.value?.source.kind === 'video') {
-      pageItemIds.value[nextPage] = items.value.slice((nextPage - 1) * pageSize, nextPage * pageSize).map((item) => item.id);
-    }
-    if (!pageItemIds.value[nextPage]) {
-      const ids = await parse.loadPage(requestedSource, nextPage);
-      if (ids === null || sourceId.value !== requestedSource) return;
-      pageItemIds.value[nextPage] = ids;
-    }
-    currentPage.value = nextPage;
   };
   const formatDuration = (seconds: number | null): string => {
     if (!seconds || seconds <= 0) return '--:--';

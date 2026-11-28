@@ -8,7 +8,7 @@ import SelectionActionBar from '../../../shared/ui/SelectionActionBar.vue';
 import { useParseBatchWorkspace } from '../../../shared/features/parse/useParseBatchWorkspace';
 const { embedded = false, inlineDownload = false } = defineProps<{ embedded?: boolean; inlineDownload?: boolean }>();
 const emit = defineEmits<{ download: [] }>();
-const { parse, query, entries, selectedCount, loading, toggleAll, returnToSource } = useParseBatchWorkspace();
+const { parse, entries, selectedCount, loading, toggleAll, returnToSource } = useParseBatchWorkspace();
 const rows = computed(() =>
   entries.value.map((entry) => ({ id: entry.id, title: entry.title, meta: entry.input, partIds: [entry.partId] })),
 );
@@ -40,18 +40,6 @@ const source = computed<NormalizedSourceTree>(() => ({
         <span class="text-xs text-(--color-muted)">{{ parse.batchEntries.length }} 个链接</span>
       </div>
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <UInput
-          v-model="query"
-          type="search"
-          icon="i-tabler-search"
-          class="w-60 max-w-full"
-          aria-label="搜索视频"
-          placeholder="搜索标题或原始链接"
-          :disabled="loading"
-          color="neutral"
-          variant="outline"
-          size="sm"
-        />
         <UiButton v-if="!inlineDownload" size="compact" :disabled="selectedCount === 0 || loading" @click="emit('download')">
           下载所选 ({{ selectedCount }})
         </UiButton>

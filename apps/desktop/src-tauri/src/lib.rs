@@ -214,6 +214,7 @@ pub fn run() {
             bdl_tauri::commands::account_logout,
             bdl_tauri::commands::account_verify,
             bdl_tauri::commands::account_library_list,
+            bdl_tauri::commands::account_playback_history,
         ])
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { resultCountLabel } from '../parse/parseResultTree';
 import { ref, watch } from 'vue';
+import AuthorLabel from '../../ui/AuthorLabel.vue';
 import type { LibraryContentSource } from '../../api/dto';
 import { coverUrl } from '../../utils/coverUrl';
 import ExternalLinkButton from '../../ui/ExternalLinkButton.vue';
-const props = defineProps<{ folder: LibraryContentSource; total: number | null; video?: boolean; loading?: boolean }>();
+const props = defineProps<{ folder: LibraryContentSource; total: number | null; loading?: boolean }>();
 const failed = ref(false);
 watch(
   () => props.folder.cover_url,
@@ -20,7 +22,7 @@ watch(
         :src="coverUrl(folder.cover_url) ?? undefined"
         alt=""
         referrerpolicy="no-referrer"
-        @error="failed = true" /><UIcon v-else name="i-tabler-folder" aria-hidden="true"
+        @error="failed = true" /><UIcon v-else name="i-tabler-folder" class="size-6" aria-hidden="true"
     /></span>
     <div class="folder-summary-copy">
       <h2 :title="folder.title">
@@ -28,7 +30,10 @@ watch(
           <span class="folder-title-text">{{ folder.title }}</span>
         </ExternalLinkButton>
       </h2>
-      <p>{{ folder.owner_name || 'Bilibili' }}<template v-if="loading || total != null"> · {{ loading ? '正在加载…' : video ? `共 ${total} P` : `共 ${total} 个视频` }}</template></p>
+      <p>
+        <AuthorLabel v-if="folder.owner_name" :name="folder.owner_name" :avatar="folder.owner_avatar_url" />
+        <span v-if="loading || total != null" class="folder-count">{{ loading ? '正在加载…' : resultCountLabel(total!) }}</span>
+      </p>
     </div>
   </div>
 </template>
@@ -45,6 +50,7 @@ watch(
   height: 3.375rem;
   flex-shrink: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   border-radius: var(--radius-4);
   overflow: hidden;
@@ -55,7 +61,7 @@ watch(
 .folder-artwork img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .folder-summary-copy {
@@ -79,14 +85,20 @@ watch(
 }
 
 .folder-title-text {
-  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-count {
+  flex-shrink: 0;
 }
 
 .folder-summary-copy p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   margin: 0;
   color: var(--color-muted);
   font-size: var(--font-12);

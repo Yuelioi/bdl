@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuthorLabel from '../../shared/ui/AuthorLabel.vue';
 import { computed, ref } from 'vue';
 import ErrorDetails from '../../shared/ui/ErrorDetails.vue';
 import { coverUrl } from '../../shared/utils/coverUrl';
@@ -28,11 +29,11 @@ const {
   categoryTabs,
   page,
   visibleItems,
+  viewedAtFormat,
   load,
   openFolder,
   openLibraryVideo,
   closeFolder,
-  startParsing,
   ensureFirstPage,
   stopInitial,
   stoppingInitial,
@@ -69,12 +70,11 @@ useMobileBack('library', () => {
           />
         </template>
       </MobileListHeader>
-      <UiTabs v-if="!detailFolder && account.profile.logged_in" v-model="categoryFilter" :tabs="categoryTabs" />
+      <UiTabs v-if="!detailFolder && account.profile.logged_in" v-model="categoryFilter" class="library-tabs" :tabs="categoryTabs" />
 
       <KeepAlive v-if="detailFolder">
         <LibraryFolderDetail
           :key="detailDepth"
-          :category-label="detailDepth ? '解析结果' : activeCategory.label"
           :back-label="backLabel"
           :folder="detailFolder"
           :loading-initial="detailLoading"
@@ -82,7 +82,6 @@ useMobileBack('library', () => {
           @parse-video="openLibraryVideo"
           :stopping-initial="stoppingInitial"
           :initial-operation-source="initialOperationSource"
-          @start="startParsing"
           :ensure-first-page="ensureFirstPage"
           @stop-initial="stopInitial"
         />
@@ -102,13 +101,13 @@ useMobileBack('library', () => {
         <UiEmptyState
           v-if="!account.profile.logged_in"
           title="登录后查看内容库"
-          description="可浏览收藏、订阅和稍后再看。"
+          description="可浏览收藏、订阅、稍后再看和播放历史。"
           icon="i-tabler-lock"
         >
           <template #action><UiButton @click="ui.openLoginDialog()">登录 Bilibili</UiButton></template>
         </UiEmptyState>
 
-        <div v-else-if="library.error" class="grid min-w-0 gap-3">
+        <div v-else-if="library.error && !(library.activeKind === 'history' && page?.items.length)" class="grid min-w-0 gap-3">
           <UiEmptyState
             title="暂时无法读取内容库"
             :description="library.error"
@@ -121,7 +120,7 @@ useMobileBack('library', () => {
           <ErrorDetails v-if="library.errorDetail" :detail="library.errorDetail" />
         </div>
 
-        <div v-else-if="library.loading" class="library-grid" role="status" aria-label="正在加载内容">
+        <div v-else-if="library.loading && !(library.activeKind === 'history' && page?.items.length)" class="library-grid" role="status" aria-label="正在加载内容">
           <div v-for="index in 6" :key="index" class="library-card skeleton" aria-hidden="true">
             <span></span>
             <div><i></i><i></i></div>
@@ -150,14 +149,15 @@ useMobileBack('library', () => {
                   @error="failedCoverIds = [...failedCoverIds, item.media_id]"
                 />
                 <div v-else class="cover-fallback" aria-hidden="true">
-                  <UIcon name="i-tabler-bookmark" />
+                  <UIcon :name="item.kind === 'history' ? 'i-tabler-history' : item.kind === 'watch_later' ? 'i-tabler-clock' : 'i-tabler-bookmark'" />
                 </div>
               </div>
               <div class="library-card-copy">
                 <h3 :title="item.title">{{ item.title }}</h3>
-                <div v-if="item.owner_name || item.kind !== 'watch_later'" class="library-card-meta">
-                  <span v-if="item.owner_name" class="library-owner">{{ item.owner_name }}</span>
-                  <span v-if="item.kind !== 'watch_later'" class="library-count">{{ item.media_count }} 个视频</span>
+                <div v-if="item.owner_name || item.kind !== 'watch_later'" class="library-card-meta" :class="{ 'history-meta': item.kind === 'history' }">
+                  <AuthorLabel v-if="item.owner_name" :name="item.owner_name" :avatar="item.owner_avatar_url" />
+                  <span v-if="item.viewed_at" class="library-count">{{ viewedAtFormat.format(item.viewed_at * 1000) }} 看过</span>
+                  <span v-else-if="item.kind === 'created_favorite' || item.kind === 'collected_favorite'" class="library-count">{{ item.media_count }} 个视频</span>
                 </div>
               </div>
               <UIcon name="i-tabler-chevron-right" class="library-entry-chevron" aria-hidden="true" />
@@ -175,7 +175,13 @@ useMobileBack('library', () => {
           >
         </UiEmptyState>
 
-        <footer v-if="account.profile.logged_in && page && page.total > page.page_size" class="library-pagination">
+        <footer v-if="library.activeKind === 'history' && page?.has_more && !detailFolder" class="library-pagination">
+          <span v-if="library.error" role="alert">{{ library.error }}</span>
+          <UiButton variant="secondary" :disabled="library.loading" @click="library.loadMoreHistory()">
+            {{ library.loading ? '正在加载…' : library.error ? '重试' : '加载更早记录' }}
+          </UiButton>
+        </footer>
+        <footer v-if="account.profile.logged_in && page && page.total != null && page.total > page.page_size" class="library-pagination">
           <UiPagination
             :page="page.page"
             :total="page.total"

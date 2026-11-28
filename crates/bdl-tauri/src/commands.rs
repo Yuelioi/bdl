@@ -2131,6 +2131,14 @@ pub async fn account_verify(
 }
 
 #[tauri::command]
+pub async fn account_playback_history(
+    state: State<'_, AppState>,
+    cursor: Option<bdl_core::account::PlaybackCursor>,
+) -> CommandResult<bdl_core::account::PlaybackHistoryPage> {
+    Ok(state.playback_history(cursor).await?)
+}
+
+#[tauri::command]
 pub async fn account_library_list(
     state: State<'_, AppState>,
     request: AccountLibraryRequest,

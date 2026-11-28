@@ -190,6 +190,7 @@ where
 
         Ok(NormalizedSourceTree {
             source: SourceSummary {
+                cover_url: None,
                 id: SourceId(source_key.clone()),
                 kind: SourceKind::Bangumi,
                 input,
@@ -449,6 +450,7 @@ fn map_episode_item(
         id: ItemId(format!("item:{item_key}")),
         title: episode.title.clone(),
         owner_name,
+        owner_avatar_url: None,
         owner_mid: None,
         publish_date: episode.publish_date,
         cover_url: episode.cover_url.clone(),

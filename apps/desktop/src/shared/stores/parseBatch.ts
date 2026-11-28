@@ -1,11 +1,5 @@
 import type { ParseBatchEntry } from './parse'
 
-export const filterParseBatchEntries = (entries: ParseBatchEntry[], query: string): ParseBatchEntry[] => {
-  const normalizedQuery = query.trim().toLowerCase()
-  if (!normalizedQuery) return entries
-  return entries.filter((entry) => `${entry.title} ${entry.input}`.toLowerCase().includes(normalizedQuery))
-}
-
 export const allBatchEntriesSelected = (entries: ParseBatchEntry[], selectedIds: string[]): boolean => {
   if (entries.length === 0) return false
   const selected = new Set(selectedIds)

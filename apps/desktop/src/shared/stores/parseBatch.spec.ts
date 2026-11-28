@@ -4,7 +4,6 @@ import type { ParseBatchEntry } from './parse'
 import {
   allBatchEntriesSelected,
   buildBatchSelectionBySource,
-  filterParseBatchEntries,
   selectedBatchSourceIds,
   toggleBatchEntrySelection,
 } from './parseBatch'
@@ -16,11 +15,6 @@ const entries: ParseBatchEntry[] = [
 ]
 
 describe('parse batch rules', () => {
-  it('filters title and original input case-insensitively', () => {
-    expect(filterParseBatchEntries(entries, 'RUST').map((entry) => entry.id)).toEqual(['two'])
-    expect(filterParseBatchEntries(entries, 'bv3').map((entry) => entry.id)).toEqual(['three'])
-  })
-
   it('requires every available entry for the all-selected state', () => {
     expect(allBatchEntriesSelected(entries, ['one', 'two', 'three'])).toBe(true)
     expect(allBatchEntriesSelected(entries, ['one', 'two'])).toBe(false)

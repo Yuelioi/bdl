@@ -29,6 +29,8 @@ impl SourceKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
     pub id: SourceId,
     pub kind: SourceKind,
     pub input: String,
@@ -103,6 +105,8 @@ pub struct NormalizedItem {
     pub id: ItemId,
     pub title: String,
     pub owner_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_avatar_url: Option<String>,
     #[serde(default)]
     pub owner_mid: Option<u64>,
     #[serde(default)]

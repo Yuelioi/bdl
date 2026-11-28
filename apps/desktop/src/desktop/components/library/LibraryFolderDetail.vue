@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CollectionTree from '../../../shared/ui/CollectionTree.vue';
-import { hasCollectionSections } from '../../../shared/features/parse/collectionTree';
+import { hasMultipleCollectionSections } from '../../../shared/features/parse/collectionTree';
 import SourceMediaList from '../parse/SourceMediaList.vue';
 import UiButton from '../../../shared/ui/Button.vue';
 import UiEmptyState from '../../../shared/ui/EmptyState.vue';
@@ -22,7 +22,7 @@ const props = defineProps<{
   initialOperationSource: string;
   ensureFirstPage: () => Promise<string | undefined>;
 }>();
-const emit = defineEmits<{ back: []; parseVideo: [url: string]; start: []; stopInitial: [] }>();
+const emit = defineEmits<{ back: []; parseVideo: [url: string]; stopInitial: [] }>();
 const {
   parse,
   subscribedCollection,
@@ -66,7 +66,7 @@ const {
     <header
       class="library-folder-header flex min-w-0 items-center justify-between gap-4 border-b border-(--color-border) pb-4"
     >
-      <LibrarySourceSummary class="min-w-0 flex-1" :folder="folder" :total="source || folder.media_count ? totalCount : null" :video="source?.source.kind === 'video'" :loading="loadingInitial" />
+      <LibrarySourceSummary class="min-w-0 flex-1" :folder="folder" :total="source || folder.media_count ? totalCount : null" :loading="loadingInitial" />
       <div class="source-function-toolbar">
         <SourceLoadStatus
           v-if="source"
@@ -74,17 +74,16 @@ const {
           :total="totalCount"
         />
         <SourceParseControls
-          v-if="!subscribedCollection && (!source || hasMore || pacedParsing)"
-          :initial="!source"
+          v-if="!subscribedCollection && (loadingInitial || hasMore || pacedParsing)"
           :source-id="sourceId ?? initialOperationSource"
           :has-more="hasMore"
           :loading="loadingInitial || sourceRequestLoading"
           :parsing-all="pacedParsing"
           :stopping="loadingInitial ? stoppingInitial : pacedStopping"
-          @parse-all="source ? parseAll() : emit('start')"
+          @parse-all="parseAll"
           @stop="loadingInitial ? emit('stopInitial') : stopParsing()"
         />
-        <UiButton v-if="subscribedCollection && !source && !loadingInitial" variant="secondary" @click="ensureFirstPage()">重新加载</UiButton>
+        <UiButton v-if="!source && !loadingInitial" variant="secondary" @click="ensureFirstPage()">重新加载</UiButton>
       </div>
     </header>
 
@@ -101,7 +100,7 @@ const {
       </div>
     </div>
     <CollectionTree
-      v-else-if="source && hasCollectionSections(source)"
+      v-else-if="source && hasMultipleCollectionSections(source)"
       :source="source"
       :selected-ids="parse.activeSelection"
       :visible-item-ids="pageItems.map((item) => item.id)"

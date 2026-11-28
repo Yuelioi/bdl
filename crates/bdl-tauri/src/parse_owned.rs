@@ -53,13 +53,21 @@ impl AppState {
                 message: "页码必须大于 0。".into(),
             });
         }
+        let page_size = tree
+            .groups
+            .iter()
+            .find_map(|group| group.page.as_ref())
+            .ok_or_else(|| BdlError::Planning {
+                message: "来源没有分页状态。".into(),
+            })?
+            .page_size;
         let request = bdl_core::resolver::paged::PageRequest {
             page_number,
-            page_size: 20,
+            page_size,
         };
         let operation = self.parse_control.begin(operation_id, "load_page");
         operation.target(format!(
-            "source_id={} page_number={page_number} page_size=20",
+            "source_id={} page_number={page_number} page_size={page_size}",
             tree.source.id.0
         ));
         let page = operation

@@ -1,6 +1,7 @@
 import preparationBlockingCodes from '../../../../../crates/bdl-tauri/src/preparation-blocking-codes.json'
 import { problemMessage } from '../utils/publicError'
 import { defineStore } from 'pinia'
+import { watch } from 'vue'
 
 import { commandDiagnostic } from '../utils/commandDiagnostic'
 import { classifyFailure } from '../utils/failureDiagnostic'
@@ -62,6 +63,8 @@ interface SourceOutcome {
 
 interface ParseState {
   operationsBySource: Record<string, string[]>
+  browsingPageBySource: Record<string, number>
+  pageItemsBySource: Record<string, Record<number, string[]>>
   sourceEpochById: Record<string, string>
   preparationBySource: Record<string, { total: number; processed: number; failures: Array<{ itemId: string; title: string; message: string; detail?: string; partIds: string[] }> }>
   createGeneration: number
@@ -149,9 +152,20 @@ const mediaPreferencesForTaskRequest = (
 
 export type PacedParsingResult = 'completed' | 'stopped' | 'failed'
 
+function waitUntil(ready: () => boolean) {
+  if (ready()) return Promise.resolve()
+  return new Promise<void>(resolve => {
+    const stop = watch(ready, value => {
+      if (value) { stop(); resolve() }
+    })
+  })
+}
+
 export const useParseStore = defineStore('parse', {
   state: (): ParseState => ({
     operationsBySource: {},
+    browsingPageBySource: {},
+    pageItemsBySource: {},
     sourceEpochById: {},
     createGeneration: 0,
     stoppedBatchInput: null,
@@ -346,6 +360,7 @@ export const useParseStore = defineStore('parse', {
           this.loadingBySource[sourceId] = false
           this.pacedParsingBySource[sourceId] = false
           this.sources[sourceId] = tree
+          this.pageItemsBySource[sourceId] = {}
           this.sourceEpochById[sourceId] = crypto.randomUUID()
           this.errorsBySource[sourceId] = null
           this.errorDetailsBySource[sourceId] = null
@@ -389,24 +404,43 @@ export const useParseStore = defineStore('parse', {
       }
     },
     async loadPage(sourceId: string, pageNumber: number): Promise<string[] | null> {
-      if (!this.sources[sourceId] || this.loadingBySource[sourceId] || this.pacedParsingBySource[sourceId]) return null
+      if (!this.sources[sourceId] || this.browsingPageBySource[sourceId]) return null
+      const cached = this.pageItemsBySource[sourceId]?.[pageNumber]
+      if (cached) return cached
       const generation = this.createGeneration
       const epoch = this.sourceEpochById[sourceId]
-      const operationId = this.beginOperation(sourceId)
-      this.loadingBySource[sourceId] = true
-      this.errorsBySource[sourceId] = null
-      this.errorDetailsBySource[sourceId] = null
+      const ownsSource = () => this.ownsSource(sourceId, generation, epoch)
+      if (this.loadingBySource[sourceId] && !this.pacedParsingBySource[sourceId]) return null
+      this.browsingPageBySource[sourceId] = pageNumber
+      let operationId: string | undefined
       try {
+        // Use the same snapshot in sequence. An explicit jump gets the next request slot.
+        if (this.loadingBySource[sourceId]) {
+          await waitUntil(() => !this.loadingBySource[sourceId] || !ownsSource() || !!this.pacedParsingStopRequestedBySource[sourceId])
+        }
+        if (!ownsSource() || (this.pacedParsingBySource[sourceId] && this.pacedParsingStopRequestedBySource[sourceId])) return null
+        operationId = this.beginOperation(sourceId)
+        this.loadingBySource[sourceId] = true
+        this.errorsBySource[sourceId] = null
+        this.errorDetailsBySource[sourceId] = null
         const result = await parseLoadPage({ source_id: sourceId, snapshot: cloneTree(this.sources[sourceId]), operation_id: operationId, page_number: pageNumber })
-        if (!this.ownsSource(sourceId, generation, epoch)) return null
+        if (!ownsSource()) return null
         this.upsertSource(result.tree)
+        const pages = this.pageItemsBySource[sourceId] ??= {}
+        pages[pageNumber] = result.item_ids
         return result.item_ids
       } catch (error) {
-        if (this.ownsSource(sourceId, generation, epoch)) this.recordSourceFailure(sourceId, error, `加载第 ${pageNumber} 页`)
+        if (ownsSource() && !this.pacedParsingStopRequestedBySource[sourceId]) this.recordSourceFailure(sourceId, error, `加载第 ${pageNumber} 页`)
         return null
       } finally {
-        this.endOperation(sourceId, operationId)
-        if (this.ownsSource(sourceId, generation, epoch)) this.loadingBySource[sourceId] = false
+        if (operationId) this.endOperation(sourceId, operationId)
+        if (this.sourceEpochById[sourceId] === epoch) {
+          if (operationId) {
+            this.loadingBySource[sourceId] = false
+            if (!this.pacedParsingBySource[sourceId]) this.pacedParsingStopRequestedBySource[sourceId] = false
+          }
+          delete this.browsingPageBySource[sourceId]
+        }
       }
     },
     async loadNextPage(sourceId: string): Promise<boolean> {
@@ -626,6 +660,10 @@ export const useParseStore = defineStore('parse', {
       this.pacedParsingStopRequestedBySource[sourceId] = false
       try {
         while (this.sources[sourceId]?.source.has_more) {
+          if (this.browsingPageBySource[sourceId]) {
+            await waitUntil(() => !this.browsingPageBySource[sourceId] || this.sourceEpochById[sourceId] !== epoch || !!this.pacedParsingStopRequestedBySource[sourceId])
+            if (this.sourceEpochById[sourceId] !== epoch || this.pacedParsingStopRequestedBySource[sourceId]) return 'stopped'
+          }
           const loaded = await this.loadNextPage(sourceId)
           if (this.sourceEpochById[sourceId] !== epoch || this.pacedParsingStopRequestedBySource[sourceId]) return 'stopped'
           if (!loaded) return 'failed'
@@ -653,6 +691,8 @@ export const useParseStore = defineStore('parse', {
       this.clearNotice()
       this.sources = {}
       this.sourceEpochById = {}
+      this.pageItemsBySource = {}
+      this.browsingPageBySource = {}
       this.operationsBySource = {}
       this.preparationBySource = {}
       this.backgroundJob = null
@@ -677,6 +717,8 @@ export const useParseStore = defineStore('parse', {
       if (this.backgroundJob?.sourceId === sourceId) this.backgroundJob = null
       delete this.sources[sourceId]
       delete this.sourceEpochById[sourceId]
+      delete this.pageItemsBySource[sourceId]
+      delete this.browsingPageBySource[sourceId]
       delete this.preparationBySource[sourceId]
       delete this.selectionBySource[sourceId]
       delete this.errorsBySource[sourceId]

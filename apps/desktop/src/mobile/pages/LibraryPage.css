@@ -124,16 +124,25 @@
   line-height: min(1.25rem, var(--mobile-list-line-height));
   font-variant-numeric: tabular-nums;
 }
-.library-owner {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
 .library-count {
   grid-column: 2;
   white-space: nowrap;
+}
+
+@media (width <= 400px) {
+  .library-tabs :deep([data-slot='trailingBadge']) {
+    display: none;
+  }
+
+  .library-card-meta.history-meta {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-4);
+  }
+
+  .history-meta .library-count {
+    grid-column: 1;
+  }
 }
 .library-pagination {
   flex-shrink: 0;

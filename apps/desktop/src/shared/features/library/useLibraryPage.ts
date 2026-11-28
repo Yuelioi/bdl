@@ -8,6 +8,7 @@ import { useUiStore } from '../../stores/ui';
 import { bilibiliFavoriteCategoryUrl, bilibiliVideoUrl } from '../../utils/bilibiliLinks';
 import { sourceKindLabels } from '../parse/parseResultTree';
 
+const viewedAtFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function useLibraryPage() {
   const account = useAccountStore();
   const library = useLibraryStore();
@@ -36,9 +37,10 @@ export function useLibraryPage() {
     { kind: 'created_favorite', label: '我的收藏', description: '我创建的', icon: 'i-tabler-bookmarks' },
     { kind: 'collected_favorite', label: '订阅合集', description: '我收藏的', icon: 'i-tabler-folders' },
     { kind: 'watch_later', label: '稍后再看', description: '稍后观看的视频', icon: 'i-tabler-clock' },
+    { kind: 'history', label: '播放历史', description: '观看过的视频', icon: 'i-tabler-history' },
   ];
   const activeCategory = computed(() => categories.find((item) => item.kind === library.activeKind) ?? categories[0]);
-  const activeCategoryUrl = computed(() => library.activeKind === 'watch_later' ? 'https://www.bilibili.com/list/watchlater' : bilibiliFavoriteCategoryUrl(account.profile.mid, library.activeKind));
+  const activeCategoryUrl = computed(() => library.activeKind === 'history' ? 'https://www.bilibili.com/account/history' : library.activeKind === 'watch_later' ? 'https://www.bilibili.com/list/watchlater' : bilibiliFavoriteCategoryUrl(account.profile.mid, library.activeKind));
   const categoryFilter = computed({
     get: () => library.activeKind,
     set: (value: string) => void selectCategory(value as LibraryCategory),
@@ -47,14 +49,20 @@ export function useLibraryPage() {
     categories.map((category) => ({
       label: category.label,
       value: category.kind,
-      count: library.pages[category.kind]?.total,
+      count: library.pages[category.kind]?.total ?? undefined,
     })),
   );
   const page = computed(() => library.activePage);
   const visibleItems = computed(() => {
+    const profile = account.profile;
+    const items = (page.value?.items ?? []).map(item =>
+      item.kind === 'created_favorite' && profile.mid && item.owner_mid === profile.mid
+        ? { ...item, owner_name: profile.name, owner_avatar_url: profile.avatar_url }
+        : item,
+    );
     const keyword = query.value.trim().toLocaleLowerCase();
-    if (!keyword) return page.value?.items ?? [];
-    return (page.value?.items ?? []).filter((item) =>
+    if (!keyword) return items;
+    return items.filter((item) =>
       [item.title, item.owner_name, item.description]
         .filter(Boolean)
         .some((value) => value!.toLocaleLowerCase().includes(keyword)),
@@ -72,8 +80,16 @@ export function useLibraryPage() {
   const showDetail = (item: LibraryContentSource, tree: NormalizedSourceTree) => {
     const resolved = tree.source;
     parse.clearSelection(resolved.id);
-    detailFolder.value = { ...item, title: resolved.title, parsed_source_id: resolved.id,
-      source_url: /^https?:\/\//.test(resolved.input) ? resolved.input : item.source_url };
+    const video = resolved.kind === 'video' ? tree.groups[0]?.items[0] : undefined;
+    detailFolder.value = {
+      ...item,
+      title: resolved.title,
+      parsed_source_id: resolved.id,
+      owner_name: video?.owner_name ?? item.owner_name,
+      owner_avatar_url: video?.owner_avatar_url ?? item.owner_avatar_url,
+      cover_url: resolved.cover_url ?? video?.cover_url ?? item.cover_url,
+      source_url: /^https?:\/\//.test(resolved.input) ? resolved.input : item.source_url,
+    };
   };
   let firstPage: Promise<string | undefined> | undefined;
   const loadFirstPage = async (item: LibraryContentSource, requestId: number) => {
@@ -98,12 +114,6 @@ export function useLibraryPage() {
     firstPage = loadFirstPage(item, ++detailRequestId);
     return firstPage;
   };
-  const startParsing = async () => {
-    const id = await ensureFirstPage();
-    if (id && detailFolder.value?.parsed_source_id === id && parse.sources[id]?.source.has_more) {
-      await parse.parseAllPages(id);
-    }
-  };
   const stopInitial = () => {
     stoppingInitial.value = true;
     void parse.stopPacedParsing(initialOperationSource.value);
@@ -113,7 +123,7 @@ export function useLibraryPage() {
     stoppingInitial.value = false;
     detailFolder.value = item;
     parse.clearNotice();
-    if (item.kind === 'collected_favorite') void ensureFirstPage();
+    void ensureFirstPage();
   };
   const clearFolder = async (reason: ParseCancelReason) => {
     const ownsWorkspace = detailLoading.value || detailFolder.value?.parsed_source_id || parents.value.length;
@@ -134,6 +144,8 @@ export function useLibraryPage() {
       title: item.title,
       source_url: url,
       owner_name: item.owner_name,
+      owner_mid: item.owner_mid?.toString(),
+      owner_avatar_url: item.owner_avatar_url,
       cover_url: item.cover_url,
       media_count: 1,
     });
@@ -196,11 +208,11 @@ export function useLibraryPage() {
     categoryTabs,
     page,
     visibleItems,
+    viewedAtFormat,
     load,
     openFolder,
     openLibraryVideo,
     closeFolder,
-    startParsing,
     ensureFirstPage,
     stopInitial,
     stoppingInitial,

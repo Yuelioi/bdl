@@ -22,7 +22,7 @@ import UiInlineNotice from '../../ui/InlineNotice.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
 import { hasMp3Output, workflowError, workflowExtension, workflowOutputs } from '../../utils/downloadWorkflow';
-import { selectsWholePosts, sourcePartCount } from './parseResultTree';
+import { sourcePartCount } from './parseResultTree';
 
 const parse = useParseStore();
 const settings = useSettingsStore();
@@ -108,11 +108,11 @@ const dialogDescription = computed(() => {
   const source = allSource.value;
   if (source) {
     const count = source.source.has_more ? source.source.total_count : collectPartIds(source).length;
-    return `${source.source.title} · ${count != null ? `全部 ${count.toLocaleString('zh-CN')} 项` : '全部内容'}`;
+    return `${source.source.title} · ${count != null ? `全部 ${count.toLocaleString('zh-CN')} 个视频` : '全部内容'}`;
   }
   const titleLimit = mobile ? 18 : 36;
   const title = selectionTitle.value;
-  return selectedCount.value ? `${title.length > titleLimit ? title.slice(0, titleLimit) + '…' : title} · ${selectedCount.value} ${selectionUnit.value}` : undefined;
+  return selectedCount.value ? `${title.length > titleLimit ? title.slice(0, titleLimit) + '…' : title} · ${selectedCount.value} 个视频` : undefined;
 });
 const savedPreset = computed(() =>
   settings.saved.download_presets.find((preset) => preset.id === settings.saved.selected_download_preset),
@@ -127,11 +127,6 @@ const savedDirectory = computed(() =>
 );
 const downloadBusy = computed(() => Boolean(preparing.value) || submitting.value || activeLoading.value || settings.loading ||
   (mobile && Boolean(parse.loadingBySource.__create__)));
-const selectionUnit = computed(() => {
-  const kind = activeSource.value?.source.kind;
-  if (kind === 'uploader') return '条投稿';
-  return parse.isBatch || (kind && selectsWholePosts(kind)) ? '个视频' : '个分集';
-});
 const selectionTitle = computed(() => (parse.isBatch ? '批量链接' : (activeSource.value?.source.title ?? '')));
 const activeLoading = computed(() => (downloadDialogOpen.value ? dialogSourceIds.value : selectedSourceIds.value)
   .some((sourceId) => parse.loadingBySource[sourceId] || (mobile && parse.pacedParsingBySource[sourceId])));
@@ -461,6 +456,7 @@ defineExpose({ openDialog, downloadSaved });
         {{ mobile ? '设置' : '下载设置' }}
       </UiButton>
       <UiButton v-if="pending || canDownloadAll || addingAll" class="download-summary-all" variant="secondary" :disabled="Boolean(preparing) || submitting || addingAll" @click="downloadSaved(true)">
+        <UIcon v-if="!mobile" name="i-tabler-folder-down" class="size-4" aria-hidden="true" />
         {{ addingAll ? '正在添加…' : preparing === 'all' ? '准备中…' : '全部下载' }}
       </UiButton>
       <UiButton

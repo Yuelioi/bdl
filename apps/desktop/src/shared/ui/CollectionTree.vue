@@ -13,7 +13,6 @@ const props = defineProps<{
   source: NormalizedSourceTree;
   selectedIds: string[];
   visibleItemIds?: string[];
-  query?: string;
   disabled?: boolean;
   canOpenVideo?: boolean;
 }>();
@@ -40,7 +39,7 @@ async function play(node: CollectionTreeNode) {
     ui.pushToast(error instanceof Error ? error.message : String(error), 'danger');
   }
 }
-const nodes = computed(() => collectionTree(props.source, props.visibleItemIds, props.query));
+const nodes = computed(() => collectionTree(props.source, props.visibleItemIds));
 const selected = computed(() => new Set(props.selectedIds));
 const flattened = computed(() => {
   const visit = (items: CollectionTreeNode[]): CollectionTreeNode[] =>
@@ -63,12 +62,6 @@ watch(
     expanded.value = [props.source.source.id];
   },
   { immediate: true },
-);
-watch(
-  () => props.query,
-  (query) => {
-    if (query?.trim()) expanded.value = flattened.value.filter((item) => item.children?.length).map((item) => item.id);
-  },
 );
 function toggle(node: CollectionTreeNode) {
   if (!props.disabled && node.partIds.length) emit('toggle', node.partIds);
@@ -118,6 +111,7 @@ function select(event: Event, node: CollectionTreeNode) {
           :title="item.label"
           :cover="details(item)?.cover"
           :secondary="details(item)?.secondary"
+          :owner-avatar="details(item)?.item.owner_avatar_url"
           :published="details(item)?.published"
           :duration="details(item)?.duration"
           :selected="treeSelection(item.partIds, selected) === true"

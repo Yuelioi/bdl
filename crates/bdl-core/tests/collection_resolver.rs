@@ -121,6 +121,10 @@ async fn collection_resolver_maps_first_page() -> Result<(), BdlError> {
     assert_eq!(tree.source.id.0, "collection:1001:678");
     assert_eq!(tree.source.input, raw_url);
     assert_eq!(tree.source.title, "fixture collection");
+    assert_eq!(
+        tree.source.cover_url.as_deref(),
+        Some("https://example.test/season.jpg")
+    );
     assert_eq!(tree.source.loaded_count, 1);
     assert_eq!(tree.source.total_count, Some(38));
     assert!(tree.source.has_more);
@@ -350,6 +354,7 @@ fn fake_series_api() -> FakeSeriesApi {
 
 fn fake_collection_page() -> ResolvedCollectionPage {
     ResolvedCollectionPage {
+        cover_url: Some("https://example.test/season.jpg".into()),
         sections: vec![],
         mid: 1001,
         season_id: 678,

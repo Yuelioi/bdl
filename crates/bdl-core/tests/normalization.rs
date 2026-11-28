@@ -11,6 +11,7 @@ use serde_json::json;
 fn normalized_source_tree_serializes_stable_shape() {
     let tree = NormalizedSourceTree {
         source: SourceSummary {
+            cover_url: None,
             id: SourceId::from("src_1"),
             kind: SourceKind::Video,
             input: "BV1xx411c7mD".into(),
@@ -30,6 +31,7 @@ fn normalized_source_tree_serializes_stable_shape() {
                 id: ItemId::from("item_1"),
                 title: "Example".into(),
                 owner_name: Some("owner".into()),
+                owner_avatar_url: None,
                 owner_mid: Some(42),
                 publish_date: Some("2026-07-08".into()),
                 cover_url: None,

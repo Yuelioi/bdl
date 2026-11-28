@@ -57,6 +57,7 @@ pub struct ResolvedVideo {
     pub default_cid: u64,
     pub title: String,
     pub owner_name: Option<String>,
+    pub owner_avatar_url: Option<String>,
     pub owner_mid: Option<u64>,
     pub publish_date: Option<String>,
     pub cover_url: Option<String>,
@@ -265,6 +266,7 @@ where
             id: ItemId(format!("item:{canonical_key}")),
             title: video.title.clone(),
             owner_name: video.owner_name.clone(),
+            owner_avatar_url: video.owner_avatar_url,
             owner_mid: video.owner_mid,
             publish_date: video.publish_date.clone(),
             cover_url: video.cover_url.clone(),
@@ -274,6 +276,7 @@ where
 
         Ok(NormalizedSourceTree {
             source: SourceSummary {
+                cover_url: None,
                 id: SourceId(format!("video:{input_label}")),
                 kind: SourceKind::Video,
                 input: input_label,
@@ -453,6 +456,7 @@ impl VideoViewResponse {
             default_cid: data.cid,
             title: data.title,
             owner_name,
+            owner_avatar_url: data.owner.and_then(|owner| owner.face).and_then(non_empty),
             owner_mid,
             publish_date: (data.pubdate > 0)
                 .then_some(data.pubdate)
@@ -502,6 +506,8 @@ struct VideoViewData {
 
 #[derive(Debug, Deserialize)]
 struct VideoViewOwner {
+    #[serde(default)]
+    face: Option<String>,
     mid: u64,
     #[serde(default)]
     name: String,

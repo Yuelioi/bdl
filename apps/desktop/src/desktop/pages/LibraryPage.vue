@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuthorLabel from '../../shared/ui/AuthorLabel.vue';
 import ErrorDetails from '../../shared/ui/ErrorDetails.vue';
 import { coverUrl } from '../../shared/utils/coverUrl';
 import UiButton from '../../shared/ui/Button.vue';
@@ -22,11 +23,11 @@ const {
   categoryTabs,
   page,
   visibleItems,
+  viewedAtFormat,
   load,
   openFolder,
   openLibraryVideo,
   closeFolder,
-  startParsing,
   ensureFirstPage,
   stopInitial,
   stoppingInitial,
@@ -62,7 +63,6 @@ const {
           @parse-video="openLibraryVideo"
           :stopping-initial="stoppingInitial"
           :initial-operation-source="initialOperationSource"
-          @start="startParsing"
           :ensure-first-page="ensureFirstPage"
           @stop-initial="stopInitial"
         />
@@ -78,7 +78,7 @@ const {
           <template #action><UiButton @click="ui.openLoginDialog()">登录账号</UiButton></template>
         </UiEmptyState>
 
-        <div v-else-if="library.error" class="grid min-w-0 gap-3">
+        <div v-else-if="library.error && !(library.activeKind === 'history' && page?.items.length)" class="grid min-w-0 gap-3">
           <UiEmptyState
             title="暂时无法读取内容库"
             :description="library.error"
@@ -91,7 +91,7 @@ const {
           <ErrorDetails v-if="library.errorDetail" :detail="library.errorDetail" />
         </div>
 
-        <div v-else-if="library.loading" class="library-grid" role="status" aria-label="正在加载内容">
+        <div v-else-if="library.loading && !(library.activeKind === 'history' && page?.items.length)" class="library-grid" role="status" aria-label="正在加载内容">
           <div v-for="index in 6" :key="index" class="library-card skeleton" aria-hidden="true">
             <span></span>
             <div><i></i><i></i><i></i></div>
@@ -119,16 +119,16 @@ const {
                 @error="failedCoverIds = [...failedCoverIds, item.media_id]"
               />
               <div v-else class="cover-fallback" aria-hidden="true">
-                <UIcon :name="item.kind === 'watch_later' ? 'i-tabler-clock' : 'i-tabler-bookmark'" />
+                <UIcon :name="item.kind === 'history' ? 'i-tabler-history' : item.kind === 'watch_later' ? 'i-tabler-clock' : 'i-tabler-bookmark'" />
               </div>
             </div>
             <div class="library-card-copy">
               <h3 :title="item.title">{{ item.title }}</h3>
               <div class="library-card-meta">
-                <span class="library-owner" :title="item.owner_name || '我的收藏夹'">{{
-                  item.owner_name || '我的收藏夹'
-                }}</span>
-                <span v-if="item.kind !== 'watch_later'" class="library-count">{{ item.media_count }} 个视频</span>
+                <AuthorLabel v-if="item.owner_name" :name="item.owner_name" :avatar="item.owner_avatar_url" />
+                <span v-else-if="item.kind === 'created_favorite'">我的收藏夹</span>
+                <span v-if="item.viewed_at" class="library-count">{{ viewedAtFormat.format(item.viewed_at * 1000) }} 看过</span>
+                <span v-else-if="item.kind === 'created_favorite' || item.kind === 'collected_favorite'" class="library-count">{{ item.media_count }} 个视频</span>
               </div>
             </div>
             <UIcon name="i-tabler-chevron-right" class="library-chevron" aria-hidden="true" />
@@ -146,7 +146,13 @@ const {
           >
         </UiEmptyState>
 
-        <footer v-if="page && page.total > page.page_size" class="library-pagination">
+        <footer v-if="library.activeKind === 'history' && page?.has_more && !detailFolder" class="library-pagination">
+          <span v-if="library.error" role="alert">{{ library.error }}</span>
+          <UiButton variant="secondary" :disabled="library.loading" @click="library.loadMoreHistory()">
+            {{ library.loading ? '正在加载…' : library.error ? '重试' : '加载更早记录' }}
+          </UiButton>
+        </footer>
+        <footer v-if="page && page.total != null && page.total > page.page_size" class="library-pagination">
           <UiPagination
             :page="page.page"
             :total="page.total"

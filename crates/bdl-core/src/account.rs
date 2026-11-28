@@ -64,6 +64,7 @@ pub struct AccountLibraryFolder {
     pub cover_url: Option<String>,
     pub owner_name: Option<String>,
     pub owner_mid: Option<String>,
+    pub owner_avatar_url: Option<String>,
     pub media_count: u32,
     pub source_url: String,
 }
@@ -134,6 +135,7 @@ impl AccountLibraryFolder {
             description: None,
             cover_url: None,
             owner_name: None,
+            owner_avatar_url: None,
             owner_mid: Some(folder.mid.to_string()),
             media_count: folder.media_count,
             source_url: favorite_source_url(
@@ -152,6 +154,7 @@ impl AccountLibraryFolder {
             description: non_blank(folder.intro),
             cover_url: normalize_remote_url(folder.cover),
             owner_name: non_blank(folder.upper.name),
+            owner_avatar_url: normalize_remote_url(folder.upper.face),
             owner_mid: Some(folder.mid.to_string()),
             media_count: folder.media_count,
             source_url: favorite_source_url(
@@ -204,6 +207,107 @@ pub async fn account_library_page(
             ))
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaybackCursor {
+    pub max: u64,
+    pub view_at: u64,
+    pub business: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlaybackEntry {
+    pub media_id: String,
+    pub title: String,
+    pub source_url: String,
+    pub cover_url: Option<String>,
+    pub owner_name: Option<String>,
+    pub owner_mid: Option<String>,
+    pub owner_avatar_url: Option<String>,
+    pub viewed_at: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlaybackHistoryPage {
+    pub items: Vec<PlaybackEntry>,
+    pub next_cursor: Option<PlaybackCursor>,
+}
+
+pub async fn playback_history_page(
+    cookie: &str,
+    cursor: Option<PlaybackCursor>,
+) -> BdlResult<PlaybackHistoryPage> {
+    use bpi_rs::historytoview::{HistoryListParams, HistoryListType};
+    let client = BpiClient::builder()
+        .cookie(cookie)
+        .build()
+        .map_err(crate::error::bpi_error)?;
+    let mut params = HistoryListParams::new()
+        .with_type(HistoryListType::Archive)
+        .with_page_size(20)
+        .map_err(crate::error::bpi_error)?;
+    if let Some(c) = &cursor {
+        params = params
+            .with_max(c.max)
+            .with_view_at(c.view_at)
+            .with_raw_business(&c.business)
+            .map_err(crate::error::bpi_error)?;
+    }
+    let page = client
+        .historytoview()
+        .history_list(params)
+        .await
+        .map_err(crate::error::bpi_error)?;
+    let next = PlaybackCursor {
+        max: page.cursor.max,
+        view_at: page.cursor.view_at,
+        business: page.cursor.business,
+    };
+    let next_cursor = (!page.list.is_empty()
+        && next.view_at > 0
+        && !next.business.is_empty()
+        && cursor.as_ref() != Some(&next))
+    .then_some(next);
+    let items = page
+        .list
+        .into_iter()
+        .filter_map(|row| {
+            let h = row.history;
+            let (id, url) = match h.business.as_str() {
+                "archive" if h.oid > 0 => {
+                    let id = h
+                        .bvid
+                        .and_then(non_blank)
+                        .unwrap_or_else(|| format!("av{}", h.oid));
+                    let mut url = format!("https://www.bilibili.com/video/{id}");
+                    if let Some(p) = h.page.filter(|p| *p > 1) {
+                        url.push_str(&format!("?p={p}"));
+                    }
+                    (format!("av{}", h.oid), url)
+                }
+                "pgc" => {
+                    let ep = h.epid.filter(|id| *id > 0)?;
+                    (
+                        format!("ep{ep}"),
+                        format!("https://www.bilibili.com/bangumi/play/ep{ep}"),
+                    )
+                }
+                _ => return None,
+            };
+            Some(PlaybackEntry {
+                media_id: id,
+                title: row.title,
+                source_url: url,
+                cover_url: row.cover.and_then(normalize_remote_url),
+                owner_name: row.author_name.and_then(non_blank),
+                owner_mid: row.author_mid.map(|mid| mid.to_string()),
+                owner_avatar_url: row.author_face.and_then(normalize_remote_url),
+                viewed_at: row.view_at,
+            })
+        })
+        .collect();
+    Ok(PlaybackHistoryPage { items, next_cursor })
 }
 
 fn favorite_source_url(mid: u64, media_id: u64, kind: AccountLibraryFolderKind) -> String {

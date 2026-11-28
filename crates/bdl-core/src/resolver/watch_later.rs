@@ -34,6 +34,7 @@ fn normalize(data: ToViewListData) -> NormalizedSourceTree {
                 id: ItemId(format!("item:{key}")),
                 title: v.title.clone(),
                 owner_name: Some(v.owner.name),
+                owner_avatar_url: (!v.owner.face.is_empty()).then_some(v.owner.face),
                 owner_mid: Some(v.owner.mid),
                 publish_date: super::bilibili_publish_date(v.pubdate),
                 cover_url: (!v.pic.is_empty()).then_some(v.pic),
@@ -60,6 +61,7 @@ fn normalize(data: ToViewListData) -> NormalizedSourceTree {
     // entries visible; the common hydration path gives actionable per-item errors.
     NormalizedSourceTree {
         source: SourceSummary {
+            cover_url: None,
             id: SourceId("watch_later:account".into()),
             kind: SourceKind::WatchLater,
             input: WATCH_LATER_URL.into(),

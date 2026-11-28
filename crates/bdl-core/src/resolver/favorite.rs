@@ -25,6 +25,7 @@ pub struct ResolvedFavoriteVideo {
     pub title: String,
     pub owner_mid: u64,
     pub owner_name: Option<String>,
+    pub owner_avatar_url: Option<String>,
     pub publish_date: Option<String>,
     pub cover_url: Option<String>,
     pub duration_seconds: Option<u64>,
@@ -183,6 +184,7 @@ impl ResolvedFavoriteVideo {
             title: media.title,
             owner_mid: media.upper.mid,
             owner_name: non_empty(media.upper.name),
+            owner_avatar_url: non_empty(media.upper.face),
             publish_date: bilibili_publish_date(media.pubtime),
             cover_url: non_empty(media.cover),
             duration_seconds: Some(media.duration as u64),
@@ -239,6 +241,7 @@ fn normalized_tree_from_page(
 
     NormalizedSourceTree {
         source: SourceSummary {
+            cover_url: None,
             id: SourceId(format!("favorite:{}", page.media_id)),
             kind: SourceKind::Favorite,
             input: input_override.unwrap_or_else(|| format!("favorite:{}", page.media_id)),
@@ -270,6 +273,7 @@ fn map_video_item(media_id: u64, video: ResolvedFavoriteVideo, index: usize) -> 
         id: ItemId(format!("item:{video_key}")),
         title: video.title.clone(),
         owner_name: video.owner_name.clone(),
+        owner_avatar_url: video.owner_avatar_url,
         owner_mid: Some(video.owner_mid),
         publish_date: video.publish_date,
         cover_url: video.cover_url.clone(),

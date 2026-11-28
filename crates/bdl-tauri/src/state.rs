@@ -1603,6 +1603,21 @@ impl AppState {
         self.clear_account_state_locked()
     }
 
+    pub async fn playback_history(
+        &self,
+        cursor: Option<bdl_core::account::PlaybackCursor>,
+    ) -> BdlResult<bdl_core::account::PlaybackHistoryPage> {
+        let revision = self.account_session_revision.load(Ordering::SeqCst);
+        let cookie = self.account_cookie()?.ok_or_else(|| BdlError::Account {
+            message: "请先登录，再查看播放历史。".into(),
+        })?;
+        let page = bdl_core::account::playback_history_page(&cookie, cursor).await?;
+        if revision != self.account_session_revision.load(Ordering::SeqCst) {
+            return Err(account_session_changed());
+        }
+        Ok(page)
+    }
+
     pub async fn account_library(
         &self,
         kind: AccountLibraryFolderKind,
@@ -4141,6 +4156,7 @@ mod tests {
     fn uploader_tree() -> NormalizedSourceTree {
         NormalizedSourceTree {
             source: SourceSummary {
+                cover_url: None,
                 id: SourceId("uploader:1001:videos".to_owned()),
                 kind: SourceKind::Uploader,
                 input: "https://space.bilibili.com/1001/video".to_owned(),
@@ -4160,6 +4176,7 @@ mod tests {
                     id: ItemId("item:uploader:1001:BV1xx411c7mD".to_owned()),
                     title: "fixture upload".to_owned(),
                     owner_name: Some("fixture owner".to_owned()),
+                    owner_avatar_url: None,
                     owner_mid: Some(1001),
                     publish_date: Some("2025-12-31".to_owned()),
                     cover_url: Some("https://example.invalid/list-cover.jpg".to_owned()),
@@ -4189,6 +4206,7 @@ mod tests {
     fn episode_tree(kind: SourceKind, label: &str) -> NormalizedSourceTree {
         NormalizedSourceTree {
             source: SourceSummary {
+                cover_url: None,
                 id: SourceId(format!("{label}:123")),
                 kind,
                 input: format!("https://www.bilibili.com/{label}/play/ss123"),
@@ -4208,6 +4226,7 @@ mod tests {
                     id: ItemId(format!("item:{label}:123:456")),
                     title: "fixture episode".to_owned(),
                     owner_name: None,
+                    owner_avatar_url: None,
                     owner_mid: None,
                     publish_date: None,
                     cover_url: None,
@@ -4231,6 +4250,7 @@ mod tests {
     fn next_uploader_tree() -> NormalizedSourceTree {
         NormalizedSourceTree {
             source: SourceSummary {
+                cover_url: None,
                 id: SourceId("uploader:1001:videos".to_owned()),
                 kind: SourceKind::Uploader,
                 input: "https://space.bilibili.com/1001/video".to_owned(),
@@ -4250,6 +4270,7 @@ mod tests {
                     id: ItemId("item:uploader:1001:BV1yy411c7mD".to_owned()),
                     title: "fixture upload page 2".to_owned(),
                     owner_name: Some("fixture owner".to_owned()),
+                    owner_avatar_url: None,
                     owner_mid: Some(1001),
                     publish_date: None,
                     cover_url: None,
@@ -4279,6 +4300,7 @@ mod tests {
     fn video_tree() -> NormalizedSourceTree {
         NormalizedSourceTree {
             source: SourceSummary {
+                cover_url: None,
                 id: SourceId("video:BV1xx411c7mD".to_owned()),
                 kind: SourceKind::Video,
                 input: "BV1xx411c7mD".to_owned(),
@@ -4298,6 +4320,7 @@ mod tests {
                     id: ItemId("item:BV1xx411c7mD".to_owned()),
                     title: "fixture upload".to_owned(),
                     owner_name: None,
+                    owner_avatar_url: None,
                     owner_mid: None,
                     publish_date: None,
                     cover_url: None,

@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import CollectionTree from '../../../shared/ui/CollectionTree.vue';
-import { hasCollectionSections } from '../../../shared/features/parse/collectionTree';
+import { hasMultipleCollectionSections } from '../../../shared/features/parse/collectionTree';
 import UiEmptyState from '../../../shared/ui/EmptyState.vue';
 import UiInlineNotice from '../../../shared/ui/InlineNotice.vue';
 import SourceMediaList from './SourceMediaList.vue';
 
 import SourceLoadStatus from './SourceLoadStatus.vue';
 import ParseSourceSummary from '../../../shared/features/parse/ParseSourceSummary.vue';
-import ParseResultFilters from '../../../shared/features/parse/ParseResultFilters.vue';
 import SourceParseControls from '../../../shared/features/parse/SourceParseControls.vue';
 import { useParseResultWorkspace } from '../../../shared/features/parse/useParseResultWorkspace';
 const {
@@ -16,9 +15,6 @@ const {
   activeSource,
   selectedIds,
   tableRows,
-  query,
-  sort,
-  selectRange,
   sourceRequestLoading,
   pacedParsing,
   pacedStopping,
@@ -57,20 +53,11 @@ const showLoadToolbar = computed(() => hasMore.value || activeLoading.value);
       </div>
     </header>
 
-    <ParseResultFilters
-      v-model:query="query"
-      v-model:sort="sort"
-      :list-label="activeSource.source.kind === 'uploader' ? '投稿' : ['collection', 'series'].includes(activeSource.source.kind) ? '视频' : undefined"
-      :grouped="hasCollectionSections(activeSource)"
-      :disabled="activeLoading"
-      :apply-range="selectRange"
-    />
     <CollectionTree
-      v-if="hasCollectionSections(activeSource)"
+      v-if="hasMultipleCollectionSections(activeSource)"
       :source="activeSource"
       :selected-ids="selectedIds"
       :disabled="activeLoading"
-      :query="query"
       @toggle="parse.togglePartIds(activeSource.source.id, $event)"
     />
     <SourceMediaList

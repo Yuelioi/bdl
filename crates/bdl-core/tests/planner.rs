@@ -909,6 +909,7 @@ fn fixture_tree(include_audio: bool) -> NormalizedSourceTree {
 
     NormalizedSourceTree {
         source: SourceSummary {
+            cover_url: None,
             id: SourceId("source:BV1".to_owned()),
             kind: SourceKind::Video,
             input: "BV1xx411c7mD".to_owned(),
@@ -928,6 +929,7 @@ fn fixture_tree(include_audio: bool) -> NormalizedSourceTree {
                 id: ItemId("item:BV1".to_owned()),
                 title: "Fixture Video".to_owned(),
                 owner_name: Some("owner".to_owned()),
+                owner_avatar_url: None,
                 owner_mid: Some(42),
                 publish_date: Some("2025-12-31".to_owned()),
                 cover_url: Some("https://example.invalid/cover.jpg?token=fixture".to_owned()),

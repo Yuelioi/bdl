@@ -499,6 +499,7 @@ fn merge_item_parts(
     // Keep the list's item identity, title and position for naming and selection.
     item.owner_name = item.owner_name.take().or(loaded.owner_name);
     item.owner_mid = item.owner_mid.or(loaded.owner_mid);
+    item.owner_avatar_url = item.owner_avatar_url.take().or(loaded.owner_avatar_url);
     item.publish_date = item.publish_date.take().or(loaded.publish_date);
     item.cover_url = item.cover_url.take().or(loaded.cover_url);
     let index = item.nfo_metadata.index;

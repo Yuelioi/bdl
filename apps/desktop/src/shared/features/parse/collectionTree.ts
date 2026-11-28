@@ -11,24 +11,14 @@ export interface CollectionTreeNode {
   children?: CollectionTreeNode[];
 }
 
-export const hasCollectionSections = (source: NormalizedSourceTree | null): boolean =>
-  source?.source.kind === 'collection' && source.groups.some((group) => group.kind === 'collection_section');
+export const hasMultipleCollectionSections = (source: NormalizedSourceTree | null): boolean =>
+  source?.source.kind === 'collection' && source.groups.filter((group) => group.kind === 'collection_section').length > 1;
 
-export function collectionTree(source: NormalizedSourceTree, itemIds?: string[], query = ''): CollectionTreeNode[] {
+export function collectionTree(source: NormalizedSourceTree, itemIds?: string[]): CollectionTreeNode[] {
   const allowed = itemIds ? new Set(itemIds) : null;
-  const keyword = query.trim().toLocaleLowerCase();
   const groups = source.groups.flatMap((group): CollectionTreeNode[] => {
-    const groupMatches = group.title.toLocaleLowerCase().includes(keyword);
     const videos = group.items.flatMap((item): CollectionTreeNode[] => {
       if (allowed && !allowed.has(item.id)) return [];
-      if (
-        keyword &&
-        !groupMatches &&
-        ![item.title, item.owner_name].some((text) =>
-          text?.toLocaleLowerCase().includes(keyword),
-        )
-      )
-        return [];
       return [
         {
           id: item.id,
@@ -40,7 +30,7 @@ export function collectionTree(source: NormalizedSourceTree, itemIds?: string[],
         },
       ];
     });
-    if (!videos.length && (allowed || keyword || group.kind !== 'collection_section')) return [];
+    if (!videos.length && (allowed || group.kind !== 'collection_section')) return [];
     return [
       {
         id: group.id,

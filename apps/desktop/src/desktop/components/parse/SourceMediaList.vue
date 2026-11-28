@@ -157,6 +157,7 @@ async function play(entry: (typeof entries.value)[number]) {
         :index="entry.partIndex"
         :cover="entry.details?.cover"
         :secondary="entry.details?.secondary || entry.meta"
+        :owner-avatar="entry.details?.item.owner_avatar_url"
         :published="entry.details?.published"
         :duration="entry.details?.duration"
         :size-label="compact ? null : entry.size"
@@ -222,6 +223,15 @@ async function play(entry: (typeof entries.value)[number]) {
 
 .compact .source-media-row {
   height: 48px;
+}
+
+.source-media-list:not(.compact) .source-list-body {
+  padding-inline-end: var(--space-12);
+}
+
+.source-media-list:not(.compact) .source-media-row,
+.source-media-list:not(.compact) .source-list-toolbar {
+  padding-inline: var(--space-12);
 }
 
 .source-list-spacer {

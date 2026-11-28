@@ -50,6 +50,7 @@ pub struct ResolvedArchiveVideo {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedCollectionPage {
+    pub cover_url: Option<String>,
     pub mid: u64,
     pub season_id: u64,
     pub sections: Vec<CollectionSection>,
@@ -398,6 +399,7 @@ impl ResolvedCollectionPage {
         Self {
             mid: meta.mid,
             season_id: meta.season_id,
+            cover_url: non_empty(meta.cover),
             sections: Vec::new(),
             title: meta.name,
             owner_name: None,
@@ -532,6 +534,7 @@ fn collection_tree_from_page(
     );
     NormalizedSourceTree {
         source: SourceSummary {
+            cover_url: page.cover_url,
             id: SourceId(source_key.clone()),
             kind: SourceKind::Collection,
             input: input_override.unwrap_or_else(|| {
@@ -636,6 +639,7 @@ fn series_tree_from_page(
 
     NormalizedSourceTree {
         source: SourceSummary {
+            cover_url: None,
             id: SourceId(source_key.clone()),
             kind: SourceKind::Series,
             input: input_override.unwrap_or_else(|| {
@@ -672,6 +676,7 @@ fn map_archive_item(source_key: &str, video: ResolvedArchiveVideo, index: usize)
         id: ItemId(format!("item:{video_key}")),
         title: video.title.clone(),
         owner_name: video.owner_name.clone(),
+        owner_avatar_url: None,
         owner_mid: Some(video.owner_mid),
         publish_date: video.publish_date,
         cover_url: video.cover_url.clone(),
@@ -818,6 +823,7 @@ mod section_tests {
             ResolvedCollectionPage {
                 mid: 1,
                 season_id: 2,
+                cover_url: None,
                 title: "合集".into(),
                 owner_name: None,
                 request: PageRequest {

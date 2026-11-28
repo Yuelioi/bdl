@@ -1,8 +1,8 @@
 import { commandDiagnostic } from '../utils/commandDiagnostic'
 import { defineStore } from 'pinia'
 
-import type { LibraryCategory, LibraryBrowsePage, LibraryBrowseItem } from '../api/dto'
-import { accountLibraryList, parseCreateSource } from '../api/tauri'
+import type { LibraryCategory, LibraryBrowsePage, LibraryBrowseItem, PlaybackCursor } from '../api/dto'
+import { accountLibraryList, accountPlaybackHistory, parseCreateSource } from '../api/tauri'
 
 const PAGE_SIZE = 20
 
@@ -13,6 +13,7 @@ interface LibraryState {
   loading: boolean
   errorDetail: string | null
   error: string | null
+  historyCursor: PlaybackCursor | null
   requestGeneration: number
 }
 
@@ -21,6 +22,7 @@ export const useLibraryStore = defineStore('library', {
     activeKind: 'created_favorite',
     pages: {
       watch_later: null,
+      history: null,
       created_favorite: null,
       collected_favorite: null,
     },
@@ -29,6 +31,7 @@ export const useLibraryStore = defineStore('library', {
     error: null,
     errorDetail: null,
     requestGeneration: 0,
+    historyCursor: null,
   }),
   getters: {
     activePage(state): LibraryBrowsePage | null {
@@ -43,8 +46,17 @@ export const useLibraryStore = defineStore('library', {
       this.errorDetail = null
       await this.load(kind, 1)
     },
+    async loadMoreHistory() {
+      if (this.activeKind === 'history' && this.historyCursor && !this.loading) {
+        await this.load('history', (this.pages.history?.page ?? 0) + 1)
+      }
+    },
     async load(kind?: LibraryCategory, page = 1) {
       const targetKind = kind ?? this.activeKind
+      if (targetKind === 'history' && page === 1) {
+        this.pages.history = null
+        this.historyCursor = null
+      }
       const generation = this.requestGeneration + 1
       this.requestGeneration = generation
       this.loading = true
@@ -53,7 +65,20 @@ export const useLibraryStore = defineStore('library', {
       const startedAt = Date.now()
       try {
         let result: LibraryBrowsePage
-        if (targetKind === 'watch_later') {
+        if (targetKind === 'history') {
+          const previous = page > 1 ? this.pages.history : null
+          const data = await accountPlaybackHistory(previous ? this.historyCursor : null)
+          if (generation !== this.requestGeneration) return
+          const items = [...(previous?.items ?? [])]
+          const seen = new Set(items.map(item => item.media_id))
+          for (const entry of data.items) {
+            if (seen.has(entry.media_id)) continue
+            seen.add(entry.media_id)
+            items.push({ ...entry, kind: 'history', description: null, media_count: 1 })
+          }
+          this.historyCursor = data.next_cursor
+          result = { items, total: null, page, page_size: PAGE_SIZE, has_more: !!data.next_cursor }
+        } else if (targetKind === 'watch_later') {
           let entries = this.watchLaterItems
           if (page === 1 || !entries) {
             const tree = await parseCreateSource({ input: 'https://www.bilibili.com/list/watchlater', fetch_streams: false, expand_video_collection: false }, crypto.randomUUID())
@@ -61,7 +86,7 @@ export const useLibraryStore = defineStore('library', {
                 const part = item.parts[0]
                 return {
                   kind: 'watch_later' as const, media_id: item.id, title: item.title,
-                  description: null, cover_url: item.cover_url, owner_name: item.owner_name,
+                  description: null, cover_url: item.cover_url, owner_name: item.owner_name, owner_avatar_url: item.owner_avatar_url,
                   owner_mid: item.owner_mid == null ? null : String(item.owner_mid), media_count: 0,
                   source_url: part?.bvid ? `https://www.bilibili.com/video/${part.bvid}` : `https://www.bilibili.com/video/av${part?.aid}`,
                 }
@@ -92,6 +117,8 @@ export const useLibraryStore = defineStore('library', {
       this.requestGeneration += 1
       this.pages.created_favorite = null
       this.pages.collected_favorite = null
+      this.pages.history = null
+      this.historyCursor = null
       this.pages.watch_later = null
       this.watchLaterItems = null
       this.loading = false

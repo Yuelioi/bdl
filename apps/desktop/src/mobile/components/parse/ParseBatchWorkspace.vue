@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import UiButton from '../../../shared/ui/Button.vue';
 import UiCheckbox from '../../../shared/ui/Checkbox.vue';
-import UiTextField from '../../../shared/ui/TextField.vue';
 
 import { useParseBatchWorkspace } from '../../../shared/features/parse/useParseBatchWorkspace';
 const { embedded = false, inlineDownload = false } = defineProps<{ embedded?: boolean; inlineDownload?: boolean }>();
 const emit = defineEmits<{ download: [] }>();
 const {
   parse,
-  query,
   entries,
   selectedSet,
   selectedCount,
@@ -20,13 +18,6 @@ const {
 </script>
 <template>
   <section class="mobile-batch" :class="{ embedded }">
-    <UiTextField
-      v-if="parse.batchEntries.length > 8 || query"
-      v-model="query"
-      label="搜索视频"
-      placeholder="标题或链接"
-      :disabled="loading"
-    />
     <div class="mobile-selection-bar">
       <UiCheckbox
         :model-value="allSelected"
@@ -67,7 +58,7 @@ const {
           <UIcon name="i-tabler-x" />
         </UButton>
       </div>
-      <p v-if="!entries.length">没有匹配的视频</p>
+      <p v-if="!entries.length">暂无解析结果</p>
     </div>
     <footer v-if="!inlineDownload" class="mobile-download-footer">
       <span

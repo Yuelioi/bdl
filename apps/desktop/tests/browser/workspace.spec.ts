@@ -787,50 +787,21 @@ test.describe('adaptive Android workspace', () => {
       await page.getByLabel('Bilibili 链接或 BV / AV').fill('favorite:fixture');
       await page.getByRole('button', { name: '开始解析' }).click();
       const results = page.getByRole('list', { name: '解析结果' });
-      await expect(results.getByRole('checkbox')).toHaveCount(40);
+      await expect(results.getByRole('checkbox')).toHaveCount(20);
       await results.getByRole('listitem').first().locator('.mobile-result-content').click();
       const nav = page.getByRole('navigation', { name: '主导航' });
       const download = page.getByRole('button', { name: '下载所选 (1)', exact: true });
-      const search = page.getByRole('button', { name: '搜索', exact: true });
-      await search.click();
-      const filter = page.getByRole('searchbox', { name: '搜索解析结果' });
-      await filter.fill('no-match-fixture');
-      await expect(page.getByText('没有匹配的视频', { exact: true })).toBeVisible();
-      await filter.fill('分页视频 20');
-      await expect(results.getByRole('listitem')).toHaveCount(1);
       await expect(download).toBeEnabled();
-      await page.getByRole('checkbox', { name: '全选搜索结果', exact: true }).check();
+      await results.getByRole('checkbox').nth(1).check();
       await expect(page.getByRole('button', { name: '下载所选 (2)', exact: true })).toBeEnabled();
-      await page.getByRole('checkbox', { name: '全选搜索结果', exact: true }).uncheck();
-      await page.getByRole('button', { name: '关闭搜索', exact: true }).click();
-      await expect(results.getByRole('listitem')).toHaveCount(40);
-      await page.getByRole('checkbox', { name: '全选已加载', exact: true }).check();
-      await page.getByRole('checkbox', { name: '全选已加载', exact: true }).uncheck();
-      await expect(results.getByRole('checkbox')).toHaveCount(40);
+      const selectAll = page.getByRole('checkbox', { name: '全选已加载', exact: true });
+      await selectAll.check();
+      await expect(page.getByRole('button', { name: '下载所选 (40)', exact: true })).toBeEnabled();
+      await selectAll.uncheck();
       await expect(page.getByRole('button', { name: '下载所选 (0)', exact: true })).toBeDisabled();
-      const options = page.getByRole('button', { name: '排序与选择', exact: true });
-      await options.click();
-      const rangeDialog = page.getByRole('dialog', { name: '排序与选择', exact: true });
-      const sort = rangeDialog.getByRole('combobox', { name: '解析结果排序', exact: true });
-      await sort.click();
-      await page.getByRole('option', { name: '按时长', exact: true }).click();
-      const rangeInput = rangeDialog.getByRole('textbox', { name: '选择序号', exact: true });
-      await rangeInput.fill('41');
-      await rangeDialog.getByRole('button', { name: '添加选择', exact: true }).click();
-      await expect(rangeDialog.getByText(/序号应在 1–40 内/)).toBeVisible();
-      await rangeInput.fill('1-2');
-      await rangeDialog.getByRole('button', { name: '添加选择', exact: true }).click();
-      await expect(rangeDialog).not.toBeVisible();
-      await expect(page.getByRole('button', { name: '下载所选 (2)', exact: true })).toBeEnabled();
-      await page.getByRole('checkbox', { name: '全选已加载', exact: true }).check();
-      await page.getByRole('checkbox', { name: '全选已加载', exact: true }).uncheck();
-      await options.click();
-      await sort.click();
-      await page.getByRole('option', { name: '原顺序', exact: true }).click();
-      await rangeDialog.getByRole('button', { name: '完成', exact: true }).click();
       for (const viewport of [{ width: 390, height: 844 }, { width: 568, height: 356 }]) {
         await page.setViewportSize(viewport);
-        await expect(page.locator('.result-source-row')).toContainText('40 / 40');
+        await expect(page.locator('.result-heading')).toContainText('共 40 个视频');
         await expect(page.getByRole('button', { name: '加载选项', exact: true })).toHaveCount(0);
       }
       await results.getByRole('listitem').first().locator('.mobile-result-content').click();
@@ -960,8 +931,6 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-const startLibraryParse = (page: Page) => page.locator('.library-panel').getByRole('button', { name: '解析', exact: true }).click();
-
 test('mobile library supports selection and page actions', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() =>
@@ -1000,7 +969,7 @@ test('mobile library supports selection and page actions', async ({ page }) => {
   await nav.getByRole('button', { name: '内容库' }).click();
   await page.getByRole('tab', { name: /订阅合集/ }).click();
   await page.getByRole('button', { name: '进入 双赢之路' }).click();
-  await expect(page.locator('.library-source-summary')).toContainText('双赢之路');
+  await expect(page.locator('.result-heading')).toContainText('双赢之路');
   const cover = page.locator('.mobile-result img').first();
   await expect(cover).toHaveAttribute('src', 'https://i0.hdslb.com/test-cover.svg');
   await expect.poll(() => cover.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(160);
@@ -1010,8 +979,7 @@ test('mobile library supports selection and page actions', async ({ page }) => {
   await expect(folderRow.getByRole('checkbox')).toBeVisible();
   await folderRow.getByRole('checkbox').click();
   await folderRow.getByRole('button', { name: '进入 合集视频 1' }).click();
-  await startLibraryParse(page);
-  await expect(page.locator('.library-source-summary')).toContainText('测试视频');
+  await expect(page.locator('.result-heading')).toContainText('测试视频');
   await page.getByRole('button', { name: '返回合集' }).click();
   await expect(folderRow.getByRole('checkbox')).toBeChecked();
   await expect(page.locator('.parse-download-summary').getByRole('button', { name: '下载所选 (1)' })).toBeEnabled();
@@ -1188,17 +1156,17 @@ test.describe('populated Android interactions', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: '进入 默认收藏夹' }).click();
     await holdNextParsePage(page, 40);
-    await startLibraryParse(page);
+    await page.getByRole('button', { name: '继续解析', exact: true }).click();
     await expect(page.locator('.mobile-result').first()).toBeVisible();
     await page.getByRole('button', { name: '停止解析', exact: true }).click();
-    await expect(page.locator('.library-source-summary')).toContainText('356 个视频');
+    await expect(page.locator('.result-heading')).toContainText('40 / 356');
     await expect(page.getByRole('tablist')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '继续解析', exact: true })).toHaveCount(1);
     await expect(page.getByRole('combobox')).toHaveCount(0);
     const pagination = page.getByRole('navigation', { name: '集合内容分页' });
     await expect(pagination.getByRole('button', { name: '上一页' })).toBeDisabled();
     await expect(pagination.getByRole('button', { name: '下一页' })).toBeEnabled();
-    await expect(pagination.getByRole('textbox')).toHaveValue('1');
+    await expect(pagination.getByRole('button', { name: '第 1 页', exact: true })).toHaveAttribute('aria-current', 'page');
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
     }
@@ -1648,8 +1616,6 @@ test('desktop parse separates the input from results and keeps the draft and sel
 
   await expect(input).toHaveCount(0);
   await expect(page.getByRole('button', { name: '清除结果' })).toBeVisible();
-  await expect(page.getByRole('searchbox', { name: '搜索解析结果' })).toBeEnabled();
-  await expect(page.getByRole('combobox', { name: '解析结果排序' })).toContainText('原顺序');
   await expect(page.getByRole('button', { name: '刷新当前来源' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '关闭解析结果' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '下载所选 (0)' })).toBeVisible();
@@ -1657,7 +1623,6 @@ test('desktop parse separates the input from results and keeps the draft and sel
   await page.getByRole('checkbox', { name: '全选已加载', exact: true }).check();
   await page.getByRole('button', { name: '返回解析', exact: true }).click();
   await expect(input).toHaveValue('BV1xx411c7mD');
-  await expect(page.getByRole('searchbox', { name: '搜索解析结果' })).toHaveCount(0);
   await page.getByRole('button', { name: '查看上次结果', exact: true }).click();
   await expect(page.getByRole('button', { name: '下载所选 (1)' })).toBeEnabled();
 
@@ -1692,8 +1657,9 @@ test('mobile parsing can stop during cooldown and keep the first page', async ({
       return invoke(command, args);
     };
   });
-  const toolbar = page.locator('.result-source-row');
+  const toolbar = page.locator('.result-heading');
   await page.getByRole('button', { name: '开始解析' }).click();
+  await toolbar.getByRole('button', { name: '继续解析', exact: true }).click();
   await expect(toolbar).toContainText('休息 3 秒后继续');
   await toolbar.getByRole('button', { name: '停止解析', exact: true }).click();
   await expect(toolbar.getByRole('button', { name: '继续解析', exact: true })).toBeVisible({ timeout: 1000 });
@@ -1859,8 +1825,10 @@ test('library omits redundant category headings and makes the whole folder card 
 
   await enterFolder.click();
   await expect(page.getByRole('button', { name: '返回内容库' })).toBeVisible();
-  await expect(page.locator('.library-panel').getByRole('button', { name: '解析', exact: true })).toBeEnabled();
-  expect(await page.evaluate(() => (window as unknown as { __BDL_TEST_INVOKES__: string[] }).__BDL_TEST_INVOKES__)).not.toContain('parse_create_source');
+  await expect(page.locator('.media-list-row').first()).toContainText('测试视频');
+  const calls = await page.evaluate(() => (window as unknown as { __BDL_TEST_INVOKES__: string[] }).__BDL_TEST_INVOKES__);
+  expect(calls.filter(command => command === 'parse_create_source')).toHaveLength(1);
+  expect(calls).not.toContain('parse_load_more');
 });
 
 test('preparation errors remain globally accessible after leaving the parse page', async ({ page }) => {
@@ -2069,7 +2037,6 @@ test('library collection and video details link to Bilibili', async ({ page }) =
   const folderTitleLink = page.getByRole('button', { name: '在 Bilibili 打开 双赢之路' });
   await expect(folderTitleLink).toBeEnabled();
   await page.getByRole('button', { name: '进入 合集视频 1' }).click();
-  await startLibraryParse(page);
   await expect(page.getByRole('button', { name: '在 Bilibili 打开 测试视频' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /打开测试用户|打开 测试用户/ })).toHaveCount(0);
 });
@@ -2087,7 +2054,6 @@ test('library video rows preserve selection across detail navigation and support
 
   await firstCard.getByRole('checkbox').click();
   await firstCard.getByRole('button', { name: '进入 合集视频 1' }).click();
-  await startLibraryParse(page);
   await page.getByRole('button', { name: '返回合集' }).click();
   await expect(firstCard).toHaveAttribute('data-selected', 'true');
   await expect(firstCard.getByRole('checkbox', { name: '选择 合集视频 1' })).toBeChecked();
@@ -3673,7 +3639,14 @@ for (const device of ['desktop', 'android'] as const) {
       await page.getByRole('button', { name: '开始解析', exact: true }).click();
       const tree = page.getByRole('region', { name: '合集分组', exact: true });
       await expect(tree).toBeVisible();
-      await expect(tree.getByRole('checkbox', { name: '选择 42th', exact: true })).toBeVisible();
+      if (device === 'android') {
+        const pagination = page.getByRole('navigation', { name: '解析结果分页' });
+        await pagination.getByRole('button', { name: '第 2 页', exact: true }).click();
+        await expect(tree.getByRole('checkbox', { name: '选择 42th', exact: true })).toBeVisible();
+        await pagination.getByRole('button', { name: '第 1 页', exact: true }).click();
+      } else {
+        await expect(tree.getByRole('checkbox', { name: '选择 42th', exact: true })).toBeVisible();
+      }
       await tree.getByRole('checkbox', { name: '选择 5A', exact: true }).check();
       await tree.getByRole('button', { name: '展开 5A', exact: true }).click();
       await expect(tree.locator('.tree-scope')).toHaveCount(0);
@@ -3857,9 +3830,9 @@ for (const device of ['desktop', 'android'] as const) {
       await expect(page.getByRole('region', { name: '视频解析', exact: true })).toHaveCount(0);
       await cards.first().focus();
       await page.keyboard.press('Enter');
-      expect(await page.evaluate(() => (window as any).__DETAIL_REQUESTS__.length)).toBe(1);
+      await expect.poll(() => page.evaluate(() => (window as any).__DETAIL_REQUESTS__.length)).toBe(2);
       await holdNextParsePage(page, 20);
-      await startLibraryParse(page);
+      await page.getByRole('button', { name: '继续解析', exact: true }).click();
       const rows = page.locator(device === 'desktop' ? '.media-list-row' : '.mobile-result');
       await expect(rows.first()).toBeVisible();
       await expect(page.locator('h2').filter({ hasText: '视频所属合集' })).toBeVisible();
@@ -3868,7 +3841,6 @@ for (const device of ['desktop', 'android'] as const) {
       await page.getByRole('button', { name: '返回内容库', exact: true }).click();
       await expect(cards).toHaveCount(20);
       await cards.nth(1).click();
-      await startLibraryParse(page);
       await expect(rows.first()).toContainText('分 P 1');
       await expect(page.locator('h2').filter({ hasText: '多分 P 视频' })).toBeVisible();
       await page.getByRole('button', { name: /下一页|Next Page/ }).click();
@@ -3881,12 +3853,11 @@ for (const device of ['desktop', 'android'] as const) {
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: '返回内容库', exact: true }).click();
       await cards.nth(2).click();
-      await startLibraryParse(page);
       await expect(rows).toHaveCount(1);
       await expect(page.locator('h2').filter({ hasText: '普通视频' })).toBeVisible();
       for (const width of device === 'desktop' ? [1280, 1000, 800, 375] : [390, 1024]) {
         await page.setViewportSize({ width, height: 850 });
-        const title = page.locator('.library-source-summary h2');
+        const title = page.getByRole('heading', { name: /普通视频.*超长标题测试/ });
         await expect(title).toHaveAttribute('title', /超长标题测试/);
         if (device === 'desktop' && width > 700) {
           await title.hover();

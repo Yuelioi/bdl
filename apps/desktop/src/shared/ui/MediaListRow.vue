@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import AuthorLabel from './AuthorLabel.vue';
 import UiCheckbox from './Checkbox.vue';
 import { coverUrl } from '../utils/coverUrl';
 import { formatDuration } from '../utils/duration';
@@ -8,7 +9,7 @@ const props = defineProps<{
   title: string;
   cover?: string | null;
   secondary?: string | null;
-  secondaryIcon?: string;
+  ownerAvatar?: string | null;
   published?: string | null;
   duration?: number | null;
   sizeLabel?: string | null;
@@ -110,11 +111,7 @@ function activateCard(event: MouseEvent) {
         </UButton>
       </UTooltip>
       <div v-if="secondary || published" class="media-metadata">
-        <span v-if="secondary" class="media-author" :title="secondary"
-          ><UIcon :name="secondaryIcon || 'i-tabler-user'" class="media-author-icon" aria-hidden="true" />{{
-            secondary
-          }}</span
-        >
+        <AuthorLabel v-if="secondary" :name="secondary" :avatar="ownerAvatar" />
         <span v-if="published" class="media-date" :title="`发布于 ${published}`">{{ published }}</span>
       </div>
     </div>
@@ -255,17 +252,6 @@ function activateCard(event: MouseEvent) {
   color: var(--color-muted);
   font-size: var(--font-12);
   line-height: 1.125rem;
-}
-
-.media-author {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.media-author-icon {
-  display: none;
 }
 
 .media-date {

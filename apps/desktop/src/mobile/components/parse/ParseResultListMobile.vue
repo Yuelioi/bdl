@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import AuthorLabel from '../../../shared/ui/AuthorLabel.vue';
 import MediaArtwork from '../MediaArtwork.vue';
 import MobileListCard from '../MobileListCard.vue';
 import MobileSheet from '../MobileSheet.vue';
 import UiButton from '../../../shared/ui/Button.vue';
 import ExternalLinkButton from '../../../shared/ui/ExternalLinkButton.vue';
 import { bilibiliVideoUrl } from '../../../shared/utils/bilibiliLinks';
-import { displayPartDuration, formatDuration } from '../../../shared/utils/duration';
+import { displayPartDuration } from '../../../shared/utils/duration';
 import { computed, ref } from 'vue';
 import type { NormalizedSourceTree } from '../../../shared/api/dto';
 import UiCheckbox from '../../../shared/ui/Checkbox.vue';
@@ -38,6 +39,7 @@ const entries = computed(() => {
               {
                 url: bilibiliVideoUrl(item),
                 cover: item.cover_url,
+                avatar: item.owner_avatar_url,
                 duration: wholePosts ? item.duration_seconds : displayPartDuration(part.duration_seconds, item.duration_seconds, item.parts.length),
                 index: !wholePosts && item.parts.length > 1 ? `P${index + 1}` : '',
               },
@@ -78,14 +80,6 @@ function activateCard(event: MouseEvent, entry: Entry) {
       role="listitem"
       @click="activateCard($event, entry)"
     >
-      <UiCheckbox
-        v-if="managing"
-        :model-value="entry.selected"
-        :label="`选择 ${entry.title}`"
-        :disabled="disabled"
-        compact
-        @update:model-value="emit('toggle', entry.id)"
-      />
       <UButton
         variant="ghost"
         color="neutral"
@@ -97,13 +91,12 @@ function activateCard(event: MouseEvent, entry: Entry) {
         :aria-pressed="canParseVideo && entry.url ? undefined : entry.selected"
         @click="activate(entry)"
       >
-        <MediaArtwork class="result-cover" :src="entry.cover" />
+        <MediaArtwork class="result-cover" :src="entry.cover" :duration="entry.duration" />
         <span v-if="entry.index" class="result-index">{{ entry.index }}</span>
         <span class="result-copy">
           <strong>{{ entry.title }}</strong>
-          <span v-if="!entry.index && entry.meta" class="result-author">{{ entry.meta }}</span>
+          <AuthorLabel v-if="!entry.index && entry.meta" class="result-author" :name="entry.meta" :avatar="entry.avatar" />
         </span>
-        <span class="result-duration">{{ entry.duration == null ? '—' : formatDuration(entry.duration) }}</span>
         <UIcon v-if="canParseVideo && entry.url" name="i-tabler-chevron-right" class="size-4 shrink-0 text-(--color-muted)" aria-hidden="true" />
       </UButton>
       <UButton
@@ -121,6 +114,14 @@ function activateCard(event: MouseEvent, entry: Entry) {
       >
         <UIcon name="i-tabler-dots" />
       </UButton>
+      <UiCheckbox
+        v-if="managing"
+        :model-value="entry.selected"
+        :label="`选择 ${entry.title}`"
+        :disabled="disabled"
+        compact
+        @update:model-value="emit('toggle', entry.id)"
+      />
     </div>
     <slot />
   </MobileListCard>
@@ -174,8 +175,8 @@ function activateCard(event: MouseEvent, entry: Entry) {
 
 .result-cover {
   flex-shrink: 0;
-  width: 3.75rem;
-  height: 2.25rem;
+  width: clamp(4rem, 23vw, 6.75rem);
+  aspect-ratio: 16 / 9;
   border-radius: 0.1875rem;
 }
 
@@ -209,13 +210,6 @@ function activateCard(event: MouseEvent, entry: Entry) {
   min-width: 1.25rem;
   color: var(--color-muted);
   font-size: var(--font-11);
-  font-variant-numeric: tabular-nums;
-}
-
-.result-duration {
-  flex-shrink: 0;
-  color: var(--color-muted);
-  font-size: var(--font-12);
   font-variant-numeric: tabular-nums;
 }
 

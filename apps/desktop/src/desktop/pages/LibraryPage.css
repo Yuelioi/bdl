@@ -18,6 +18,7 @@
   flex: 1;
   overflow: auto;
   scrollbar-gutter: stable;
+  padding-inline-end: var(--space-12);
 }
 .library-toolbar {
   display: flex;
@@ -47,7 +48,7 @@
   grid-template-columns: 6.5rem minmax(0, 1fr) 1rem;
   align-items: center;
   gap: 1rem;
-  padding: 1rem 0;
+  padding: 1rem var(--space-12);
   border: 0;
   border-bottom: 1px solid var(--color-border);
   border-radius: 0;
@@ -104,6 +105,7 @@
   white-space: nowrap;
 }
 .library-card-meta {
+  align-items: center;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
@@ -111,11 +113,6 @@
   color: var(--color-muted);
   font-size: var(--font-12);
   font-variant-numeric: tabular-nums;
-}
-.library-owner {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .library-count {
   white-space: nowrap;

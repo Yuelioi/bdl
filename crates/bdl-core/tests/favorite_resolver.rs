@@ -189,6 +189,7 @@ fn fake_page() -> ResolvedFavoritePage {
             aid: 371494037,
             bvid: "BV1xx411c7mD".to_owned(),
             title: "favorite video".to_owned(),
+            owner_avatar_url: None,
             owner_mid: 1001,
             owner_name: Some("fixture owner".to_owned()),
             publish_date: Some("2025-12-31".to_owned()),

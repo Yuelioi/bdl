@@ -33,7 +33,6 @@ const parseSource = async () => {
     }
     submittedInput.value = input;
     activeStage.value = 'content';
-    if (!parse.pacedParsingStopRequestedBySource.__create__ && !parse.isBatch && source?.source.has_more) await parse.parseAllPages(source.source.id);
   }
 };
 const openCollection = async () => {
@@ -57,7 +56,7 @@ useMobileBack('parse', () => {
 
 <template>
   <section class="mobile-page mobile-parse-page" :class="{ 'parse-entry': activeStage !== 'content' }">
-    <header v-if="activeStage === 'content'" class="mobile-detail-heading">
+    <header v-if="activeStage === 'content' && parse.isBatch" class="mobile-detail-heading">
       <UButton
         variant="ghost"
         color="neutral"
@@ -69,7 +68,7 @@ useMobileBack('parse', () => {
       </UButton>
       <div class="mobile-detail-copy"><h2>{{ parse.isBatch ? '批量解析结果' : '解析结果' }}</h2></div>
     </header>
-    <template v-else>
+    <template v-else-if="activeStage !== 'content'">
       <header class="mobile-page-heading parse-entry-heading">
         <h2>解析链接</h2>
         <UiButton
@@ -103,7 +102,7 @@ useMobileBack('parse', () => {
     >
     <template v-if="activeStage === 'content'">
       <ParseBatchWorkspace v-if="parse.isBatch" embedded inline-download @download="downloadSelected" />
-      <ParseResultWorkspace v-else embedded inline-download @download="downloadSelected" @open-collection="openCollection" />
+      <ParseResultWorkspace v-else :source="parse.activeSource ?? null" back-label="返回解析首页" @back="returnToInput" @open-collection="openCollection" />
     </template>
     <ParseDownloadPlanner ref="download-planner" :inline="activeStage === 'content'" />
   </section>

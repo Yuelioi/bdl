@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { parseProgress } from '../api/tauri'
 import { useParseStore } from '../stores/parse'
 
-const props = defineProps<{ sourceId: string; stopping?: boolean }>()
+const props = defineProps<{ sourceId: string; stopping?: boolean; waitingOnly?: boolean }>()
 const parse = useParseStore()
 const now = ref(Date.now())
 const waitingUntil = ref(0)
@@ -51,5 +51,5 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <span>{{ stopping ? '正在停止…' : seconds > 0 ? `休息 ${seconds} 秒后继续` : queued ? '等待其他解析完成…' : '正在解析…' }}</span>
+  <span v-if="!waitingOnly || seconds > 0 || queued">{{ stopping ? '正在停止…' : seconds > 0 ? `休息 ${seconds} 秒后继续` : queued ? '等待其他解析完成…' : '正在解析…' }}</span>
 </template>

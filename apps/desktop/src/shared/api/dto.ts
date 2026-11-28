@@ -3,6 +3,7 @@ export type SourceKind =
   'video' | 'bangumi' | 'cheese' | 'favorite' | 'watch_later' | 'collection' | 'series' | 'uploader' | 'unknown';
 
 export interface SourceSummary {
+  cover_url?: string | null;
   id: string;
   kind: SourceKind;
   input: string;
@@ -41,6 +42,7 @@ export interface NormalizedItem {
   title: string;
   owner_name: string | null;
   owner_mid?: number | null;
+  owner_avatar_url?: string | null;
   publish_date?: string | null;
   cover_url: string | null;
   duration_seconds: number | null;
@@ -503,6 +505,7 @@ export interface AccountLibraryFolder {
   cover_url: string | null;
   owner_name: string | null;
   owner_mid: string | null;
+  owner_avatar_url?: string | null;
   media_count: number;
   source_url: string;
 }
@@ -534,12 +537,23 @@ export interface ParseRules {
   interval_seconds: number;
 }
 
-export type LibraryCategory = AccountLibraryFolderKind | 'watch_later';
-export type LibraryContentSource = Pick<AccountLibraryFolder, 'title' | 'source_url' | 'owner_name' | 'media_count'> & {
+export type LibraryCategory = AccountLibraryFolderKind | 'watch_later' | 'history';
+export type LibraryContentSource = Pick<AccountLibraryFolder, 'title' | 'source_url' | 'owner_name' | 'owner_avatar_url' | 'media_count'> & {
+  owner_mid?: string | null;
   kind?: LibraryCategory;
   parsed_source_id?: string;
   cover_url?: string | null;
 };
 
-export type LibraryBrowseItem = Omit<AccountLibraryFolder, 'kind'> & { kind: LibraryCategory };
-export type LibraryBrowsePage = Omit<AccountLibraryPage, 'items'> & { items: LibraryBrowseItem[] };
+export interface PlaybackCursor {
+  max: number;
+  view_at: number;
+  business: string;
+}
+export type PlaybackEntry = Pick<AccountLibraryFolder, 'media_id' | 'title' | 'source_url' | 'cover_url' | 'owner_name' | 'owner_mid' | 'owner_avatar_url'> & { viewed_at: number };
+export interface PlaybackHistoryPage {
+  items: PlaybackEntry[];
+  next_cursor: PlaybackCursor | null;
+}
+export type LibraryBrowseItem = Omit<AccountLibraryFolder, 'kind'> & { kind: LibraryCategory; viewed_at?: number };
+export type LibraryBrowsePage = Omit<AccountLibraryPage, 'items' | 'total'> & { items: LibraryBrowseItem[]; total: number | null };

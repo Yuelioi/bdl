@@ -582,6 +582,7 @@ mod tests {
         };
         let mut tree = NormalizedSourceTree {
             source: SourceSummary {
+                cover_url: None,
                 id: SourceId("collection:test".into()),
                 kind: SourceKind::Collection,
                 input: "".into(),
@@ -630,6 +631,7 @@ mod tests {
             id: ItemId("item:target".to_owned()),
             title: "target".to_owned(),
             owner_name: None,
+            owner_avatar_url: None,
             owner_mid: None,
             publish_date: None,
             cover_url: None,
@@ -643,6 +645,7 @@ mod tests {
             id: ItemId("item:fallback".to_owned()),
             title: "fallback".to_owned(),
             owner_name: None,
+            owner_avatar_url: None,
             owner_mid: None,
             publish_date: Some("2025-12-31".to_owned()),
             cover_url: None,

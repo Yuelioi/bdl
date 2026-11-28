@@ -28,6 +28,8 @@ export const sourceKindLabels: Record<SourceKind, string> = {
   unknown: '未知',
 }
 
+export const resultCountLabel = (count: number) => `共 ${count} 个视频`
+
 export const selectsWholePosts = (kind: SourceKind) =>
   kind === 'uploader' || kind === 'watch_later' || kind === 'favorite' || kind === 'collection' || kind === 'series'
 

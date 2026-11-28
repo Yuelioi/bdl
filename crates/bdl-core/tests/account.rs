@@ -214,6 +214,10 @@ fn account_library_collected_folders_keep_cover_and_owner() {
         page.items[0].cover_url.as_deref(),
         Some("https://example.test/cover.jpg")
     );
+    assert_eq!(
+        page.items[0].owner_avatar_url.as_deref(),
+        Some("https://example.test/avatar.jpg")
+    );
     assert_eq!(page.items[0].owner_name.as_deref(), Some("创作者"));
     assert_eq!(page.items[0].owner_mid.as_deref(), Some("84"));
     assert_eq!(
