@@ -305,12 +305,8 @@ impl AppState {
                                 if let Some(collection) =
                                     resolver.collection_hint(&classified).await?
                                 {
-                                    let raw_url = format!(
-                                        "https://space.bilibili.com/{}/lists/{}?type=season",
-                                        collection.mid, collection.season_id
-                                    );
                                     self.collection_resolver()?
-                                        .resolve(ClassifiedInput::Collection { raw_url }, options)
+                                        .resolve_video_collection(collection)
                                         .await?
                                 } else {
                                     resolver.resolve(classified, options).await?
@@ -378,7 +374,86 @@ impl AppState {
                 |_| {},
             )
             .await?;
+        if matches!(
+            tree.source.kind,
+            SourceKind::Video | SourceKind::Collection | SourceKind::Series
+        ) {
+            self.remember_downloaded_collections(&tree, &classified)?;
+        }
         Ok(tree)
+    }
+
+    fn remember_downloaded_collections(
+        &self,
+        tree: &NormalizedSourceTree,
+        input: &ClassifiedInput,
+    ) -> BdlResult<()> {
+        let members = tree
+            .groups
+            .iter()
+            .flat_map(|g| &g.items)
+            .filter(|item| {
+                item.is_grouped_video()
+                    || matches!(
+                        tree.source.kind,
+                        SourceKind::Collection | SourceKind::Series
+                    )
+            })
+            .flat_map(|item| &item.parts);
+        let mut bvids = HashSet::new();
+        let mut aids = HashSet::new();
+        for part in members {
+            if let Some(bvid) = &part.bvid {
+                bvids.insert(bvid.as_str());
+            }
+            if let Some(aid) = part.aid {
+                aids.insert(aid);
+            }
+        }
+        if tree.source.kind == SourceKind::Collection {
+            match input {
+                ClassifiedInput::VideoBvid(bvid) => {
+                    bvids.insert(bvid.as_str());
+                }
+                ClassifiedInput::VideoAid(aid) => {
+                    aids.insert(*aid);
+                }
+                _ => {}
+            }
+        }
+        if bvids.is_empty() && aids.is_empty() {
+            return Ok(());
+        }
+        let mut queue = self.queue.lock().map_err(|_| state_poisoned("queue"))?;
+        let mut indices = Vec::new();
+        let mut previous = Vec::new();
+        let mut updated = Vec::new();
+        for (index, task) in queue
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.status == TaskStatus::Completed && !t.media_selection.grouped_video)
+        {
+            let matches = match task.refresh_intent.as_ref().map(|i| &i.input) {
+                Some(DownloadTaskRefreshInput::VideoBvid { bvid }) => bvids.contains(bvid.as_str()),
+                Some(DownloadTaskRefreshInput::VideoAid { aid }) => aids.contains(aid),
+                _ => false,
+            };
+            if matches {
+                let mut next = task.clone();
+                next.media_selection.grouped_video = true;
+                indices.push(index);
+                previous.push(task.clone());
+                updated.push(next);
+            }
+        }
+        if !updated.is_empty() {
+            self.persist_queue(&previous, &updated)?;
+            for (index, task) in indices.into_iter().zip(updated) {
+                queue[index] = task;
+            }
+            self.queue_revision.fetch_add(1, Ordering::Release);
+        }
+        Ok(())
     }
 
     pub async fn parse_source_all(
@@ -1626,7 +1701,7 @@ impl AppState {
     ) -> BdlResult<AccountLibraryPage> {
         if page == 0 || !(1..=50).contains(&page_size) {
             return Err(BdlError::Account {
-                message: "内容库分页参数无效。".to_owned(),
+                message: "收藏分页参数无效。".to_owned(),
             });
         }
         let revision = self.account_session_revision.load(Ordering::SeqCst);
@@ -1884,6 +1959,30 @@ impl AppState {
         append_source_page(tree, page)
     }
 
+    pub(crate) async fn load_collection_section(
+        &self,
+        tree: &NormalizedSourceTree,
+        group_id: &str,
+        operation_id: &str,
+    ) -> BdlResult<NormalizedSourceTree> {
+        let ids = collection_ids(tree)?;
+        let resolver = self.collection_resolver()?;
+        let operation = self.parse_control.begin(operation_id, "load_section");
+        operation.target(format!(
+            "source_id={} group_id={group_id}",
+            tree.source.id.0
+        ));
+        operation
+            .run(self.parse_pacer.run_retry(
+                Some(self.settings()?.parse_rules),
+                crate::parse_pacing::CooldownBehavior::Report,
+                || resolver.resolve_section(tree, ids, group_id),
+                |_| true,
+                |phase| operation.phase(phase),
+            ))
+            .await
+    }
+
     pub(crate) async fn resolve_source_page(
         &self,
         tree: &NormalizedSourceTree,
@@ -2093,7 +2192,7 @@ fn state_poisoned(name: &'static str) -> BdlError {
 
 fn account_session_changed() -> BdlError {
     BdlError::Account {
-        message: "账号已切换，请重新加载内容库。".to_owned(),
+        message: "账号已切换，请重新加载收藏。".to_owned(),
     }
 }
 
@@ -3606,31 +3705,38 @@ mod tests {
     }
 
     #[test]
-    fn watch_later_estimate_then_download_accepts_original_selection() {
-        let mut tree = uploader_tree();
-        tree.source.kind = SourceKind::WatchLater;
-        let placeholder = PartId("part:watch_later:170001".into());
-        tree.groups[0].items[0].id = ItemId("item:watch_later:170001".into());
-        tree.groups[0].items[0].parts[0].id = placeholder.clone();
-        let mut hydrated = video_tree();
-        for part in &mut hydrated.groups[0].items[0].parts {
-            part.streams = vec![
-                media_stream(MediaKind::Video, "https://cdn.example/video.m4s"),
-                media_stream(MediaKind::Audio, "https://cdn.example/audio.m4s"),
-            ];
+    fn list_estimate_then_download_respects_selected_scope() {
+        for (kind, expected_count) in [
+            (SourceKind::WatchLater, 1),
+            (SourceKind::Favorite, 1),
+            (SourceKind::Collection, 2),
+        ] {
+            let mut tree = uploader_tree();
+            tree.source.kind = kind;
+            let placeholder = PartId("part:watch_later:170001".into());
+            tree.groups[0].items[0].id = ItemId("item:watch_later:170001".into());
+            tree.groups[0].items[0].parts[0].id = placeholder.clone();
+            let mut hydrated = video_tree();
+            for part in &mut hydrated.groups[0].items[0].parts {
+                part.streams = vec![
+                    media_stream(MediaKind::Video, "https://cdn.example/video.m4s"),
+                    media_stream(MediaKind::Audio, "https://cdn.example/audio.m4s"),
+                ];
+            }
+            // Size estimation hydrates the cached source before the download request.
+            let hydrated_ids =
+                hydrate_placeholder_part(&mut tree, &placeholder, None, hydrated).unwrap();
+            let selected = normalize_selected_part_ids(&tree, &[placeholder]);
+            let tasks = bdl_core::planner::plan_selected_parts(
+                &tree,
+                &selected,
+                &bdl_core::planner::DownloadOptions::new(PathBuf::from("downloads")),
+            )
+            .expect("download after estimate must use the hydrated parts");
+            assert_eq!(selected, hydrated_ids);
+            assert_eq!(tasks.len(), expected_count);
+            assert_eq!(tasks[0].refresh_intent.as_ref().unwrap().cid, 62131);
         }
-        // Size estimation hydrates the cached source before the download request.
-        let hydrated_ids =
-            hydrate_placeholder_part(&mut tree, &placeholder, None, hydrated).unwrap();
-        let selected = normalize_selected_part_ids(&tree, &[placeholder]);
-        let tasks = bdl_core::planner::plan_selected_parts(
-            &tree,
-            &selected,
-            &bdl_core::planner::DownloadOptions::new(PathBuf::from("downloads")),
-        )
-        .expect("download after estimate must use the hydrated parts");
-        assert_eq!(selected, hydrated_ids);
-        assert_eq!(tasks.len(), 2);
     }
 
     #[test]
@@ -4166,10 +4272,14 @@ mod tests {
                 has_more: false,
             },
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId("group:uploader:1001:videos".to_owned()),
                 kind: "uploader_videos".to_owned(),
                 title: "fixture owner 的投稿".to_owned(),
                 items: vec![NormalizedItem {
+                    statistics: None,
+                    list_structure: None,
                     episode_number: None,
                     collection: None,
                     nfo_metadata: Default::default(),
@@ -4216,10 +4326,14 @@ mod tests {
                 has_more: false,
             },
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId(format!("group:{label}:123")),
                 kind: label.to_owned(),
                 title: "fixture source".to_owned(),
                 items: vec![NormalizedItem {
+                    statistics: None,
+                    list_structure: None,
                     episode_number: None,
                     collection: None,
                     nfo_metadata: Default::default(),
@@ -4260,10 +4374,14 @@ mod tests {
                 has_more: true,
             },
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId("group:uploader:1001:videos".to_owned()),
                 kind: "uploader_videos".to_owned(),
                 title: "fixture owner 的投稿".to_owned(),
                 items: vec![NormalizedItem {
+                    statistics: None,
+                    list_structure: None,
                     episode_number: None,
                     collection: None,
                     nfo_metadata: Default::default(),
@@ -4310,10 +4428,14 @@ mod tests {
                 has_more: false,
             },
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId("group:BV1xx411c7mD".to_owned()),
                 kind: "video".to_owned(),
                 title: "fixture upload".to_owned(),
                 items: vec![NormalizedItem {
+                    statistics: None,
+                    list_structure: None,
                     episode_number: None,
                     collection: None,
                     nfo_metadata: Default::default(),

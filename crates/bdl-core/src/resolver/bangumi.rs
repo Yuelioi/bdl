@@ -200,6 +200,8 @@ where
                 has_more: false,
             },
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId(format!("group:{source_key}")),
                 kind: "bangumi".to_owned(),
                 title,
@@ -444,6 +446,8 @@ fn map_episode_item(
     let item_key = format!("{source_key}:{}", episode.ep_id);
 
     NormalizedItem {
+        statistics: None,
+        list_structure: None,
         episode_number: None,
         collection: None,
         nfo_metadata: Default::default(),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAccountStore } from '../../shared/stores/account';
-import { useUiStore } from '../../shared/stores/ui';
+import { useUiStore, type AppTab } from '../../shared/stores/ui';
 import { useUpdateStore } from '../../shared/stores/update';
 import { isMacPlatform } from '../../shared/platform/environment';
 import AppearanceMenu from '../../shared/ui/AppearanceMenu.vue';
@@ -9,6 +9,10 @@ import AppAccountMenu from './AppAccountMenu.vue';
 import { navItems, useNavigationStatus } from '../../shared/features/navigation';
 import appIcon from '../../../src-tauri/icons/128x128.png';
 const ui = useUiStore();
+function selectTab(tab: AppTab) {
+  if (tab === 'library' && ui.activeTab === tab) ui.libraryHomeRequest++;
+  else ui.setTab(tab);
+}
 const account = useAccountStore();
 const updater = useUpdateStore();
 const isMacOs = isMacPlatform();
@@ -32,6 +36,7 @@ const { transferBadgeCount, attentionCount, queueHealthLabel, aggregateSpeedLabe
         <strong data-tauri-drag-region>BDL</strong>
         <span class="titlebar-version tabular-nums" data-tauri-drag-region>v{{ updater.currentVersion }}</span>
       </div>
+      <div id="desktop-detail-navigation" class="titlebar-navigation" @dblclick.stop></div>
       <div class="titlebar-actions">
         <UButton
           variant="ghost"
@@ -97,7 +102,7 @@ const { transferBadgeCount, attentionCount, queueHealthLabel, aggregateSpeedLabe
           :aria-current="ui.activeTab === item.value ? 'page' : undefined"
           :aria-label="`${item.label} ${item.description}${item.value === 'transfer' && transferBadgeCount > 0 ? ' ' + transferBadgeCount : ''}`"
           :title="`${item.label} · Ctrl+${item.shortcut}`"
-          @click="ui.setTab(item.value)"
+          @click="selectTab(item.value)"
         >
           <UIcon :name="item.icon" class="nav-icon" aria-hidden="true" />
           <span class="nav-copy">

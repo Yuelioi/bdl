@@ -74,6 +74,13 @@
   object-fit: contain;
 }
 
+.titlebar-navigation {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-inline: var(--space-16) auto;
+}
+
 .titlebar-actions {
   height: 100%;
   display: flex;

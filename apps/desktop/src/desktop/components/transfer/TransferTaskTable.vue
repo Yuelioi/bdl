@@ -95,12 +95,12 @@ const hasProgress = (view: TransferTaskView) =>
       <span class="actions-label">操作</span>
     </div>
     <div ref="scrollElement" class="transfer-scroll" @scroll="updateViewport">
-      <div class="virtual-task-list" role="list" aria-label="传输任务" :style="{ height: `${taskWindow.totalSize}px` }">
+      <div class="virtual-task-list" role="list" aria-label="传输任务" :style="{ height: `${taskWindow.totalSize}px`, '--task-stride': `${ROW_STRIDE}px` }">
         <article
           v-for="row in renderedViews"
           :key="row.view.id"
           class="transfer-columns task-table-row"
-          :class="{ inspected: selectedTaskId === row.view.id }"
+          :class="{ inspected: selectedTaskId === row.view.id, selected: selected.has(row.view.id) }"
           :style="{ transform: `translateY(${row.index * ROW_STRIDE}px)` }"
           :aria-posinset="row.index + 1"
           :aria-setsize="rows.length"
@@ -214,9 +214,10 @@ const hasProgress = (view: TransferTaskView) =>
 .transfer-selection-bar {
   flex-shrink: 0;
   min-height: 2rem;
-  padding: 0 0.25rem;
+  padding: 0 var(--space-12);
+  overflow: hidden;
+  scrollbar-gutter: stable;
   color: var(--color-muted);
-  background: var(--color-inset);
   font-size: var(--font-12);
 }
 
@@ -237,29 +238,37 @@ const hasProgress = (view: TransferTaskView) =>
 }
 
 .task-table-row {
+  --card-height: calc(var(--task-stride) - var(--space-4));
+
   position: absolute;
   inset: 0 0 auto;
-  height: 64px;
-  padding: 0 0.25rem;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
+  height: var(--card-height);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-6);
+  background: var(--color-inset);
 }
 
 .task-table-row:hover,
 .task-table-row.inspected {
-  background: var(--color-hover-surface);
+  background: var(--color-control);
+}
+
+.task-table-row.selected {
+  background: var(--color-selected-surface);
 }
 
 .task-file {
   min-width: 0;
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 0.625rem;
 }
 
 .task-cover {
-  width: 3rem;
-  height: 1.875rem;
+  width: calc(var(--card-height) * 16 / 9);
+  height: var(--card-height);
   flex-shrink: 0;
   display: grid;
   place-items: center;

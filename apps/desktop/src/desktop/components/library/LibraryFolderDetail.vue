@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import CollectionTree from '../../../shared/ui/CollectionTree.vue';
-import { hasMultipleCollectionSections } from '../../../shared/features/parse/collectionTree';
-import SourceMediaList from '../parse/SourceMediaList.vue';
+import SingleVideoDetail from '../../../shared/features/parse/SingleVideoDetail.vue';
+import { isSingleVideo } from '../../../shared/utils/sourceMedia';
+import VideoCollectionButton from '../../../shared/features/parse/VideoCollectionButton.vue';
+import { contentType } from '../../../shared/utils/sourceMedia';
+import type { VideoRequest } from '../../../shared/utils/sourceMedia';
+import CollectionSections from '../../../shared/ui/CollectionSections.vue';
+import { hasMultipleCollectionSections } from '../../../shared/features/parse/collectionSections';
+import SourceMediaList from '../../../shared/ui/SourceMediaList.vue';
 import UiButton from '../../../shared/ui/Button.vue';
 import UiEmptyState from '../../../shared/ui/EmptyState.vue';
 import UiInlineNotice from '../../../shared/ui/InlineNotice.vue';
@@ -15,17 +20,14 @@ import { useLibraryFolderDetail } from '../../../shared/features/library/useLibr
 import type { LibraryContentSource } from '../../../shared/api/dto';
 const props = defineProps<{
   folder: LibraryContentSource;
-  backLabel: string;
-  embedded?: boolean;
   loadingInitial?: boolean;
   stoppingInitial: boolean;
   initialOperationSource: string;
   ensureFirstPage: () => Promise<string | undefined>;
 }>();
-const emit = defineEmits<{ back: []; parseVideo: [url: string]; stopInitial: [] }>();
+const emit = defineEmits<{ parseVideo: [request: VideoRequest]; stopInitial: [] }>();
 const {
   parse,
-  subscribedCollection,
   pageSize,
   currentPage,
   source,
@@ -54,27 +56,23 @@ const {
 </script>
 <template>
   <section class="flex min-h-0 flex-1 flex-col gap-4" :aria-busy="loading">
-    <div v-if="!embedded" class="folder-breadcrumb">
-      <UButton
-        variant="ghost"
-        color="neutral"
-        icon="i-tabler-arrow-left"
-        size="xs"
-        @click="emit('back')"
-      >{{ backLabel }}</UButton>
-    </div>
     <header
+      v-if="!isSingleVideo(source) && !hasMultipleCollectionSections(source)"
       class="library-folder-header flex min-w-0 items-center justify-between gap-4 border-b border-(--color-border) pb-4"
     >
-      <LibrarySourceSummary class="min-w-0 flex-1" :folder="folder" :total="source || folder.media_count ? totalCount : null" :loading="loadingInitial" />
-      <div class="source-function-toolbar">
+      <LibrarySourceSummary :type-label="contentType(source)" class="min-w-0 flex-1" :folder="folder" :total="source || folder.media_count ? totalCount : null" :loading="loadingInitial">
+        <template #collection>
+          <VideoCollectionButton :source="source" :url="folder.source_url" @open="emit('parseVideo', $event)" />
+        </template>
+      </LibrarySourceSummary>
+      <div v-if="loadingInitial || hasMore || pacedParsing || source?.source.kind !== 'video'" class="source-function-toolbar">
         <SourceLoadStatus
           v-if="source"
           :loaded="source?.source.kind === 'video' ? items.length : (source?.source.loaded_count ?? items.length)"
           :total="totalCount"
         />
         <SourceParseControls
-          v-if="!subscribedCollection && (loadingInitial || hasMore || pacedParsing)"
+          v-if="loadingInitial || hasMore || pacedParsing"
           :source-id="sourceId ?? initialOperationSource"
           :has-more="hasMore"
           :loading="loadingInitial || sourceRequestLoading"
@@ -99,16 +97,15 @@ const {
         <span></span><i></i>
       </div>
     </div>
-    <CollectionTree
+    <CollectionSections
       v-else-if="source && hasMultipleCollectionSections(source)"
       :source="source"
-      :selected-ids="parse.activeSelection"
-      :visible-item-ids="pageItems.map((item) => item.id)"
+      :folder="folder"
       :can-open-video="canOpenVideo"
-      @open-video="emit('parseVideo', $event)"
       :disabled="loading"
-      @toggle="parse.togglePartIds(source.source.id, $event)"
+      @open-video="emit('parseVideo', $event)"
     />
+    <SingleVideoDetail v-else-if="source && isSingleVideo(source)" :source="source" :url="folder.source_url" :disabled="loading" @open="emit('parseVideo', $event)" />
     <SourceMediaList
       v-else-if="source && pageItems.length"
       class="min-h-0 flex-1"
@@ -140,7 +137,7 @@ const {
       embedded
     />
 
-    <SelectionActionBar v-if="source" :selected-count="selectedCount" :total-count="totalCount">
+    <SelectionActionBar v-if="source && !isSingleVideo(source) && !hasMultipleCollectionSections(source)" :selected-count="selectedCount" :total-count="totalCount">
       <template #leading>
         <div class="library-pagination-status">
           <span class="library-selection-count">已选 {{ selectedCount }} / {{ totalCount }}</span>
@@ -161,15 +158,11 @@ const {
         </UiButton>
       </template>
     </SelectionActionBar>
-    <div class="mt-auto"><ParseDownloadPlanner inline :pending="!source" :ensure-first-page="ensureFirstPage" /></div>
+    <div class="mt-auto shrink-0"><ParseDownloadPlanner inline :pending="!source" :ensure-first-page="ensureFirstPage" /></div>
   </section>
 </template>
 
 <style scoped>
-.folder-breadcrumb {
-  display: flex;
-}
-
 .library-pagination-status {
   min-height: 28px;
   display: inline-flex;

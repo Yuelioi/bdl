@@ -45,9 +45,8 @@ const recoverTask = (taskId: string, action: 'retry' | 'refresh_retry') => {
 };
 </script>
 <template>
-  <section class="page-grid transfer-page">
+  <section class="page-grid transfer-page" aria-label="传输">
     <section class="panel transfer-main">
-      <h2 class="transfer-page-title">传输</h2>
       <UiInlineNotice v-if="queue.notice" :tone="queue.notice.tone">
         {{ queue.notice.message }}
       </UiInlineNotice>

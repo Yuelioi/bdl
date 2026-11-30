@@ -1,5 +1,6 @@
+import { hasMultipleCollectionSections } from '../features/parse/collectionSections';
 import type { DownloadTask, NormalizedItem, NormalizedPart, NormalizedSourceTree } from '../api/dto';
-import { selectsWholePosts } from '../features/parse/parseResultTree';
+import { selectsWholePosts, sourcePartCount } from '../features/parse/parseResultTree';
 
 export interface SourceMedia {
   part: NormalizedPart;
@@ -47,7 +48,38 @@ export function sourceMediaByPart(tree: NormalizedSourceTree, fallbackOwner?: st
   );
 }
 
-export function completedTaskForMedia(media: SourceMedia, tasks: DownloadTask[]): DownloadTask | undefined {
+export interface VideoRequest { url: string; action: 'video' | 'collection' }
+export type ContentType = '单集' | '合集' | '系列';
+
+export function contentType(tree?: NormalizedSourceTree | null): ContentType | undefined {
+  if (!tree) return;
+  const { kind, total_count, has_more } = tree.source;
+  if (kind === 'collection' || kind === 'series') {
+    return hasMultipleCollectionSections(tree) ? '系列' : '合集';
+  }
+  if (kind === 'video') {
+    const parts = tree.groups[0]?.items[0]?.parts.length;
+    if (parts) return parts === 1 ? '单集' : '合集';
+  }
+  if (kind === 'bangumi' || kind === 'cheese') {
+    const count = total_count ?? tree.source.loaded_count;
+    if (count || has_more) return has_more || count > 1 ? '合集' : '单集';
+  }
+}
+
+export function isSingleVideo(tree?: NormalizedSourceTree | null): boolean {
+  return !!tree && !tree.source.has_more && contentType(tree) === '单集' && sourcePartCount(tree) === 1;
+}
+
+export function originalTitle(title: string, type?: ContentType) {
+  return type === '合集' || type === '系列' ? title.replace(/^(?:合集|系列)\s*[·・•]\s*/u, '') : title;
+}
+
+type MediaIdentity = Pick<SourceMedia, 'wholePost' | 'url' | 'page'> & {
+  part: { bvid?: string | null; aid?: number | null; cid?: number | null };
+};
+
+export function completedTaskForMedia(media: MediaIdentity, tasks: DownloadTask[]): DownloadTask | undefined {
   return tasks.find(
     (task) =>
       task.status === 'completed' &&
@@ -57,7 +89,7 @@ export function completedTaskForMedia(media: SourceMedia, tasks: DownloadTask[])
   );
 }
 
-function matchesCompletedPart(media: SourceMedia, part: DownloadTask): boolean {
+function matchesCompletedPart(media: MediaIdentity, part: DownloadTask): boolean {
   if (!part.output_path || !part.refresh_intent) return false;
   const intent = part.refresh_intent;
   if (!media.wholePost && media.part.cid != null && intent.cid !== media.part.cid) return false;

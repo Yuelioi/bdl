@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
-import ParseActivityStatus from './ParseActivityStatus.vue';
+import ParseStopButton from './ParseStopButton.vue';
 import { parseProgress } from '../api/tauri';
 import { createPinia, setActivePinia } from 'pinia';
 import { useParseStore } from '../stores/parse';
@@ -20,14 +20,14 @@ it('expires the countdown after a suspended window even if status polling stalls
   vi.mocked(parseProgress)
     .mockResolvedValueOnce({ active: true, waiting_seconds: 3, queued: false })
     .mockImplementation(() => new Promise(() => {}));
-  const wrapper = mount(ParseActivityStatus, { props: { sourceId: 'test' } });
+  const wrapper = mount(ParseStopButton, { props: { sourceId: 'test' } });
   await flushPromises();
-  expect(wrapper.text()).toContain('休息 3 秒');
+  expect(wrapper.text()).toContain('休息中');
   await vi.advanceTimersByTimeAsync(500);
   vi.setSystemTime(Date.now() + 30000);
   window.dispatchEvent(new Event('focus'));
   await wrapper.vm.$nextTick();
-  expect(wrapper.text()).toBe('正在解析…');
+  expect(wrapper.text()).toBe('停止解析');
   wrapper.unmount();
   await vi.advanceTimersByTimeAsync(1000);
   expect(stopClock).toHaveBeenCalledWith(startClock.mock.results[0]?.value);

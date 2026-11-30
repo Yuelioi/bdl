@@ -1,6 +1,6 @@
 import { ref, onUnmounted } from 'vue';
 import { computed } from 'vue';
-import { settingsSections } from './settingsCatalog';
+import { visibleSettingsSections } from './settingsCatalog';
 import type { SettingsSectionId } from './settingsSections';
 import { useSettingsForm } from './useSettingsForm';
 import { useUpdateStore } from '../../stores/update';
@@ -57,9 +57,7 @@ export function useSettingsPage() {
     get: () => ui.settingsSection,
     set: (value) => { ui.settingsSection = value; },
   });
-  const availableSettingsSections = computed(() =>
-    updater.supported ? settingsSections : settingsSections.filter((section) => section.id !== 'settings-update'),
-  );
+  const availableSettingsSections = computed(() => visibleSettingsSections(updater.supported));
   const currentSettingsSection = computed(
     () =>
       availableSettingsSections.value.find((section) => section.id === activeSettingsSection.value) ??

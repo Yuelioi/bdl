@@ -95,7 +95,10 @@ fn settings_partial_config_preserves_choices_through_save_and_reload() {
     settings.validate().unwrap();
     let complete = serde_json::to_value(&settings).unwrap();
     assert!(complete.get("parse_batch_size").is_none());
-    assert_eq!(complete["parse_rules"], saved["parse_rules"]);
+    assert_eq!(
+        complete["parse_rules"],
+        serde_json::json!({ "interval_seconds": 2, "auto_parse": false })
+    );
     for (key, value) in saved.as_object().unwrap() {
         if key == "future_unknown_option" {
             continue;

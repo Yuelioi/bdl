@@ -72,7 +72,7 @@ const defaultSettings = (): SettingsSnapshot => ({
   usage_notice_acknowledged: false,
   auto_check_updates: false,
   theme_preference: 'system',
-  parse_rules: { interval_seconds: 1 },
+  parse_rules: { auto_parse: false, interval_seconds: 1 },
   download_dir: null,
   document_tree_output: null,
   naming_template: defaultNamingTemplate,
@@ -738,7 +738,10 @@ const normalizeSettings = (saved: SettingsSnapshot): SettingsSnapshot => {
     ...settings,
     settings_schema_version: Math.max(4, settings.settings_schema_version),
     ...migrateDownloadPresets(saved.download_presets?.length ? settings : { ...settings, download_presets: [], selected_download_preset: '' }),
-    parse_rules: { interval_seconds: settings.parse_rules?.interval_seconds ?? 1 },
+    parse_rules: {
+      auto_parse: settings.parse_rules?.auto_parse ?? false,
+      interval_seconds: settings.parse_rules?.interval_seconds ?? 1,
+    },
     download_dir: settings.download_dir?.trim() || null,
     document_tree_output: settings.document_tree_output
       ? {
@@ -855,14 +858,14 @@ export const validateNamingTemplate = (template: string): string | null => {
   return null
 }
 
-export const previewTemplate = (template: string, ext: string, version: 1 | 2 = 2): string => {
+export const previewTemplate = (template: string, ext: string, version: 1 | 2 = 2, media?: Record<string, string>): string => {
   const now = new Date()
   const localDate = [
     now.getFullYear(),
     String(now.getMonth() + 1).padStart(2, '0'),
     String(now.getDate()).padStart(2, '0'),
   ].join('-')
-  const values: Record<string, string> = {
+  const values: Record<string, string> = media ? { ...media, date: localDate, ext } : {
     parent_title: '示例视频',
     entry_name: 'P1 - 开场',
     flat_name: '示例视频 - P1 - 开场',
@@ -894,6 +897,7 @@ export const previewTemplate = (template: string, ext: string, version: 1 | 2 = 
     /\{([^{}]+)\}/g,
     (_, key: string) => {
       const [name, format] = key.trim().split(':')
+      if (media && !(name in values)) return '{' + key + '}'
       const value = values[name] ?? ''
       if (!format) return value
       if (!['date', 'publish_date'].includes(name)) return ''

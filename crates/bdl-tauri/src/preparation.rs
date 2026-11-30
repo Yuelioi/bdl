@@ -363,6 +363,8 @@ pub(crate) async fn plan_background_batch(
                 let tree = NormalizedSourceTree {
                     source: input.tree.source.clone(),
                     groups: vec![NormalizedGroup {
+                        section_count: None,
+                        section_cover_url: None,
                         id: group.id.clone(),
                         kind: group.kind.clone(),
                         title: group.title.clone(),

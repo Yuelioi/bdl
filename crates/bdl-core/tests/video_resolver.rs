@@ -98,6 +98,7 @@ impl VideoApi for CountingVideoApi {
             .expect("calls should lock")
             .push(("view", 0));
         Ok(ResolvedVideo {
+            statistics: None,
             collection: None,
             nfo_metadata: Default::default(),
             aid: 170001,
@@ -327,6 +328,9 @@ async fn video_resolver_maps_dash_streams_when_requested() -> Result<(), BdlErro
 
     let mut tree = tree;
     tree.groups[0].items[0].collection = Some(bdl_core::model::VideoCollection {
+        episode: None,
+        episode_count: None,
+        section_count: None,
         season_id: 1,
         title: "合集".into(),
         section: Some("第一章".into()),
@@ -374,7 +378,7 @@ async fn video_resolver_maps_dash_streams_when_requested() -> Result<(), BdlErro
             0,
         )?;
         assert!(queue.iter().all(|task| task.resources.is_empty()));
-        let mut plans = if matches!(kind, SourceKind::Uploader | SourceKind::WatchLater) {
+        let mut plans = if kind == SourceKind::Uploader {
             assert_eq!(queue.len(), 1);
             queue[0]
                 .media_selection
@@ -542,6 +546,7 @@ async fn live_video_resolver_resolves_bv_when_enabled() -> Result<(), BdlError> 
 fn fake_api() -> FakeVideoApi {
     FakeVideoApi {
         video: ResolvedVideo {
+            statistics: None,
             collection: None,
             nfo_metadata: Default::default(),
             aid: 170001,

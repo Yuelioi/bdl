@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue';
+import { computed, watch, type Ref } from 'vue';
 import type { NormalizedSourceTree } from '../../api/dto';
 import { useParseStore } from '../../stores/parse';
 
@@ -8,7 +8,10 @@ export function useResultPages(source: Readonly<Ref<NormalizedSourceTree | null>
   const pageState = computed(() => source.value?.groups.find((group) => group.page)?.page);
   const remote = computed(() => !!pageState.value);
   const pageSize = computed(() => pageState.value?.page_size || 20);
-  const currentPage = ref(1);
+  const currentPage = computed({
+    get: () => sourceId.value ? parse.resultPageBySource[sourceId.value] ?? 1 : 1,
+    set: (page: number) => { if (sourceId.value) parse.resultPageBySource[sourceId.value] = page; },
+  });
   const pageItemIds = computed(() => (sourceId.value ? parse.pageItemsBySource[sourceId.value] : undefined));
   const items = computed(() => {
     const entries = source.value?.groups.flatMap((group) => group.items) ?? [];
@@ -39,7 +42,6 @@ export function useResultPages(source: Readonly<Ref<NormalizedSourceTree | null>
   watch(
     () => sourceId.value && parse.sourceEpochById[sourceId.value],
     () => {
-      currentPage.value = 1;
       if (sourceId.value && remote.value) {
         const pages = (parse.pageItemsBySource[sourceId.value] ??= {});
         if (!Object.keys(pages).length) {

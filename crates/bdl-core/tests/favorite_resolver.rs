@@ -100,6 +100,11 @@ async fn favorite_resolver_maps_first_page() -> Result<(), BdlError> {
     let item = group.items.first().expect("item should exist");
     assert_eq!(item.id.0, "item:favorite:1052622027:BV1xx411c7mD");
     assert_eq!(item.title, "favorite video");
+    assert_eq!(
+        item.list_structure,
+        Some(bdl_core::model::VideoListStructure::MultiPart { count: 3 })
+    );
+    assert_eq!(item.parts.len(), 1);
     assert_eq!(item.owner_name.as_deref(), Some("fixture owner"));
     assert_eq!(item.publish_date.as_deref(), Some("2025-12-31"));
     assert_eq!(item.duration_seconds, Some(62));
@@ -186,6 +191,7 @@ fn fake_page() -> ResolvedFavoritePage {
         total_count: Some(28),
         has_more: true,
         videos: vec![ResolvedFavoriteVideo {
+            list_structure: Some(bdl_core::model::VideoListStructure::MultiPart { count: 3 }),
             aid: 371494037,
             bvid: "BV1xx411c7mD".to_owned(),
             title: "favorite video".to_owned(),

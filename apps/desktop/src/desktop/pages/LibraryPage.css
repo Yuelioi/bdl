@@ -3,11 +3,6 @@
   overflow: hidden;
   gap: 1rem;
 }
-.library-page-title {
-  margin: 0;
-  font-size: var(--font-18);
-  font-weight: 600;
-}
 .library-content {
   position: relative;
   min-width: 0;
@@ -38,10 +33,17 @@
 .library-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 1.5rem;
+  gap: var(--space-8) 1.5rem;
+  align-items: start;
   align-content: start;
 }
+.library-tile {
+  min-width: 0;
+  border-radius: var(--radius-6);
+  background: var(--color-inset);
+}
 .library-card {
+  width: 100%;
   position: relative;
   min-width: 0;
   display: grid;
@@ -50,8 +52,7 @@
   gap: 1rem;
   padding: 1rem var(--space-12);
   border: 0;
-  border-bottom: 1px solid var(--color-border);
-  border-radius: 0;
+  border-radius: var(--radius-6);
   background: transparent;
   color: var(--color-text);
   text-align: left;
@@ -64,6 +65,7 @@
   border-color: var(--color-accent);
 }
 .library-cover {
+  position: relative;
   width: 6.5rem;
   aspect-ratio: 16 / 9;
   overflow: hidden;
@@ -168,4 +170,19 @@
   .skeleton i {
     animation: none;
   }
+}
+
+.library-tile.video-tile {
+  display: flex;
+  align-items: center;
+  padding-inline: var(--space-6);
+}
+
+.video-tile .library-card {
+  flex: 1;
+  width: auto;
+}
+
+.video-tile.is-selected {
+  background: var(--color-accent-faint);
 }

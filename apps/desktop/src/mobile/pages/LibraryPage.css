@@ -1,10 +1,13 @@
+.library-page {
+  padding-block: var(--bdl-layout-safe-area-top) 0;
+}
 .library-panel {
   overflow: visible;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   padding: 0;
-  gap: 0.375rem;
+  gap: 0.125rem;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -16,132 +19,39 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.375rem;
+  gap: 0.125rem;
   flex: 1;
   padding: 0;
   overflow: hidden;
 }
-.library-header {
-  min-height: 2.75rem;
+.library-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  border-bottom: 1px solid var(--color-border);
 }
-.library-header h2 {
-  margin: 0;
-  color: var(--color-text-strong);
-  font-weight: var(--mobile-weight-title);
-  line-height: 1.3;
-  font-size: var(--mobile-font-page-title);
+.library-tabs {
+  min-width: 0;
+  flex: 1;
+}
+.library-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 .library-grid {
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(19.375rem, 100%), 1fr));
   align-content: start;
-  column-gap: 0.75rem;
+  align-items: start;
+  gap: var(--space-8);
+  padding: var(--space-4);
 }
-.library-card {
-  position: relative;
-  min-width: 0;
-  display: grid;
-  gap: 0.75rem;
-  align-items: center;
-  text-align: left;
-  white-space: normal;
-  background: transparent;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out);
-  border: 0;
-  border-bottom: 0.0625rem solid var(--color-border);
-  border-radius: 0;
-  padding: 0.75rem 0;
-  grid-template-columns: var(--mobile-cover-width) minmax(0, 1fr) 1rem;
-}
-.library-card:hover,
-.library-card:focus-visible {
-  border-color: var(--color-border-strong);
-  background: var(--color-panel);
-}
-.library-card:focus-visible {
-  outline: none;
-  border-color: var(--color-accent);
-}
-.library-card:hover .library-card-copy h3,
-.library-card:focus-visible .library-card-copy h3 {
-  color: var(--color-accent-strong);
-}
-.library-cover {
-  width: var(--mobile-cover-width);
-  height: var(--mobile-cover-height);
-  overflow: hidden;
-  background: var(--color-panel);
-  border-radius: 0.25rem;
-}
-.library-cover img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-.cover-fallback {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  color: var(--color-accent);
-  background: var(--color-inset);
-}
-.cover-fallback svg {
-  width: 1.5rem;
-  height: 1.5rem;
-}
-.library-card-copy {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-4);
-  align-items: center;
-  align-content: center;
-}
-.library-card-copy h3 {
-  margin: 0;
-  overflow: hidden;
-  color: var(--color-text-strong);
-  font-size: var(--mobile-font-item-title);
-  font-weight: var(--mobile-weight-item);
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  transition: color var(--duration-fast) var(--ease-out);
-  white-space: nowrap;
-}
-.library-card-meta {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--color-dimmed);
-  font-size: var(--font-12);
-  line-height: min(1.25rem, var(--mobile-list-line-height));
-  font-variant-numeric: tabular-nums;
-}
-
-.library-count {
-  grid-column: 2;
-  white-space: nowrap;
-}
-
 @media (width <= 400px) {
   .library-tabs :deep([data-slot='trailingBadge']) {
     display: none;
-  }
-
-  .library-card-meta.history-meta {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--space-4);
-  }
-
-  .history-meta .library-count {
-    grid-column: 1;
   }
 }
 .library-pagination {
@@ -156,6 +66,8 @@
 }
 
 .skeleton {
+  display: flex;
+  gap: var(--space-8);
   pointer-events: none;
 }
 .skeleton > span,
@@ -208,4 +120,19 @@
   .skeleton i {
     animation: none;
   }
+}
+
+.library-grid:has(.library-tile) {
+  gap: 0 1rem;
+  padding: 0;
+}
+.history-day {
+  grid-column: 1 / -1;
+  margin: 0 var(--space-6);
+  font-size: var(--font-12);
+  color: var(--color-muted);
+}
+
+.library-scroll > .library-pagination {
+  padding-block: var(--space-8);
 }

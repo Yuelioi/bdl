@@ -7,7 +7,7 @@ import UiButton from '../../shared/ui/Button.vue';
 import UiIconButton from '../../shared/ui/IconButton.vue';
 import UiProgressBar from '../../shared/ui/ProgressBar.vue';
 import MobileSheet from './MobileSheet.vue';
-import MediaArtwork from './MediaArtwork.vue';
+import MediaArtwork from '../../shared/ui/MediaArtwork.vue';
 import MobileListCard from './MobileListCard.vue';
 import { useQueueStore } from '../../shared/stores/queue';
 import { useParseStore } from '../../shared/stores/parse';
@@ -60,7 +60,9 @@ let paddingBottom = 0;
 const updateGeometry = () => {
   if (!scroller.value) return;
   const row = scroller.value.querySelector<HTMLElement>('.mobile-task');
-  if (row) rowHeight.value = row.getBoundingClientRect().height;
+  if (row && row.parentElement) {
+    rowHeight.value = row.getBoundingClientRect().height + parseFloat(getComputedStyle(row.parentElement).rowGap);
+  }
   const style = getComputedStyle(scroller.value);
   paddingTop = parseFloat(style.paddingTop) || 0;
   paddingBottom = parseFloat(style.paddingBottom) || 0;
@@ -143,6 +145,7 @@ const taskMetaValue = (view: TransferTaskView) =>
   <MobileListCard ref="listCard" class="mobile-task-list" role="list" aria-label="传输任务" @scroll="onScroll">
     <div :style="window.virtualized ? { height: `${window.totalSize}px`, position: 'relative' } : undefined">
       <div
+        class="mobile-task-stack"
         :style="window.virtualized ? { position: 'absolute', top: `${window.offset}px`, left: 0, right: 0 } : undefined"
       >
         <article
@@ -250,28 +253,37 @@ const taskMetaValue = (view: TransferTaskView) =>
   min-width: 0;
 }
 
+.mobile-task-stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .mobile-task {
   position: relative;
   height: 4rem;
   min-width: 0;
   display: grid;
-  grid-template-columns: 4rem minmax(0, 1fr) auto;
-  grid-template-rows: 1.25rem 1.125rem;
-  align-content: center;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  grid-template-rows: 1fr 1fr;
   gap: 0.25rem 0.625rem;
-  padding: 0.5rem;
-  border: 1px solid transparent;
-  border-bottom-color: var(--color-border);
-  background: var(--color-surface);
+  padding-inline-end: 0.5rem;
+  overflow: hidden;
+  border-radius: var(--radius-6);
+  background: var(--color-inset);
+}
+
+.mobile-task.selected {
+  background: var(--color-selected-surface);
 }
 
 .mobile-task.managing {
-  grid-template-columns: 1.25rem 4rem minmax(0, 1fr);
+  grid-template-columns: 1.25rem 5.5rem minmax(0, 1fr);
+  padding-inline-start: 0.5rem;
 }
 
 .mobile-task:focus-visible {
-  outline: none;
-  border-color: var(--color-accent);
+  outline: 1px solid var(--color-accent);
+  outline-offset: -1px;
 }
 
 .task-select {
@@ -281,16 +293,15 @@ const taskMetaValue = (view: TransferTaskView) =>
 }
 
 .task-artwork-wrap {
-  width: 4rem;
-  height: 2.5rem;
   grid-column: 1;
   grid-row: 1 / -1;
-  align-self: center;
+  min-height: 0;
 }
 
 .task-artwork {
   width: 100%;
   height: 100%;
+  border-radius: 0;
 }
 
 .managing .task-artwork-wrap {
@@ -305,6 +316,7 @@ const taskMetaValue = (view: TransferTaskView) =>
 
 .task-heading {
   grid-row: 1;
+  align-self: end;
   display: flex;
   align-items: center;
 }
@@ -337,7 +349,7 @@ const taskMetaValue = (view: TransferTaskView) =>
   grid-column: 2;
   grid-row: 2;
   align-self: end;
-  transform: translateY(0.25rem);
+  margin-bottom: 0.25rem;
 }
 
 .task-row-progress :deep(.progress-track) {
@@ -347,6 +359,7 @@ const taskMetaValue = (view: TransferTaskView) =>
 .task-meta {
   grid-column: 2;
   grid-row: 2;
+  align-self: start;
   display: flex;
   align-items: center;
   justify-content: space-between;

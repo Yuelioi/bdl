@@ -97,7 +97,7 @@ async function copyConfig() {
     </SettingsCard>
     <SettingsCard title="支持的操作">
       <ul class="mcp-tools">
-        <li>解析 B 站链接、翻看分集，浏览已登录账号的内容库。</li>
+        <li>解析 B 站链接、翻看分集，浏览已登录账号的收藏。</li>
         <li>查看下载预设，按所选预设把内容加入「传输」。</li>
         <li>浏览下载队列、查询状态，暂停、继续或重试任务。</li>
         <li>查看和修改下载总限速、并发数、解析速度及默认预设。</li>

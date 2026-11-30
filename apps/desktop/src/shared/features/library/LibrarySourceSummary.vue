@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { resultCountLabel } from '../parse/parseResultTree';
 import { ref, watch } from 'vue';
+import { originalTitle, type ContentType } from '../../utils/sourceMedia';
+import ContentTypeBadge from '../../ui/ContentTypeBadge.vue';
 import AuthorLabel from '../../ui/AuthorLabel.vue';
 import type { LibraryContentSource } from '../../api/dto';
 import { coverUrl } from '../../utils/coverUrl';
-import ExternalLinkButton from '../../ui/ExternalLinkButton.vue';
-const props = defineProps<{ folder: LibraryContentSource; total: number | null; loading?: boolean }>();
+const props = defineProps<{ folder: LibraryContentSource; total: number | null; typeLabel?: ContentType; loading?: boolean }>();
 const failed = ref(false);
 watch(
   () => props.folder.cover_url,
@@ -25,15 +26,15 @@ watch(
         @error="failed = true" /><UIcon v-else name="i-tabler-folder" class="size-6" aria-hidden="true"
     /></span>
     <div class="folder-summary-copy">
-      <h2 :title="folder.title">
-        <ExternalLinkButton class="folder-title-link" :href="folder.source_url" :label="`在 Bilibili 打开 ${folder.title}`">
-          <span class="folder-title-text">{{ folder.title }}</span>
-        </ExternalLinkButton>
+      <h2 class="flex min-w-0 items-center gap-2" :title="originalTitle(folder.title, typeLabel)">
+        <span class="folder-title-text">{{ originalTitle(folder.title, typeLabel) }}</span>
       </h2>
-      <p>
+      <p v-if="typeLabel || folder.owner_name || loading || total != null">
+        <ContentTypeBadge :type="typeLabel" />
         <AuthorLabel v-if="folder.owner_name" :name="folder.owner_name" :avatar="folder.owner_avatar_url" />
-        <span v-if="loading || total != null" class="folder-count">{{ loading ? '正在加载…' : resultCountLabel(total!) }}</span>
+        <span v-if="loading || (typeLabel !== '单集' && total != null)" class="folder-count">{{ loading ? '正在加载…' : resultCountLabel(total!) }}</span>
       </p>
+      <slot name="collection" />
     </div>
   </div>
 </template>
@@ -46,8 +47,8 @@ watch(
 }
 
 .folder-artwork {
-  width: 6rem;
-  height: 3.375rem;
+  width: 7rem;
+  height: 3.9375rem;
   flex-shrink: 0;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -71,21 +72,17 @@ watch(
 }
 
 .folder-summary-copy h2 {
+  display: flex;
+  min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: var(--font-14);
-  font-weight: 500;
-}
-
-.folder-title-link {
-  max-width: 100%;
   color: var(--color-text-strong);
-  font-size: var(--font-14);
   font-weight: 600;
 }
 
 .folder-title-text {
   min-width: 0;
+  line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

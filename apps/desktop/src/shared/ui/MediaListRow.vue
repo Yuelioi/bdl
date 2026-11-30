@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import MediaActionCard from './MediaActionCard.vue';
+import MediaBadges from './MediaBadges.vue';
 import AuthorLabel from './AuthorLabel.vue';
 import UiCheckbox from './Checkbox.vue';
 import { coverUrl } from '../utils/coverUrl';
@@ -15,15 +17,17 @@ const props = defineProps<{
   sizeLabel?: string | null;
   selected?: boolean;
   indeterminate?: boolean;
-  flat?: boolean;
-  compact?: boolean;
   index?: string;
   disabled?: boolean;
   playable?: boolean;
   playbackLabel?: string;
-  opensDetail?: boolean;
+
+  detailUrl?: string | null;
+  downloaded?: boolean;
+
 }>();
-const emit = defineEmits<{ toggle: []; play: []; openDetail: [] }>();
+const emit = defineEmits<{ toggle: []; play: []; parse: [url: string] }>();
+
 const failed = ref(false);
 watch(
   () => props.cover,
@@ -31,27 +35,21 @@ watch(
     failed.value = false;
   },
 );
-function activate() {
-  if (props.opensDetail) emit('openDetail');
-  else emit('toggle');
-}
-function activateCard(event: MouseEvent) {
-  if (
-    props.disabled ||
-    (event.target instanceof Element && event.target.closest('button, input, a, label, [role="checkbox"]'))
-  )
-    return;
-  activate();
-}
 </script>
 
 <template>
-  <article
+  <MediaActionCard
+    :url="detailUrl"
+    :title="title"
+    :action="selected ? '取消选择' : '选择'"
+    :disabled="disabled"
+    @activate="emit('toggle')"
+    @parse="emit('parse', $event)"
+    v-slot="{ trigger }"
     class="media-list-row"
-    :class="{ 'is-selected': selected, 'media-list-row-flat': flat, 'media-list-row-compact': compact }"
+    :class="{ 'is-selected': selected }"
     :data-selected="Boolean(selected)"
     role="listitem"
-    @click="activateCard($event)"
   >
     <div class="media-selection">
       <UiCheckbox
@@ -71,12 +69,12 @@ function activateCard(event: MouseEvent) {
         loading="lazy"
         @error="failed = true"
       />
-      <UIcon v-else-if="opensDetail || !playable" name="i-tabler-video" class="cover-placeholder" aria-hidden="true" />
+      <UIcon v-else name="i-tabler-video" class="cover-placeholder" aria-hidden="true" />
       <UButton
         variant="ghost"
         color="neutral"
         :ui="{ base: 'p-0', label: 'contents' }"
-        v-if="playable && !opensDetail"
+        v-if="playable && !detailUrl"
         class="media-play"
         type="button"
         :aria-label="playbackLabel || `播放 ${title}`"
@@ -102,15 +100,15 @@ function activateCard(event: MouseEvent) {
           :ui="{ base: 'p-0', label: 'contents' }"
           class="media-title"
           type="button"
-          :aria-label="`${opensDetail ? '进入' : selected ? '取消选择' : '选择'} ${title}`"
-          :aria-pressed="opensDetail ? undefined : Boolean(selected)"
+          v-bind="trigger"
+          :aria-pressed="detailUrl ? undefined : Boolean(selected)"
           :disabled="disabled"
-          @click="activate"
         >
           {{ title }}
         </UButton>
       </UTooltip>
-      <div v-if="secondary || published" class="media-metadata">
+      <div v-if="secondary || published || downloaded" class="media-metadata">
+        <MediaBadges :downloaded="downloaded" />
         <AuthorLabel v-if="secondary" :name="secondary" :avatar="ownerAvatar" />
         <span v-if="published" class="media-date" :title="`发布于 ${published}`">{{ published }}</span>
       </div>
@@ -125,37 +123,30 @@ function activateCard(event: MouseEvent) {
       <slot name="detail" />
       <slot name="facts" />
     </div>
-    <UIcon v-if="opensDetail" name="i-tabler-chevron-right" class="media-actions size-4 text-(--color-muted)" aria-hidden="true" />
+    <UIcon v-if="detailUrl" name="i-tabler-chevron-right" class="media-actions size-4 text-(--color-muted)" aria-hidden="true" />
     <div v-else-if="$slots.actions" class="media-actions" @click.stop @keydown.stop><slot name="actions" /></div>
-  </article>
+  </MediaActionCard>
 </template>
 
 <style scoped>
 .media-list-row {
   min-width: 0;
-  min-height: 4.5rem;
   display: grid;
-  grid-template-columns: 1.25rem 4rem minmax(0, 1fr) auto;
+  grid-template-columns: 1.25rem 4.75rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0.25rem;
-  border: 0;
-  border-bottom: 1px solid var(--color-border);
-  border-radius: 0;
-  background: var(--color-surface);
+  column-gap: var(--space-10);
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-6);
+  background: var(--color-inset);
 }
 
 .media-list-row:has(.media-actions) {
-  grid-template-columns: 1.25rem 4rem minmax(0, 1fr) auto auto;
+  grid-template-columns: 1.25rem 4.75rem minmax(0, 1fr) auto auto;
 }
 
-.media-list-row:hover {
-  background: var(--color-hover-surface);
-}
-
-.media-list-row-flat {
-  width: 100%;
-  height: 4.5rem;
+.media-list-row:hover,
+.media-list-row:focus-within {
+  background: var(--color-control);
 }
 
 .media-selection {
@@ -165,8 +156,8 @@ function activateCard(event: MouseEvent) {
 
 .media-cover {
   position: relative;
-  width: 4rem;
-  height: 2.25rem;
+  width: 100%;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
   display: grid;
   place-items: center;
@@ -219,7 +210,7 @@ function activateCard(event: MouseEvent) {
   min-width: 0;
   display: grid;
   align-content: center;
-  gap: 0.25rem;
+  gap: 0;
 }
 
 .media-title {
@@ -292,34 +283,12 @@ function activateCard(event: MouseEvent) {
   font-variant-numeric: tabular-nums;
 }
 
-.media-list-row-compact {
-  height: 3rem;
-  min-height: 3rem;
-  grid-template-columns: 1.25rem 3.75rem minmax(0, 1fr) auto;
-  gap: 0.625rem;
-  padding: 0.25rem 0.125rem;
+.media-list-row:has(.media-index) {
+  grid-template-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto;
 }
 
-.media-list-row-compact:has(.media-actions) {
-  grid-template-columns: 1.25rem 3.75rem minmax(0, 1fr) auto auto;
-}
-
-.media-list-row-compact:has(.media-index) {
-  grid-template-columns: 1.25rem 3.75rem 2rem minmax(0, 1fr) auto;
-}
-
-.media-list-row-compact:has(.media-index):has(.media-actions) {
-  grid-template-columns: 1.25rem 3.75rem 2rem minmax(0, 1fr) auto auto;
-}
-
-.media-list-row-compact .media-cover {
-  width: 3.75rem;
-  height: 2.25rem;
-  border-radius: 0.1875rem;
-}
-
-.media-list-row-compact .media-metadata {
-  display: none;
+.media-list-row:has(.media-index):has(.media-actions) {
+  grid-template-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto auto;
 }
 
 @media (width <= 700px) {

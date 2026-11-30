@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useUiStore } from '../../shared/stores/ui';
+import { useUpdateStore } from '../../shared/stores/update';
+import { visibleSettingsSections } from '../../shared/features/settings/settingsCatalog';
+import { settingsGroups } from '../../shared/features/settings/settingsSections';
 import { useQueueStore, type QueueFilter } from '../../shared/stores/queue';
 import { useAccountStore } from '../../shared/stores/account';
 import { coverUrl } from '../../shared/utils/coverUrl';
@@ -11,6 +14,11 @@ import SettingsPage from './SettingsPage.vue';
 import AboutPage from './AboutPage.vue';
 import { useMobileBack } from '../app/useMobileBack';
 const ui = useUiStore();
+const updater = useUpdateStore();
+const groups = computed(() => {
+  const sections = visibleSettingsSections(updater.supported);
+  return settingsGroups.map(label => ({ label, sections: sections.filter(section => section.group === label) }));
+});
 const queue = useQueueStore();
 const account = useAccountStore();
 const accountOpen = ref(false);
@@ -90,58 +98,51 @@ const stats = [
           </UButton>
         </nav>
       </section>
-      <section class="personal-group" aria-label="应用选项">
+      <section v-for="group in groups" :key="group.label" class="personal-group" :aria-label="group.label">
+        <h2 class="group-title">{{ group.label }}</h2>
         <UButton
+          v-for="section in group.sections"
+          :key="section.id"
           variant="ghost"
           color="neutral"
           :ui="{ label: 'contents' }"
           class="personal-row"
           type="button"
-          @click="ui.openMobileSettings('overview')"
+          @click="ui.openMobileSettings(section.mobilePage)"
         >
-          <span class="row-icon"><UIcon name="i-tabler-settings" /></span
-          ><span class="row-label">设置</span
+          <span class="row-icon"><UIcon :name="section.icon" /></span
+          ><span class="row-label">{{ section.label }}</span
           ><UIcon name="i-tabler-chevron-right" class="row-chevron" />
         </UButton>
-        <AppearanceMenu v-slot="{ preferenceLabel }">
+        <template v-if="group.label === '应用'">
+          <AppearanceMenu v-slot="{ preferenceLabel }">
+            <UButton
+              variant="ghost"
+              color="neutral"
+              :ui="{ label: 'contents' }"
+              class="personal-row"
+              type="button"
+              :aria-label="`外观：${preferenceLabel}`"
+            >
+              <span class="row-icon"><UIcon name="i-tabler-palette" /></span>
+              <span class="row-label">外观</span>
+              <span class="row-value">{{ preferenceLabel }}</span>
+              <UIcon name="i-tabler-chevron-down" class="row-chevron" aria-hidden="true" />
+            </UButton>
+          </AppearanceMenu>
           <UButton
             variant="ghost"
             color="neutral"
             :ui="{ label: 'contents' }"
             class="personal-row"
             type="button"
-            :aria-label="`外观：${preferenceLabel}`"
+            @click="ui.mobilePersonalPage = 'about'"
           >
-            <span class="row-icon"><UIcon name="i-tabler-palette" /></span>
-            <span class="row-label">外观</span>
-            <span class="row-value">{{ preferenceLabel }}</span>
-            <UIcon name="i-tabler-chevron-down" class="row-chevron" aria-hidden="true" />
+            <span class="row-icon"><UIcon name="i-tabler-info-circle" /></span
+            ><span class="row-label">关于 BDL</span
+            ><UIcon name="i-tabler-chevron-right" class="row-chevron" />
           </UButton>
-        </AppearanceMenu>
-        <UButton
-          variant="ghost"
-          color="neutral"
-          :ui="{ label: 'contents' }"
-          class="personal-row"
-          type="button"
-          @click="ui.openMobileSettings('storage')"
-        >
-          <span class="row-icon"><UIcon name="i-tabler-trash" /></span
-          ><span class="row-label">存储与诊断</span
-          ><UIcon name="i-tabler-chevron-right" class="row-chevron" />
-        </UButton>
-        <UButton
-          variant="ghost"
-          color="neutral"
-          :ui="{ label: 'contents' }"
-          class="personal-row"
-          type="button"
-          @click="ui.mobilePersonalPage = 'about'"
-        >
-          <span class="row-icon"><UIcon name="i-tabler-info-circle" /></span
-          ><span class="row-label">关于 BDL</span
-          ><UIcon name="i-tabler-chevron-right" class="row-chevron" />
-        </UButton>
+        </template>
       </section>
     </section>
     <MobileSheet v-model="accountOpen" title="账号管理" :description="account.profile.name || undefined">
@@ -274,12 +275,20 @@ const stats = [
   display: grid;
 }
 
+.group-title {
+  margin: 0;
+  padding: 0 var(--space-8) var(--space-4);
+  color: var(--color-muted);
+  font-size: var(--font-12);
+  font-weight: 500;
+}
+
 .personal-row {
   width: 100%;
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: 3rem;
+  min-height: 2.5rem;
   border: 0;
   border-bottom: 0.0625rem solid var(--color-border);
   border-radius: 0;

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { coverUrl } from '../../shared/utils/coverUrl';
-import { formatDuration } from '../../shared/utils/duration';
-const props = defineProps<{ src?: string | null; duration?: number | null; showFallbackIcon?: boolean }>();
+import { coverUrl } from '../utils/coverUrl';
+import { formatDuration } from '../utils/duration';
+const props = defineProps<{ src?: string | null; duration?: number | null; showFallbackIcon?: boolean; fallbackIcon?: string }>();
 const failed = ref(false);
 watch(
   () => props.src,
@@ -21,7 +21,8 @@ watch(
       loading="lazy"
       @error="failed = true"
     />
-    <UIcon v-else-if="showFallbackIcon !== false" name="i-tabler-video" class="artwork-fallback" aria-hidden="true" />
+    <UIcon v-else-if="showFallbackIcon !== false" :name="fallbackIcon || 'i-tabler-video'" class="artwork-fallback" aria-hidden="true" />
+    <slot />
     <span v-if="duration != null && duration > 0" class="artwork-duration">{{ formatDuration(duration) }}</span>
   </span>
 </template>
@@ -31,7 +32,7 @@ watch(
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: var(--mobile-artwork);
+  background: var(--mobile-artwork, var(--color-inset));
   border-radius: 0.25rem;
   flex-shrink: 0;
 }
@@ -56,7 +57,7 @@ img {
   border-radius: 0.1875rem;
   background: rgb(0 0 0 / 52%);
   color: white;
-  font-size: var(--mobile-font-micro);
+  font-size: var(--mobile-font-micro, var(--font-12));
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }

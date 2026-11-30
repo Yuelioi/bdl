@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import UiInlineNotice from '../../shared/ui/InlineNotice.vue';
 import UiButton from '../../shared/ui/Button.vue';
 import ParseSourceInput from '../../shared/features/parse/ParseSourceInput.vue';
@@ -16,13 +15,12 @@ const {
   createLoading,
   activeStage,
   submittedInput,
-  returnToInput,
+  returnToInput, navigateVideo, navigationStack, lookupId,
   pasteInput,
   downloadSelected,
   runNoticeAction,
 } = useParsePage();
 
-const sourceDetails = computed(() => parse.activeSource?.source);
 const parseSource = async () => {
   if (createLoading.value) return;
   const input = parse.input;
@@ -35,18 +33,6 @@ const parseSource = async () => {
     activeStage.value = 'content';
   }
 };
-const openCollection = async () => {
-  const source = sourceDetails.value;
-  if (source?.kind !== 'video' || createLoading.value) return;
-  const selection = [...parse.activeSelection];
-  const draft = parse.input;
-  if (!(await parse.createSource(source.input))) return;
-  if (!parse.input) parse.input = draft;
-  if (parse.activeSource?.source.id === source.id) {
-    parse.selectPartIds(source.id, selection, 'replace');
-    parse.setNotice('这个视频没有可查看的所属合集。', 'info');
-  }
-};
 useMobileBack('parse', () => {
   if (activeStage.value !== 'content') return false;
   returnToInput();
@@ -56,6 +42,7 @@ useMobileBack('parse', () => {
 
 <template>
   <section class="mobile-page mobile-parse-page" :class="{ 'parse-entry': activeStage !== 'content' }">
+    <small v-if="lookupId" role="status">正在解析…</small>
     <header v-if="activeStage === 'content' && parse.isBatch" class="mobile-detail-heading">
       <UButton
         variant="ghost"
@@ -102,9 +89,9 @@ useMobileBack('parse', () => {
     >
     <template v-if="activeStage === 'content'">
       <ParseBatchWorkspace v-if="parse.isBatch" embedded inline-download @download="downloadSelected" />
-      <ParseResultWorkspace v-else :source="parse.activeSource ?? null" back-label="返回解析首页" @back="returnToInput" @open-collection="openCollection" />
+      <ParseResultWorkspace v-else ref="download-planner" :source="parse.activeSource ?? null" :back-label="navigationStack.length ? '返回上一级' : '返回解析首页'" @back="returnToInput" @parse-video="navigateVideo" />
     </template>
-    <ParseDownloadPlanner ref="download-planner" :inline="activeStage === 'content'" />
+    <ParseDownloadPlanner v-if="activeStage !== 'content' || parse.isBatch" ref="download-planner" :inline="activeStage === 'content'" />
   </section>
 </template>
 

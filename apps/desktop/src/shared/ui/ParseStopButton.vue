@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import UiButton from './Button.vue'
 import { parseProgress } from '../api/tauri'
 import { useParseStore } from '../stores/parse'
 
-const props = defineProps<{ sourceId: string; stopping?: boolean; waitingOnly?: boolean }>()
+const props = withDefaults(defineProps<{ sourceId?: string; stopping?: boolean; action?: string }>(), { action: '停止解析' })
+const emit = defineEmits<{ stop: [] }>()
 const parse = useParseStore()
 const now = ref(Date.now())
 const waitingUntil = ref(0)
@@ -24,6 +26,7 @@ watch(() => props.sourceId, (sourceId) => {
   clearTimeout(timer)
   waitingUntil.value = 0
   queued.value = false
+  if (!sourceId) return
   const poll = async () => {
     try {
       const requestedAt = Date.now()
@@ -51,5 +54,23 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <span v-if="!waitingOnly || seconds > 0 || queued">{{ stopping ? '正在停止…' : seconds > 0 ? `休息 ${seconds} 秒后继续` : queued ? '等待其他解析完成…' : '正在解析…' }}</span>
+  <UiButton
+variant="secondary" size="compact" class="parse-stop" :class="{ resting: seconds > 0 && !stopping }"
+    :disabled="stopping" :aria-label="action" :title="action" @click="emit('stop')">
+    <UIcon name="i-tabler-player-stop" class="size-4 shrink-0" aria-hidden="true" />
+    {{ stopping ? '正在停止' : seconds > 0 ? '休息中' : queued ? '排队中' : action }}
+  </UiButton>
 </template>
+
+<style scoped>
+.parse-stop {
+  width: 6.25rem;
+  flex: none;
+}
+
+.parse-stop.resting {
+  color: var(--color-accent-strong);
+  border-color: var(--color-accent-soft);
+  background: linear-gradient(105deg, var(--color-accent-faint), var(--color-inset));
+}
+</style>

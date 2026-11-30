@@ -5,7 +5,7 @@ const open = defineModel<boolean>({ default: false });
 defineProps<{ title: string; description?: string }>();
 </script>
 <template>
-  <UiDialog v-model="open" :title="title" :description="description" size="compact">
+  <UiDialog centered v-model="open" :title="title" :description="description" size="compact">
     <div class="tablet-action-body"><slot /></div>
   </UiDialog>
 </template>

@@ -919,10 +919,14 @@ fn fixture_tree(include_audio: bool) -> NormalizedSourceTree {
             has_more: false,
         },
         groups: vec![NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId("group:BV1".to_owned()),
             kind: "video".to_owned(),
             title: "Fixture Video".to_owned(),
             items: vec![NormalizedItem {
+                statistics: None,
+                list_structure: None,
                 episode_number: None,
                 collection: None,
                 nfo_metadata: Default::default(),

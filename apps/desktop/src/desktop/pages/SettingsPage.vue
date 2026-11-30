@@ -78,7 +78,7 @@ watchPostEffect(focusRequestedFfmpeg);
 onActivated(focusRequestedFfmpeg);
 </script>
 <template>
-  <section class="page-grid settings-grid">
+  <section class="page-grid settings-grid" aria-label="设置">
     <SettingsLeaveDialog
       v-model="settingsLeaveOpen"
       :saving="settings.saving"
@@ -97,14 +97,12 @@ onActivated(focusRequestedFfmpeg);
           <UiButton @click="confirmRestore">恢复默认</UiButton>
         </template>
       </UiDialog>
-      <header class="settings-heading"><h2>设置</h2></header>
-
       <div class="settings-workspace">
         <SettingsSectionNav v-model="activeSettingsSection" :sections="desktopSections" />
 
         <div class="settings-main">
           <header class="settings-section-header">
-            <h3 ref="sectionHeading" class="settings-section-heading" tabindex="-1">{{ sectionLabel }}</h3>
+            <h2 ref="sectionHeading" class="settings-section-heading" tabindex="-1">{{ sectionLabel }}</h2>
           </header>
           <div ref="content" class="settings-content">
             <div class="settings-section-body">

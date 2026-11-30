@@ -180,6 +180,8 @@ where
                 has_more: page_state.has_more,
             },
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId(format!("group:{source_key}")),
                 kind: "cheese".to_owned(),
                 title,
@@ -478,6 +480,8 @@ fn map_episode_item(
     let item_key = format!("{source_key}:{}", episode.ep_id);
 
     NormalizedItem {
+        statistics: None,
+        list_structure: None,
         episode_number: Some(episode.index as usize).filter(|n| *n > 0),
         collection: None,
         nfo_metadata: Default::default(),

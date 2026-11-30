@@ -12,6 +12,10 @@ export const settingsSections = [
   { id: 'settings-update', mobilePage: 'update', label: '应用更新', group: '应用', icon: 'i-tabler-refresh' },
 ] as const satisfies readonly SettingsSection[];
 
+export function visibleSettingsSections(supportsUpdates: boolean) {
+  return supportsUpdates ? settingsSections : settingsSections.filter((section) => section.id !== 'settings-update');
+}
+
 const options = <T extends readonly SelectOption[]>(items: T): T => items;
 
 export const proxyModeOptions = options([

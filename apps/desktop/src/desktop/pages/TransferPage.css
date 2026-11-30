@@ -8,11 +8,6 @@
   overflow: hidden;
   gap: 1rem;
 }
-.transfer-page-title {
-  margin: 0;
-  font-size: var(--font-18);
-  font-weight: 600;
-}
 
 .transfer-list-tools {
   max-width: 100%;

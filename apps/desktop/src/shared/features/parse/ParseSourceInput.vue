@@ -102,7 +102,7 @@ const paste = (event: ClipboardEvent) => {
       </div>
       <div class="source-input-actions">
         <UButton
-          variant="ghost"
+          :variant="mobile ? 'outline' : 'ghost'"
           color="neutral"
           icon="i-tabler-clipboard"
           :aria-label="mobile ? '粘贴链接' : undefined"
@@ -112,7 +112,7 @@ const paste = (event: ClipboardEvent) => {
         >{{ mobile ? '粘贴' : '粘贴链接' }}</UButton>
         <UButton
           v-if="mode === 'batch'"
-          variant="ghost"
+          :variant="mobile ? 'outline' : 'ghost'"
           color="neutral"
           icon="i-tabler-align-left"
           size="xs"
@@ -126,12 +126,12 @@ const paste = (event: ClipboardEvent) => {
     </div>
     <UiButton
       class="source-submit"
+      :size="mobile ? 'compact' : 'default'"
       type="submit"
       :disabled="busy && stopping"
       :aria-label="busy ? primaryLabel : '开始解析'"
     >
       {{ primaryLabel }}
-      <UIcon v-if="mobile && !busy" name="i-tabler-arrow-right" class="size-4" aria-hidden="true" />
     </UiButton>
   </form>
 </template>
@@ -183,35 +183,35 @@ const paste = (event: ClipboardEvent) => {
 }
 
 .parse-source-input.is-mobile {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-8);
+  row-gap: var(--space-6);
+}
+
+.is-mobile .source-input-control {
+  grid-column: 1 / -1;
 }
 
 .is-mobile .source-submit {
-  grid-column: 1;
-  grid-row: 3;
-  justify-self: end;
-  min-height: 3rem;
-  min-width: 6rem;
-  margin-top: var(--space-8);
+  grid-area: 2 / 2;
+  min-height: 2rem;
+  height: auto;
+  padding-inline: var(--space-12);
 }
 
 .is-mobile .source-input-tools {
-  grid-row: 2;
+  grid-area: 2 / 1;
 }
 
 .is-mobile .source-input-actions {
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-6);
 }
 
 .is-mobile .source-input-actions > button {
-  min-height: 2.75rem;
-  font-size: var(--font-13);
-}
-
-@media (width <= 360px) {
-  .is-mobile .source-input-actions > button {
-    padding-inline: var(--space-4);
-  }
+  min-height: 2rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-6);
+  background: var(--color-surface);
+  padding-inline: var(--space-8);
+  font-size: var(--font-12);
 }
 </style>

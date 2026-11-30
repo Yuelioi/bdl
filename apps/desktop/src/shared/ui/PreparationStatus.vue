@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { problemMessage } from '../utils/publicError'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useUiStore } from '../stores/ui'
 import { usePreparationsStore } from '../stores/preparations'
 import { commandDiagnostic } from '../utils/commandDiagnostic'
 import type { PreparationJob } from '../api/dto'
@@ -11,6 +12,7 @@ import UiInlineNotice from './InlineNotice.vue'
 import { isMobilePlatform } from '../platform/environment'
 
 const preparations = usePreparationsStore()
+const ui = useUiStore()
 const { showActive = false } = defineProps<{ showActive?: boolean }>()
 const open = ref(false)
 const mobile = isMobilePlatform()
@@ -20,8 +22,12 @@ const labels = {
 } as const
 const attentionJobs = computed(() => preparations.jobs.filter(job => ['awaiting_confirmation', 'failed', 'interrupted'].includes(job.status)))
 const activeJobs = computed(() => preparations.pending.filter(job => job.status !== 'awaiting_confirmation'))
-const visibleJobs = computed(() => showActive ? [...attentionJobs.value, ...activeJobs.value] : attentionJobs.value)
-const current = computed(() => visibleJobs.value[0])
+const completed = computed(() => preparations.jobs.find(job => job.id === preparations.lastCompletedId && job.status === 'completed'))
+const visibleJobs = computed(() => showActive
+  ? [...activeJobs.value, ...attentionJobs.value, ...(completed.value ? [completed.value] : [])]
+  : attentionJobs.value)
+const current = computed(() => visibleJobs.value.find(job => job.status === 'awaiting_confirmation')
+  ?? visibleJobs.value.find(job => job.status === 'preparing') ?? visibleJobs.value[0])
 const diagnostic = (job: PreparationJob) => job.error ? commandDiagnostic(job.error, `操作: 准备下载任务\n提交入口: ${job.origin}\n任务: ${job.id}\n来源: ${job.title}\n链接: ${job.input}\n进度: ${job.processed}/${job.total}`, job.created_at) : ''
 onMounted(() => preparations.start())
 onUnmounted(() => preparations.stop())
@@ -29,10 +35,24 @@ onUnmounted(() => preparations.stop())
 
 <template>
   <section v-if="current || preparations.error" class="preparation-status" :class="{ 'preparation-mobile': mobile }" aria-label="下载任务准备">
-    <div class="min-w-0 flex-1" role="status">
-      <span class="block truncate text-xs">{{ current ? `${labels[current.status]} · ${current.title}` : preparations.error }}</span>
+    <div class="min-w-0 flex-1">
+      <div class="flex min-w-0 flex-wrap items-baseline gap-x-2" role="status">
+        <strong class="text-xs font-semibold">{{ current ? labels[current.status] : preparations.error }}</strong>
+        <span v-if="current" class="truncate text-xs text-(--color-muted)" :title="current.title">{{ current.title }}</span>
+      </div>
+      <p v-if="current" class="m-0 text-xs tabular-nums">
+        <template v-if="current.status === 'queued'">待准备 {{ current.total }} 项</template>
+        <template v-else-if="current.status === 'preparing'">已准备 {{ current.processed }} / {{ current.total }} 项</template>
+        <template v-else-if="current.status === 'completed'">已加入队列 {{ current.created }} 项<template v-if="current.skipped_existing"> · 已跳过 {{ current.skipped_existing }} 项</template></template>
+        <template v-else-if="current.status === 'awaiting_confirmation'">{{ current.duplicates.length }} 项重复，等待处理</template>
+        <template v-else-if="current.error">{{ problemMessage(current.error) }}</template>
+      </p>
+      <p v-if="current && preparations.error" class="m-0 text-xs text-(--color-danger)">{{ preparations.error }}</p>
+      <progress v-if="current?.status === 'preparing' && current.total > 0" class="preparation-progress" aria-label="任务准备进度" :value="current.processed" :max="current.total" />
     </div>
-    <UiButton size="compact" variant="secondary" @click="open = true">查看详情</UiButton>
+    <UiButton v-if="current?.status === 'completed' && ui.activeTab !== 'transfer'" size="compact" variant="secondary" @click="ui.setTab('transfer')">查看队列</UiButton>
+    <UiButton v-if="current?.status === 'completed' && visibleJobs.length === 1" size="compact" variant="ghost" @click="preparations.lastCompletedId = null">关闭</UiButton>
+    <UiButton v-else size="compact" variant="secondary" @click="open = true">查看详情</UiButton>
   </section>
   <UiDialog v-model="open" title="添加下载任务">
     <UiInlineNotice v-if="preparations.error" tone="danger">
@@ -82,6 +102,30 @@ onUnmounted(() => preparations.stop())
   padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+
+.preparation-progress {
+  appearance: none;
+  display: block;
+  width: min(100%, 22rem);
+  height: 0.25rem;
+  margin-top: var(--space-4);
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--color-inset);
+}
+
+.preparation-progress::-webkit-progress-bar {
+  background: var(--color-inset);
+}
+
+.preparation-progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+
+.preparation-progress::-moz-progress-bar {
+  background: var(--color-accent);
 }
 
 .preparation-entry {

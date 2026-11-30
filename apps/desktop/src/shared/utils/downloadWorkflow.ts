@@ -109,6 +109,14 @@ export const workflowError = (flow: DownloadWorkflow): string | null => {
   return null
 }
 
+export function downloadWorkflowError(flow: DownloadWorkflow, android: boolean): string | null {
+  if (android && (flow.subtitles.enabled && flow.subtitles.embed ||
+      flow.cover.enabled && flow.cover.embed && (!hasMp3Output(flow) || (flow.video.enabled && flow.merge_media && flow.container === 'mkv')))) {
+    return 'Android 仅支持在 MP3 中嵌入封面，视频附件请保存独立文件';
+  }
+  return workflowError(flow)
+}
+
 export const downloadPresetsError = (presets: DownloadPreset[], selected: string): string | null => {
   if (!presets.length || presets.length > 32) return '下载预设需保留 1～32 个'
   const names = new Set<string>()

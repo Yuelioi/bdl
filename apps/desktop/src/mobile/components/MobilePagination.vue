@@ -98,7 +98,7 @@ watch(
   min-width: 0;
   flex: 0 0 auto;
   width: 100%;
-  font-size: var(--font-13);
+  font-size: var(--media-list-action-size, var(--font-13));
   font-variant-numeric: tabular-nums;
 }
 

@@ -219,6 +219,11 @@ pub struct PlaybackCursor {
 #[derive(Debug, Serialize)]
 pub struct PlaybackEntry {
     pub media_id: String,
+    pub bvid: Option<String>,
+    pub aid: Option<u64>,
+    pub cid: Option<u64>,
+    pub page_number: Option<u32>,
+    pub grouped_video: bool,
     pub title: String,
     pub source_url: String,
     pub cover_url: Option<String>,
@@ -278,6 +283,7 @@ pub async fn playback_history_page(
                 "archive" if h.oid > 0 => {
                     let id = h
                         .bvid
+                        .clone()
                         .and_then(non_blank)
                         .unwrap_or_else(|| format!("av{}", h.oid));
                     let mut url = format!("https://www.bilibili.com/video/{id}");
@@ -297,6 +303,14 @@ pub async fn playback_history_page(
             };
             Some(PlaybackEntry {
                 media_id: id,
+                bvid: h.bvid,
+                aid: (h.business == "archive").then_some(h.oid),
+                cid: h.cid.filter(|id| *id > 0),
+                page_number: h.page.filter(|page| *page > 0),
+                grouped_video: match h.business.as_str() {
+                    "pgc" => row.total.is_some_and(|n| n > 1),
+                    _ => row.videos.is_some_and(|n| n > 1) || h.page.is_some_and(|n| n > 1),
+                },
                 title: row.title,
                 source_url: url,
                 cover_url: row.cover.and_then(normalize_remote_url),

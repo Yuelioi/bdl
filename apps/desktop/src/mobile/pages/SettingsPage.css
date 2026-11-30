@@ -54,36 +54,3 @@
   padding: 0.25rem var(--space-12) 0.75rem 0.25rem;
   scrollbar-gutter: stable;
 }
-
-.settings-index {
-  display: grid;
-  gap: var(--space-24);
-}
-
-.settings-index-group h3 {
-  margin: 0;
-  padding: var(--space-4) var(--space-8);
-  color: var(--color-muted);
-  font-size: var(--font-12);
-  font-weight: 500;
-}
-
-.settings-index-row {
-  width: 100%;
-  min-height: 3rem;
-  padding: var(--space-8);
-  border: 1px solid transparent;
-  border-bottom-color: var(--color-border);
-  border-radius: 0;
-  color: var(--color-text);
-  text-align: left;
-  font-size: var(--font-14);
-}
-
-.settings-index-row:last-child {
-  border-bottom-color: transparent;
-}
-
-.settings-index-row:focus-visible {
-  border-color: var(--color-accent);
-}

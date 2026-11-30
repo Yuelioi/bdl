@@ -683,6 +683,17 @@ pub async fn parse_load_more(
 }
 
 #[tauri::command]
+pub async fn parse_load_section(
+    state: State<'_, AppState>,
+    request: ParseSourcePageRequest,
+    group_id: String,
+) -> CommandResult<NormalizedSourceTree> {
+    Ok(state
+        .load_collection_section(&request.snapshot, &group_id, &request.operation_id)
+        .await?)
+}
+
+#[tauri::command]
 pub async fn parse_load_page(
     state: State<'_, AppState>,
     request: ParseLoadPageRequest,

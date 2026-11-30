@@ -61,37 +61,95 @@ pub struct ResolvedCollectionPage {
     pub videos: Vec<ResolvedArchiveVideo>,
 }
 
-/// Optional presentation metadata; paging still belongs to the whole collection.
+/// Section membership comes from the video view. Archive pages share one collection cursor.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-pub struct CollectionSection {
+#[serde(bound(deserialize = "E: serde::Deserialize<'de>"))]
+pub struct CollectionSection<E = CollectionSectionEpisode> {
     #[serde(default)]
     pub id: u64,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
-    pub episodes: Vec<CollectionSectionEpisode>,
+    pub episodes: Vec<E>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct CollectionSectionEpisode {
+    pub title: Option<String>,
+    pub arc: Option<SectionCover>,
     #[serde(default)]
     pub aid: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct SectionCover {
+    pub stat: Option<SectionStats>,
+    pub pic: Option<String>,
+    pub videos: Option<u32>,
+}
+
 #[derive(serde::Deserialize)]
-struct SectionResponse {
+#[serde(bound(deserialize = "E: serde::Deserialize<'de>"))]
+struct SectionResponse<E = CollectionSectionEpisode> {
     code: i64,
-    data: Option<SectionVideo>,
+    data: Option<SectionVideo<E>>,
 }
 #[derive(serde::Deserialize)]
-struct SectionVideo {
-    ugc_season: Option<SectionSeason>,
+#[serde(bound(deserialize = "E: serde::Deserialize<'de>"))]
+struct SectionVideo<E> {
+    ugc_season: Option<SectionSeason<E>>,
 }
 #[derive(serde::Deserialize)]
-struct SectionSeason {
+#[serde(bound(deserialize = "E: serde::Deserialize<'de>"))]
+struct SectionSeason<E> {
     id: u64,
     #[serde(default)]
-    sections: Vec<CollectionSection>,
+    sections: Vec<CollectionSection<E>>,
+}
+
+#[derive(serde::Deserialize)]
+struct SectionArchiveEpisode {
+    aid: u64,
+    #[serde(default)]
+    bvid: String,
+    title: String,
+    arc: Option<SectionArchive>,
+}
+#[derive(serde::Deserialize)]
+struct SectionArchive {
+    stat: Option<SectionStats>,
+    videos: Option<u32>,
+    pubdate: u64,
+    pic: String,
+    duration: u64,
+    author: SectionAuthor,
+}
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct SectionStats {
+    view: Option<i64>,
+    danmaku: Option<i64>,
+}
+
+fn episode_info(
+    title: Option<&str>,
+    stat: Option<&SectionStats>,
+) -> Option<crate::model::CollectionEpisodeInfo> {
+    let title = title.map(str::trim).filter(|s| !s.is_empty());
+    let play_count = stat.and_then(|s| u64::try_from(s.view?).ok());
+    let danmaku_count = stat.and_then(|s| u64::try_from(s.danmaku?).ok());
+    (title.is_some() || play_count.is_some() || danmaku_count.is_some()).then(|| {
+        crate::model::CollectionEpisodeInfo {
+            title: title.map(str::to_owned),
+            play_count,
+            danmaku_count,
+        }
+    })
+}
+#[derive(serde::Deserialize)]
+struct SectionAuthor {
+    mid: u64,
+    name: String,
+    face: Option<String>,
 }
 
 fn decode_sections(body: &[u8], season_id: u64) -> Option<Vec<CollectionSection>> {
@@ -143,6 +201,144 @@ pub struct SeriesResolver<A = BpiSeriesApi> {
 }
 
 impl CollectionResolver<BpiCollectionApi> {
+    pub async fn resolve_video_collection(
+        &self,
+        hint: super::video::VideoCollectionRef,
+    ) -> BdlResult<NormalizedSourceTree> {
+        let ids = CollectionInputIds {
+            mid: hint.mid,
+            season_id: hint.season_id,
+        };
+        let request = PageRequest::first(
+            PagedSourceKind::Collection,
+            Some(COLLECTION_API_MAX_PAGE_SIZE),
+        );
+        let mut page = self.api.archive_page(ids, request).await?;
+        page.sections = hint.sections;
+        Ok(collection_tree_from_page(page, None))
+    }
+
+    pub async fn resolve_section(
+        &self,
+        tree: &NormalizedSourceTree,
+        ids: CollectionInputIds,
+        group_id: &str,
+    ) -> BdlResult<NormalizedSourceTree> {
+        let invalid = |message: &str| BdlError::InvalidInput {
+            message: message.into(),
+        };
+        let group = tree
+            .groups
+            .iter()
+            .find(|g| g.id.0 == group_id && g.kind == "collection_section")
+            .ok_or_else(|| invalid("找不到这个合集分组。"))?;
+        let bvid = tree
+            .groups
+            .iter()
+            .filter(|group| group.kind == "collection_section")
+            .flat_map(|group| &group.items)
+            .flat_map(|item| &item.parts)
+            .find_map(|part| part.bvid.as_deref())
+            .ok_or_else(|| invalid("合集缺少视频标识。"))?;
+        let body = self.api.section_response(bvid).await?;
+        let response: SectionResponse<SectionArchiveEpisode> = serde_json::from_slice(&body)
+            .map_err(|error| BdlError::Bpi(format!("无法读取合集分组：{error}")))?;
+        if response.code != 0 {
+            return Err(BdlError::Bpi(format!(
+                "读取合集分组失败，B 站错误码 {}",
+                response.code
+            )));
+        }
+        let season = response
+            .data
+            .and_then(|video| video.ugc_season)
+            .filter(|season| season.id == ids.season_id)
+            .ok_or_else(|| invalid("视频所属合集已发生变化，请重新解析。"))?;
+        let mut offset = 0;
+        let mut seen = std::collections::HashSet::new();
+        for section in season.sections {
+            if format!("group:{}:section:{}", tree.source.id.0, section.id) != group_id {
+                offset += section.episodes.len();
+                seen.extend(section.episodes.iter().map(|entry| entry.aid));
+                continue;
+            }
+            let mut incoming = group.clone();
+            incoming.items.clear();
+            for (index, episode) in section.episodes.into_iter().enumerate() {
+                if episode.aid == 0 || !seen.insert(episode.aid) {
+                    continue;
+                }
+                if episode.bvid.trim().is_empty() {
+                    return Err(invalid("分组内的视频缺少 BV 号，请刷新合集后重试。"));
+                }
+                let archive = episode.arc;
+                let avatar = archive
+                    .as_ref()
+                    .and_then(|arc| arc.author.face.clone())
+                    .and_then(non_empty);
+                let parts = archive.as_ref().and_then(|arc| arc.videos);
+                let display = episode_info(
+                    Some(&episode.title),
+                    archive.as_ref().and_then(|arc| arc.stat.as_ref()),
+                );
+                let video = ResolvedArchiveVideo {
+                    aid: episode.aid,
+                    bvid: episode.bvid,
+                    title: episode.title,
+                    owner_mid: archive.as_ref().map_or(ids.mid, |a| a.author.mid),
+                    owner_name: archive
+                        .as_ref()
+                        .and_then(|a| non_empty(a.author.name.clone())),
+                    cover_url: archive.as_ref().and_then(|a| non_empty(a.pic.clone())),
+                    publish_date: archive
+                        .as_ref()
+                        .and_then(|a| bilibili_publish_date(a.pubdate)),
+                    duration_seconds: archive.map(|a| a.duration),
+                };
+                // Archive-page position is unknown until that page is requested.
+                let mut item = map_archive_item(&tree.source.id.0, video, 0);
+                item.list_structure = multipart_structure(parts);
+                item.owner_avatar_url = avatar;
+                item.collection = Some(crate::model::VideoCollection {
+                    episode: display,
+                    episode_count: tree.source.total_count,
+                    section_count: Some(
+                        tree.groups
+                            .iter()
+                            .filter(|g| g.kind == "collection_section")
+                            .count(),
+                    ),
+                    season_id: ids.season_id,
+                    title: tree.source.title.clone(),
+                    section: non_empty(section.title.trim().to_owned()),
+                    index: Some(offset + index + 1),
+                });
+                incoming.items.push(item);
+            }
+            incoming.section_count = Some(incoming.items.len());
+            let page = NormalizedSourceTree {
+                source: tree.source.clone(),
+                groups: vec![incoming],
+            };
+            let mut merged = tree.clone();
+            super::paged::merge_collection_page(&mut merged, page, false)?;
+            if let Some(group) = merged
+                .groups
+                .iter_mut()
+                .find(|group| group.id.0 == group_id)
+            {
+                group.items.sort_by_key(|item| {
+                    item.collection
+                        .as_ref()
+                        .and_then(|c| c.index)
+                        .unwrap_or(usize::MAX)
+                });
+            }
+            return Ok(merged);
+        }
+        Err(invalid("这个分组已发生变化，请重新解析合集。"))
+    }
+
     pub fn new() -> BdlResult<Self> {
         Ok(Self::with_api(BpiCollectionApi::new()?))
     }
@@ -278,6 +474,42 @@ pub struct BpiSeriesApi {
 }
 
 impl BpiCollectionApi {
+    async fn archive_page(
+        &self,
+        ids: CollectionInputIds,
+        request: PageRequest,
+    ) -> BdlResult<ResolvedCollectionPage> {
+        let mid = Mid::new(ids.mid).map_err(|error| crate::error::bpi_error(error))?;
+        let season_id =
+            SeasonId::new(ids.season_id).map_err(|error| crate::error::bpi_error(error))?;
+        let params = VideoCollectionSeasonsArchivesParams::new(mid, season_id)
+            .with_sort_reverse(false)
+            .with_page_num(u64::from(request.page_number))
+            .map_err(|error| crate::error::bpi_error(error))?
+            .with_page_size(u64::from(request.page_size))
+            .map_err(|error| crate::error::bpi_error(error))?;
+        let data = self
+            .client
+            .video()
+            .seasons_archives_list(params)
+            .await
+            .map_err(|error| crate::error::bpi_error(error))?;
+
+        Ok(ResolvedCollectionPage::from_bpi(data, request))
+    }
+
+    async fn section_response(&self, bvid: &str) -> BdlResult<Vec<u8>> {
+        let response = bpi_rs::transport::ReqwestTransport::send_request_builder(
+            self.client
+                .get("https://api.bilibili.com/x/web-interface/view")
+                .query(&[("bvid", bvid)]),
+            "collection-sections",
+        )
+        .await
+        .map_err(crate::error::bpi_error)?;
+        Ok(response.body.to_vec())
+    }
+
     pub fn new() -> BdlResult<Self> {
         BpiClient::new()
             .map(Self::from_client)
@@ -312,34 +544,12 @@ impl CollectionApi for BpiCollectionApi {
         ids: CollectionInputIds,
         request: PageRequest,
     ) -> BdlResult<ResolvedCollectionPage> {
-        let mid = Mid::new(ids.mid).map_err(|error| crate::error::bpi_error(error))?;
-        let season_id =
-            SeasonId::new(ids.season_id).map_err(|error| crate::error::bpi_error(error))?;
-        let params = VideoCollectionSeasonsArchivesParams::new(mid, season_id)
-            .with_sort_reverse(false)
-            .with_page_num(u64::from(request.page_number))
-            .map_err(|error| crate::error::bpi_error(error))?
-            .with_page_size(u64::from(request.page_size))
-            .map_err(|error| crate::error::bpi_error(error))?;
-        let data = self
-            .client
-            .video()
-            .seasons_archives_list(params)
-            .await
-            .map_err(|error| crate::error::bpi_error(error))?;
-
-        let mut page = ResolvedCollectionPage::from_bpi(data, request);
+        let mut page = self.archive_page(ids, request).await?;
         // Enrichment failure must never make an otherwise downloadable page fail.
         if let Some(video) = page.videos.first()
-            && let Ok(response) = bpi_rs::transport::ReqwestTransport::send_request_builder(
-                self.client
-                    .get("https://api.bilibili.com/x/web-interface/view")
-                    .query(&[("bvid", &video.bvid)]),
-                "collection-sections",
-            )
-            .await
+            && let Ok(body) = self.section_response(&video.bvid).await
         {
-            page.sections = decode_sections(&response.body, ids.season_id).unwrap_or_default();
+            page.sections = decode_sections(&body, ids.season_id).unwrap_or_default();
         }
         Ok(page)
     }
@@ -515,6 +725,9 @@ fn collection_tree_from_page(
                 super::paged::page_item_index(page.request, offset),
             );
             item.collection = Some(crate::model::VideoCollection {
+                episode: None,
+                episode_count: page.total_count,
+                section_count: (!page.sections.is_empty()).then_some(page.sections.len()),
                 season_id: page.season_id,
                 title: title.clone(),
                 section: None,
@@ -566,6 +779,8 @@ fn collection_groups(
         .collect();
     if sections.is_empty() {
         return vec![NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId(format!("group:{source_key}")),
             kind: "collection".into(),
             title: title.into(),
@@ -576,6 +791,19 @@ fn collection_groups(
     let mut groups: Vec<_> = sections
         .iter()
         .map(|section| NormalizedGroup {
+            section_count: Some(0),
+            section_cover_url: section
+                .episodes
+                .iter()
+                .find_map(|episode| {
+                    episode
+                        .arc
+                        .as_ref()?
+                        .pic
+                        .as_deref()
+                        .filter(|pic| !pic.is_empty())
+                })
+                .map(str::to_owned),
             id: GroupId(format!("group:{source_key}:section:{}", section.id)),
             kind: "collection_section".into(),
             title: source_title(&section.title, || format!("分组 {}", section.id)),
@@ -584,21 +812,36 @@ fn collection_groups(
         })
         .collect();
     let mut membership = std::collections::HashMap::new();
+    let mut offset = 0;
     for (index, section) in sections.iter().enumerate() {
-        for episode in &section.episodes {
-            membership.entry(episode.aid).or_insert(index);
+        let before = membership.len();
+        for (position, episode) in section.episodes.iter().enumerate() {
+            if episode.aid > 0 {
+                membership
+                    .entry(episode.aid)
+                    .or_insert((index, offset + position + 1, episode));
+            }
         }
+        groups[index].section_count = Some(membership.len() - before);
+        offset += section.episodes.len();
     }
     let mut unassigned = vec![];
     for mut item in items {
-        if let Some(index) = item
+        if let Some((index, position, episode)) = item
             .parts
             .first()
             .and_then(|part| part.aid)
             .and_then(|aid| membership.get(&aid))
         {
+            item.list_structure =
+                multipart_structure(episode.arc.as_ref().and_then(|arc| arc.videos));
             if let Some(collection) = &mut item.collection {
                 collection.section = non_empty(sections[*index].title.trim().to_owned());
+                collection.index = Some(*position);
+                collection.episode = episode_info(
+                    episode.title.as_deref(),
+                    episode.arc.as_ref().and_then(|arc| arc.stat.as_ref()),
+                );
             }
             groups[*index].items.push(item);
         } else {
@@ -607,6 +850,8 @@ fn collection_groups(
     }
     if !unassigned.is_empty() {
         groups.push(NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId(format!("group:{source_key}")),
             kind: "collection".into(),
             title: "其他视频".into(),
@@ -654,6 +899,8 @@ fn series_tree_from_page(
             has_more: page_state.has_more,
         },
         groups: vec![NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId(format!("group:{source_key}")),
             kind: "series".to_owned(),
             title,
@@ -663,10 +910,18 @@ fn series_tree_from_page(
     }
 }
 
+fn multipart_structure(parts: Option<u32>) -> Option<crate::model::VideoListStructure> {
+    parts
+        .filter(|count| *count > 1)
+        .map(|count| crate::model::VideoListStructure::MultiPart { count })
+}
+
 fn map_archive_item(source_key: &str, video: ResolvedArchiveVideo, index: usize) -> NormalizedItem {
     let video_key = format!("{source_key}:{}", video.bvid);
 
     NormalizedItem {
+        statistics: None,
+        list_structure: None,
         episode_number: None,
         collection: None,
         nfo_metadata: crate::nfo::NfoMetadata {
@@ -837,16 +1092,32 @@ mod section_tests {
                             id: 10,
                             title: "A".into(),
                             episodes: vec![
-                                CollectionSectionEpisode { aid: 1 },
-                                CollectionSectionEpisode { aid: 3 },
+                                CollectionSectionEpisode {
+                                    title: None,
+                                    aid: 1,
+                                    arc: None,
+                                },
+                                CollectionSectionEpisode {
+                                    title: None,
+                                    aid: 3,
+                                    arc: None,
+                                },
                             ],
                         },
                         CollectionSection {
                             id: 20,
                             title: "B".into(),
                             episodes: vec![
-                                CollectionSectionEpisode { aid: 2 },
-                                CollectionSectionEpisode { aid: 4 },
+                                CollectionSectionEpisode {
+                                    title: None,
+                                    aid: 2,
+                                    arc: None,
+                                },
+                                CollectionSectionEpisode {
+                                    title: None,
+                                    aid: 4,
+                                    arc: None,
+                                },
                             ],
                         },
                     ]
@@ -891,11 +1162,17 @@ mod section_tests {
             &[CollectionSection {
                 id: 8,
                 title: "唯一小节".into(),
-                episodes: vec![CollectionSectionEpisode { aid: 2 }],
+                episodes: vec![serde_json::from_str(r#"{"aid":2,"title":"Short title","arc":{"stat":{"view":321,"danmaku":0}}}"#).unwrap()],
             }],
             group.page.clone().unwrap(),
         );
-        assert_eq!(single[0].items[0].parts[0].aid, Some(2));
+        let item = &single[0].items[0];
+        let episode = item.collection.as_ref().unwrap().episode.as_ref().unwrap();
+        assert_eq!(episode.title.as_deref(), Some("Short title"));
+        assert_eq!(episode.play_count, Some(321));
+        assert_eq!(episode.danmaku_count, Some(0));
+        assert_eq!(item.title, "视频2");
+        assert_eq!(item.parts[0].aid, Some(2));
         assert_eq!(
             single[0].items[0]
                 .collection
@@ -958,13 +1235,18 @@ mod section_tests {
     #[tokio::test]
     #[ignore = "public Bilibili API availability"]
     async fn live_collection_sections() {
-        let tree = CollectionResolver::new()
-            .unwrap()
-            .resolve(
-                ClassifiedInput::Collection {
-                    raw_url: "https://space.bilibili.com/736897/lists/7774115?type=season".into(),
+        let resolver = CollectionResolver::new().unwrap();
+        let ids = CollectionInputIds {
+            mid: 736897,
+            season_id: 7774115,
+        };
+        let tree = resolver
+            .resolve_page(
+                ids,
+                PageRequest {
+                    page_number: 1,
+                    page_size: 1,
                 },
-                ResolveOptions::default(),
             )
             .await
             .unwrap();
@@ -979,13 +1261,30 @@ mod section_tests {
             tree.groups.iter().map(|g| g.items.len()).sum::<usize>(),
             tree.source.loaded_count
         );
-        println!(
-            "groups: {:?}, loaded: {}",
-            tree.groups
-                .iter()
-                .map(|g| (&g.title, g.items.len()))
-                .collect::<Vec<_>>(),
-            tree.source.loaded_count
+        let target = tree
+            .groups
+            .iter()
+            .find(|g| g.items.is_empty() && g.section_count.unwrap_or(0) > 0)
+            .unwrap();
+        let result = resolver
+            .resolve_section(&tree, ids, &target.id.0)
+            .await
+            .unwrap();
+        for (before, after) in tree.groups.iter().zip(&result.groups) {
+            assert_eq!(
+                before.page.as_ref().unwrap().page_number,
+                after.page.as_ref().unwrap().page_number
+            );
+            if before.id == target.id {
+                assert_eq!(Some(after.items.len()), target.section_count);
+                assert!(after.items.iter().all(|item| item.parts[0].bvid.is_some()));
+            } else {
+                assert_eq!(before.items, after.items);
+            }
+        }
+        assert_eq!(
+            result.source.loaded_count,
+            tree.source.loaded_count + target.section_count.unwrap()
         );
     }
 }

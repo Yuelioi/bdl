@@ -50,6 +50,7 @@ impl VideoInputId {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedVideo {
+    pub statistics: Option<crate::model::VideoStatistics>,
     pub collection: Option<crate::model::VideoCollection>,
     pub nfo_metadata: crate::nfo::NfoMetadata,
     pub aid: u64,
@@ -64,8 +65,9 @@ pub struct ResolvedVideo {
     pub pages: Vec<ResolvedVideoPage>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoCollectionRef {
+    pub sections: Vec<super::collection::CollectionSection>,
     pub mid: u64,
     pub season_id: u64,
 }
@@ -260,6 +262,8 @@ where
         }
 
         let item = NormalizedItem {
+            statistics: video.statistics,
+            list_structure: None,
             episode_number: None,
             collection: video.collection.clone(),
             nfo_metadata: video.nfo_metadata.clone(),
@@ -286,6 +290,8 @@ where
                 has_more: false,
             },
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId(format!("group:{canonical_key}")),
                 kind: "video".to_owned(),
                 title: video.title,
@@ -442,6 +448,7 @@ impl VideoViewResponse {
             .map(|owner| owner.mid)
             .filter(|mid| *mid > 0);
         let video = ResolvedVideo {
+            statistics: data.stat,
             collection: data
                 .ugc_season
                 .as_ref()
@@ -476,6 +483,7 @@ impl VideoViewResponse {
         Ok(VideoViewSnapshot {
             video,
             collection_hint: data.ugc_season.map(|season| VideoCollectionRef {
+                sections: season.sections,
                 mid: season.mid,
                 season_id: season.id,
             }),
@@ -485,6 +493,7 @@ impl VideoViewResponse {
 
 #[derive(Debug, Deserialize)]
 struct VideoViewData {
+    stat: Option<crate::model::VideoStatistics>,
     #[serde(default)]
     desc: String,
     #[serde(default)]
@@ -524,6 +533,7 @@ struct VideoViewPage {
 
 #[derive(Debug, Deserialize)]
 struct VideoCollectionHintSeason {
+    ep_count: Option<usize>,
     id: u64,
     mid: u64,
     #[serde(default)]
@@ -546,6 +556,12 @@ impl VideoCollectionHintSeason {
             .enumerate()
             .find(|(_, (_, episode_aid))| *episode_aid == aid && aid > 0);
         crate::model::VideoCollection {
+            episode: None,
+            episode_count: self.ep_count.or_else(|| {
+                let count = self.sections.iter().map(|s| s.episodes.len()).sum();
+                (count > 0).then_some(count)
+            }),
+            section_count: Some(self.sections.len()),
             season_id: self.id,
             title: self.title.trim().to_owned(),
             section: position
@@ -853,7 +869,7 @@ fn non_empty(value: String) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{VideoCollectionRef, VideoViewResponse};
+    use super::VideoViewResponse;
 
     #[test]
     fn media_preferences_request_all_supported_video_formats() {
@@ -919,6 +935,7 @@ mod tests {
                     "cid": 2,
                     "title": "云端镜像 01",
                     "desc": "视频简介",
+                    "stat": {"view": 12345, "danmaku": 0},
                     "tname": "知识",
                     "pic": "https://example.invalid/cover.jpg",
                     "pubdate": 1767196800,
@@ -928,7 +945,7 @@ mod tests {
                         "id": 8122710,
                         "mid": 592988861,
                         "title": "云端镜像",
-                        "sections": [{"id": 21, "title": "前言", "episodes": [{"aid": 8}]}, {"id": 22, "title": "正篇", "episodes": [{"aid": 1}]}]
+                        "sections": [{"id": 21, "title": "前言", "episodes": [{"aid": 8}]}, {"id": 22, "title": "正篇", "episodes": [{"aid": 1,"arc":{"pic":"https://example.test/cover.jpg"}}]}]
                     }
                 }
             }"#,
@@ -936,16 +953,27 @@ mod tests {
         .expect("fixture should deserialize");
         let snapshot = payload.into_snapshot().expect("payload should succeed");
 
+        let hint = snapshot.collection_hint.unwrap();
+        assert_eq!((hint.mid, hint.season_id), (592988861, 8122710));
+        assert_eq!(hint.sections[1].title, "正篇");
+        assert_eq!(hint.sections[1].episodes[0].aid, 1);
         assert_eq!(
-            snapshot.collection_hint,
-            Some(VideoCollectionRef {
-                mid: 592988861,
-                season_id: 8122710,
-            })
+            hint.sections[1].episodes[0]
+                .arc
+                .as_ref()
+                .unwrap()
+                .pic
+                .as_deref(),
+            Some("https://example.test/cover.jpg")
         );
         assert_eq!(snapshot.video.publish_date.as_deref(), Some("2026-01-01"));
         assert_eq!(snapshot.video.owner_name.as_deref(), Some("测试UP"));
         assert_eq!(snapshot.video.pages[0].duration_seconds, Some(120));
+        let statistics = snapshot.video.statistics.unwrap();
+        assert_eq!(
+            (statistics.view, statistics.danmaku, statistics.favorite),
+            (Some(12345), Some(0), None)
+        );
         assert_eq!(snapshot.video.nfo_metadata.description, "视频简介");
         assert_eq!(snapshot.video.nfo_metadata.genre, "知识");
         let collection = snapshot.video.collection.unwrap();

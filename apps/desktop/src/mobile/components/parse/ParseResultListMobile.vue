@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import AuthorLabel from '../../../shared/ui/AuthorLabel.vue';
-import MediaArtwork from '../MediaArtwork.vue';
+import CompactMediaRow from '../../../shared/ui/CompactMediaRow.vue';
+import type { VideoRequest } from '../../../shared/utils/sourceMedia';
+import { useQueueStore } from '../../../shared/stores/queue';
+import { completedTaskForMedia, sourceMediaByPart } from '../../../shared/utils/sourceMedia';
 import MobileListCard from '../MobileListCard.vue';
 import MobileSheet from '../MobileSheet.vue';
 import UiButton from '../../../shared/ui/Button.vue';
@@ -9,7 +11,6 @@ import { bilibiliVideoUrl } from '../../../shared/utils/bilibiliLinks';
 import { displayPartDuration } from '../../../shared/utils/duration';
 import { computed, ref } from 'vue';
 import type { NormalizedSourceTree } from '../../../shared/api/dto';
-import UiCheckbox from '../../../shared/ui/Checkbox.vue';
 
 import type { ParseResultRow } from '../../../shared/features/parse/parseResultTree';
 import { selectsWholePosts } from '../../../shared/features/parse/parseResultTree';
@@ -20,15 +21,18 @@ const props = defineProps<{
   selectedIds: string[];
   disabled?: boolean;
   managing?: boolean;
-  roomy?: boolean;
+  downloadDisabled?: boolean;
   canParseVideo?: boolean;
 }>();
-const emit = defineEmits<{ toggle: [id: string]; parseVideo: [url: string] }>();
-const menuEntry = ref<{ id: string; title: string; url?: string | null; selected: boolean } | null>(null);
+const emit = defineEmits<{ toggle: [id: string]; parseVideo: [request: VideoRequest]; download: [ids: string[]] }>();
+const queue = useQueueStore();
+const menuEntry = ref<Entry | null>(null);
 const menuOpen = ref(false);
+
 const selected = computed(() => new Set(props.selectedIds));
 const entries = computed(() => {
   const wholePosts = selectsWholePosts(props.source.source.kind);
+  const media = sourceMediaByPart(props.source);
   const metadata = new Map(
     props.source.groups.flatMap((group) =>
       group.items.flatMap((item) =>
@@ -39,8 +43,13 @@ const entries = computed(() => {
               {
                 url: bilibiliVideoUrl(item),
                 cover: item.cover_url,
+                episode: props.source.source.kind === 'collection' ? item.collection?.episode : undefined,
+
+                published: wholePosts ? item.publish_date : null,
                 avatar: item.owner_avatar_url,
-                duration: wholePosts ? item.duration_seconds : displayPartDuration(part.duration_seconds, item.duration_seconds, item.parts.length),
+                duration: wholePosts
+                  ? item.duration_seconds
+                  : displayPartDuration(part.duration_seconds, item.duration_seconds, item.parts.length),
                 index: !wholePosts && item.parts.length > 1 ? `P${index + 1}` : '',
               },
             ] as const,
@@ -48,93 +57,83 @@ const entries = computed(() => {
       ),
     ),
   );
-  return props.rows.map((row) => ({
-    ...row,
-    ...metadata.get(row.partIds[0] ?? ''),
-    selected: row.partIds.length > 0 && row.partIds.every((id) => selected.value.has(id)),
-  }));
+  return props.rows.map((row) => {
+    const info = media.get(row.partIds[0] ?? '');
+    const completed = info && completedTaskForMedia(info, queue.tasks);
+    return {
+      canEnter: wholePosts && !!info?.url,
+      completed,
+      ...row,
+      ...metadata.get(row.partIds[0] ?? ''),
+      selected: row.partIds.length > 0 && row.partIds.every((id) => selected.value.has(id)),
+    };
+  });
 });
 type Entry = (typeof entries.value)[number];
-function activate(entry: Entry) {
-  if (props.disabled) return;
-  if (props.canParseVideo && entry.url) emit('parseVideo', entry.url);
-  else emit('toggle', entry.id);
+function showEntry(entry: Entry) {
+  menuEntry.value = entry;
+  menuOpen.value = true;
 }
-function activateCard(event: MouseEvent, entry: Entry) {
-  if (
-    props.disabled ||
-    (event.target instanceof Element && event.target.closest('button, input, a, label, [role="checkbox"]'))
-  )
-    return;
-  activate(entry);
+const localPlayback = computed(() => {
+  const entry = menuEntry.value;
+  if (!menuOpen.value || !entry?.completed) return;
+  const media = sourceMediaByPart(props.source).get(entry.partIds[0] ?? '');
+  if (!media) return;
+  const task = entry.completed;
+  return { taskId: task.id, cid: media.wholePost ? undefined : (media.part.cid ?? undefined) };
+});
+async function playLocalFile() {
+  if (!localPlayback.value) return;
+  const { taskId, cid } = localPlayback.value;
+  menuOpen.value = false;
+  await queue.openFile(taskId, cid);
 }
 </script>
 
 <template>
-  <MobileListCard class="mobile-results" :class="{ roomy }" role="list" aria-label="解析结果">
-    <div
+  <MobileListCard class="mobile-results" role="list" aria-label="解析结果">
+    <CompactMediaRow
       v-for="entry in entries"
       :key="entry.id"
       class="mobile-result"
-      :class="{ selected: entry.selected }"
+      trigger-class="mobile-result-content"
       role="listitem"
-      @click="activateCard($event, entry)"
-    >
-      <UButton
-        variant="ghost"
-        color="neutral"
-        :ui="{ base: 'p-0', label: 'contents' }"
-        class="mobile-result-content"
-        type="button"
-        :disabled="disabled"
-        :aria-label="`${canParseVideo && entry.url ? '进入' : entry.selected ? '取消选择' : '选择'} ${entry.title}`"
-        :aria-pressed="canParseVideo && entry.url ? undefined : entry.selected"
-        @click="activate(entry)"
-      >
-        <MediaArtwork class="result-cover" :src="entry.cover" :duration="entry.duration" />
-        <span v-if="entry.index" class="result-index">{{ entry.index }}</span>
-        <span class="result-copy">
-          <strong>{{ entry.title }}</strong>
-          <AuthorLabel v-if="!entry.index && entry.meta" class="result-author" :name="entry.meta" :avatar="entry.avatar" />
-        </span>
-        <UIcon v-if="canParseVideo && entry.url" name="i-tabler-chevron-right" class="size-4 shrink-0 text-(--color-muted)" aria-hidden="true" />
-      </UButton>
-      <UButton
-        v-if="!canParseVideo"
-        variant="ghost"
-        color="neutral"
-        :ui="{ base: 'p-0', label: 'contents' }"
-        class="result-more mobile-icon-button"
-        type="button"
-        :aria-label="`${entry.title}：更多操作`"
-        @click="
-          menuEntry = entry;
-          menuOpen = true;
-        "
-      >
-        <UIcon name="i-tabler-dots" />
-      </UButton>
-      <UiCheckbox
-        v-if="managing"
-        :model-value="entry.selected"
-        :label="`选择 ${entry.title}`"
-        :disabled="disabled"
-        compact
-        @update:model-value="emit('toggle', entry.id)"
-      />
-    </div>
+      :title="entry.title"
+      :cover="entry.cover"
+      :duration="entry.duration"
+      :owner="entry.index || entry.episode ? null : entry.meta"
+      :episode="entry.episode"
+      :avatar="entry.avatar"
+      :note="entry.published"
+      :index="entry.index"
+      :downloaded="!!entry.completed"
+      :selectable="managing"
+      :selected="entry.selected"
+      :disabled="disabled"
+      :opens="!!(canParseVideo && entry.canEnter && entry.url)"
+      :download-disabled="downloadDisabled"
+      :download-label="'下载 ' + entry.title"
+      @toggle="emit('toggle', entry.id)"
+      @activate="
+        canParseVideo && entry.canEnter && entry.url
+          ? emit('parseVideo', { url: entry.url, action: 'video' })
+          : showEntry(entry)
+      "
+      @download="emit('download', entry.partIds)"
+    />
     <slot />
   </MobileListCard>
   <MobileSheet v-model="menuOpen" title="视频操作" :description="menuEntry?.title">
     <template v-if="menuEntry">
+      <UiButton v-if="localPlayback" variant="secondary" @click="playLocalFile"> 播放本地文件 </UiButton>
       <UiButton
-        :disabled="disabled"
+        :disabled="disabled || downloadDisabled"
         variant="secondary"
         @click="
-          emit('toggle', menuEntry.id);
+          emit('download', menuEntry.partIds);
           menuOpen = false;
         "
-        >{{ menuEntry.selected ? '取消选择' : '选择此视频' }}</UiButton
+        >下载视频</UiButton
       ><ExternalLinkButton v-if="menuEntry.url" :href="menuEntry.url" label="在 Bilibili 打开视频"
         >在 Bilibili 打开视频</ExternalLinkButton
       ></template
@@ -149,104 +148,6 @@ function activateCard(event: MouseEvent, entry: Entry) {
   padding: 0;
   border-radius: 0;
   box-shadow: none;
-}
-
-.mobile-result {
-  display: flex;
-  align-items: center;
-  min-height: 3rem;
-  padding: 0.125rem 0.5rem;
-  border-bottom: 1px solid var(--color-border);
-  gap: 0.375rem;
-}
-
-.mobile-result-content {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  border: 0;
-  background: transparent;
-  padding: 0.125rem 0;
-  text-align: left;
-  color: var(--color-text);
-}
-
-.result-cover {
-  flex-shrink: 0;
-  width: clamp(4rem, 23vw, 6.75rem);
-  aspect-ratio: 16 / 9;
-  border-radius: 0.1875rem;
-}
-
-.result-copy {
-  min-width: 0;
-  flex: 1;
-  display: grid;
-  gap: 0.125rem;
-}
-
-.result-copy strong {
-  overflow: hidden;
-  font-weight: 500;
-  font-size: var(--font-13);
-  line-height: 1.25rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.result-author {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-muted);
-  font-size: var(--font-11);
-}
-
-.result-index {
-  flex-shrink: 0;
-  min-width: 1.25rem;
-  color: var(--color-muted);
-  font-size: var(--font-11);
-  font-variant-numeric: tabular-nums;
-}
-
-.result-more {
-  width: 1.75rem;
-  height: 1.75rem;
-  flex-shrink: 0;
-}
-
-.result-more :deep(svg) {
-  width: 1rem;
-  height: 1rem;
-}
-
-.roomy {
-  background: transparent;
-}
-
-.roomy .mobile-result {
-  min-height: 4rem;
-  gap: var(--space-8);
-  padding: var(--space-8) 0;
-}
-
-.roomy .mobile-result-content {
-  gap: var(--space-8);
-  min-height: 3rem;
-}
-
-.roomy .result-more {
-  flex-basis: 2.75rem;
-  width: 2.75rem;
-  height: 3rem;
-}
-
-.roomy .result-author {
-  font-size: var(--font-12);
 }
 
 </style>

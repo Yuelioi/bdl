@@ -61,7 +61,7 @@ const itemNode = (
     const part = item.parts[0]
     return [{
       id: item.id,
-      label: item.title || part.title,
+      label: (sourceKind === 'collection' && item.collection?.episode?.title) || item.title || part.title,
       meta: item.owner_name ?? '',
       partIds: [part.id],
       leafPartId: part.id,

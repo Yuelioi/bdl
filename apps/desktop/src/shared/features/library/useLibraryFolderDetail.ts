@@ -11,7 +11,6 @@ export function useLibraryFolderDetail(
   props: { folder: LibraryContentSource; loadingInitial?: boolean },
 ) {
   const parse = useParseStore();
-  const subscribedCollection = computed(() => props.folder.kind === 'collected_favorite');
   const failedCoverIds = ref<string[]>([]);
   const source = useLibraryFolderSource(() => props.folder);
   const { items, pageSize, currentPage, totalCount, totalPages, pageItems, goToPage } = useResultPages(source, () => props.folder.media_count);
@@ -72,7 +71,6 @@ export function useLibraryFolderDetail(
   return {
     ...parsing,
     parse,
-    subscribedCollection,
     pageSize,
     currentPage,
     failedCoverIds,

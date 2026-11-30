@@ -15,7 +15,7 @@ const {
   createLoading,
   activeStage,
   submitInput,
-  returnToInput,
+  returnToInput, navigateVideo, navigationStack, lookupId,
   pasteSingleInput,
   pasteInput,
   downloadSelected,
@@ -42,17 +42,20 @@ watch(activeStage, (stage) => {
       class="panel parse-panel min-h-0 overflow-hidden bg-(--color-surface)"
       :class="{ 'parse-panel-entry': activeStage !== 'content' }"
     >
-      <header v-if="activeStage === 'content'" ref="resultNavigation" class="parse-result-navigation" tabindex="-1" aria-label="解析结果">
-        <UiButton variant="ghost" size="compact" @click="returnToInput">
-          <UIcon name="i-tabler-arrow-left" class="size-4" aria-hidden="true" />
-          返回解析
-        </UiButton>
-        <UiButton v-if="result" variant="ghost" size="compact" :disabled="sourceBusy" @click="parse.clearWorkspace()">
-          <UIcon name="i-tabler-x" class="size-4" aria-hidden="true" />
-          清除结果
-        </UiButton>
-      </header>
-      <template v-else>
+      <small v-if="lookupId" role="status">正在解析…</small>
+      <Teleport v-if="ui.activeTab === 'parse' && activeStage === 'content'" to="#desktop-detail-navigation">
+        <header ref="resultNavigation" class="parse-result-navigation" tabindex="-1" aria-label="解析结果">
+          <UiButton variant="ghost" size="compact" @click="returnToInput">
+            <UIcon name="i-tabler-arrow-left" class="size-4" aria-hidden="true" />
+            {{ parse.activeCollectionSection ? '返回系列' : navigationStack.length ? '返回上一级' : '返回解析' }}
+          </UiButton>
+          <UiButton v-if="result" variant="ghost" size="compact" :disabled="sourceBusy" @click="parse.clearWorkspace()">
+            <UIcon name="i-tabler-x" class="size-4" aria-hidden="true" />
+            清除结果
+          </UiButton>
+        </header>
+      </Teleport>
+      <template v-if="activeStage !== 'content'">
         <header class="parse-entry-heading">
           <div class="parse-entry-heading-row">
             <h2 ref="inputHeading" tabindex="-1">解析链接</h2>
@@ -91,7 +94,7 @@ watch(activeStage, (stage) => {
       >
       <template v-if="activeStage === 'content'">
         <ParseBatchWorkspace v-if="parse.isBatch" embedded inline-download @download="downloadSelected" />
-        <ParseResultWorkspace v-else />
+        <ParseResultWorkspace @parse-video="navigateVideo" v-else />
       </template>
       <ParseDownloadPlanner ref="download-planner" :inline="activeStage === 'content'" />
     </section>

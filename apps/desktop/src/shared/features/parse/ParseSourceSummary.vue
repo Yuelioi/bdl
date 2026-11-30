@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import type { NormalizedSourceTree } from '../../api/dto';
 import { coverUrl } from '../../utils/coverUrl';
+import { originalTitle, contentType } from '../../utils/sourceMedia';
+import ContentTypeBadge from '../../ui/ContentTypeBadge.vue';
 import AuthorLabel from '../../ui/AuthorLabel.vue';
 import UiDialog from '../../ui/Dialog.vue';
 import { resultCountLabel, sourceKindLabels, sourcePartCount } from './parseResultTree';
@@ -37,7 +39,7 @@ watch(
       <UIcon v-else name="i-tabler-video" />
     </span>
     <div class="source-summary-copy">
-      <UButton
+      <div class="flex min-w-0 items-center gap-2"><UButton
         variant="link"
         color="neutral"
         class="source-summary-title"
@@ -45,20 +47,21 @@ watch(
         :ui="{ label: 'line-clamp-2 whitespace-normal text-left' }"
         @click="detailsOpen = true"
       >
-        <span class="source-summary-title-text">{{ source.source.title }}</span>
-      </UButton>
+        <span class="source-summary-title-text">{{ originalTitle(source.source.title, contentType(source)) }}</span>
+      </UButton></div>
       <span class="source-summary-owner" :class="{ 'wrap-metadata': wrapMetadata }">
+        <ContentTypeBadge :type="contentType(source)" />
         <AuthorLabel v-if="item?.owner_name" :name="item.owner_name" :avatar="item.owner_avatar_url" />
-        <span v-else>{{ sourceKindLabels[source.source.kind] }}</span>
-        <template v-if="!hideCount">
-          <span v-if="!wrapMetadata"> · </span>
+        <span v-else-if="!contentType(source)">{{ sourceKindLabels[source.source.kind] }}</span>
+        <template v-if="!hideCount && contentType(source) !== '单集'">
           <span class="source-summary-count">{{ countLabel }}</span>
         </template>
       </span>
+      <slot name="collection" />
     </div>
   </div>
   <UiDialog v-model="detailsOpen" title="来源详情">
-    <p class="source-detail-title">{{ source.source.title }}</p>
+    <p class="source-detail-title">{{ originalTitle(source.source.title, contentType(source)) }}</p>
     <p v-if="item?.owner_name">{{ item.owner_name }}</p>
     <p class="source-detail-input">{{ source.source.input }}</p>
   </UiDialog>
@@ -74,7 +77,7 @@ watch(
 
 .source-summary-artwork {
   display: grid;
-  width: 6rem;
+  width: 7rem;
   aspect-ratio: 16 / 9;
   flex-shrink: 0;
   overflow: hidden;
@@ -122,6 +125,9 @@ watch(
 }
 
 .source-summary-owner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   overflow: hidden;
   color: var(--color-muted);
   text-overflow: ellipsis;

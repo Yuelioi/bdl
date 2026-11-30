@@ -1,3 +1,7 @@
+.app-mobile:not(.mobile-layout-rail) .transfer-page {
+  padding-top: calc(var(--bdl-layout-safe-area-top) + var(--space-8));
+}
+
 .mobile-transfer-title {
   margin: 0;
   font-size: var(--font-16);

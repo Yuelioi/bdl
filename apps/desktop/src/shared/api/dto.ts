@@ -19,6 +19,8 @@ export interface NormalizedSourceTree {
 }
 
 export interface NormalizedGroup {
+  section_count?: number;
+  section_cover_url?: string | null;
   id: string;
   kind: string;
   title: string;
@@ -34,11 +36,19 @@ export interface PageState {
   has_more: boolean;
 }
 
+export interface CollectionEpisodeInfo {
+  title?: string | null;
+  play_count?: number | null;
+  danmaku_count?: number | null;
+}
+
 export interface NormalizedItem {
+  list_structure?: { kind: 'collection' } | { kind: 'multi_part'; count: number } | null;
   id: string;
-  collection?: { season_id: number; title: string; section: string | null; index: number | null } | null;
+  collection?: { episode?: CollectionEpisodeInfo | null; episode_count?: number | null; section_count?: number | null; season_id: number; title: string; section: string | null; index: number | null } | null;
   episode_number?: number | null;
-  nfo_metadata?: { index: number };
+  statistics?: { view?: number | null; danmaku?: number | null; favorite?: number | null } | null;
+  nfo_metadata?: { index: number; description?: string };
   title: string;
   owner_name: string | null;
   owner_mid?: number | null;
@@ -185,6 +195,7 @@ export type DownloadTaskRefreshInput =
   | { kind: 'cheese_episode'; ep_id: number };
 
 export interface DownloadTaskMediaSelection {
+  grouped_video?: boolean;
   post?: { pending: unknown[]; replay?: DownloadTask[]; finished: DownloadTask[]; total: number };
   owned_document_uris?: string[];
   preserved_document_uris?: string[];
@@ -534,6 +545,7 @@ export interface QrLoginPollResponse {
 }
 
 export interface ParseRules {
+  auto_parse: boolean;
   interval_seconds: number;
 }
 
@@ -550,10 +562,18 @@ export interface PlaybackCursor {
   view_at: number;
   business: string;
 }
-export type PlaybackEntry = Pick<AccountLibraryFolder, 'media_id' | 'title' | 'source_url' | 'cover_url' | 'owner_name' | 'owner_mid' | 'owner_avatar_url'> & { viewed_at: number };
+interface LibraryVideoMetadata {
+  duration_seconds?: number | null;
+  bvid?: string | null;
+  aid?: number | null;
+  cid?: number | null;
+  page_number?: number | null;
+  grouped_video?: boolean;
+}
+export type PlaybackEntry = Pick<AccountLibraryFolder, 'media_id' | 'title' | 'source_url' | 'cover_url' | 'owner_name' | 'owner_mid' | 'owner_avatar_url'> & LibraryVideoMetadata & { viewed_at: number };
 export interface PlaybackHistoryPage {
   items: PlaybackEntry[];
   next_cursor: PlaybackCursor | null;
 }
-export type LibraryBrowseItem = Omit<AccountLibraryFolder, 'kind'> & { kind: LibraryCategory; viewed_at?: number };
+export type LibraryBrowseItem = Omit<AccountLibraryFolder, 'kind'> & LibraryVideoMetadata & { kind: LibraryCategory; viewed_at?: number };
 export type LibraryBrowsePage = Omit<AccountLibraryPage, 'items' | 'total'> & { items: LibraryBrowseItem[]; total: number | null };

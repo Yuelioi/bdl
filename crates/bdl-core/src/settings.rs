@@ -60,6 +60,7 @@ fn legacy_settings_schema_version() -> u16 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ParseRules {
+    pub auto_parse: bool,
     #[serde(alias = "cooldown_min_seconds")]
     pub interval_seconds: u64,
 }
@@ -67,6 +68,7 @@ pub struct ParseRules {
 impl Default for ParseRules {
     fn default() -> Self {
         Self {
+            auto_parse: false,
             interval_seconds: 1,
         }
     }
@@ -571,7 +573,11 @@ mod parse_rules_tests {
         assert_eq!(settings.parse_rules.interval_seconds, 1);
         settings.validate().unwrap();
         for interval_seconds in [0, 121] {
-            assert!(ParseRules { interval_seconds }.validate().is_err());
+            let rules = ParseRules {
+                interval_seconds,
+                ..ParseRules::default()
+            };
+            assert!(rules.validate().is_err());
         }
     }
 }

@@ -287,7 +287,16 @@ pub(crate) fn normalize_selected_part_ids(
             .map(|item| item.parts.iter().map(|part| part.id.clone()));
 
         if let Some(hydrated_parts) = hydrated_parts {
-            normalized.extend(hydrated_parts.filter(|part_id| seen.insert(part_id.clone())));
+            let limit = if tree.source.kind.selects_list_episode() {
+                1
+            } else {
+                usize::MAX
+            };
+            normalized.extend(
+                hydrated_parts
+                    .take(limit)
+                    .filter(|part_id| seen.insert(part_id.clone())),
+            );
         } else if seen.insert(part_id.clone()) {
             normalized.push(part_id.clone());
         }
@@ -321,7 +330,10 @@ pub(crate) fn hydrate_placeholder_part(
     hydrated: NormalizedSourceTree,
 ) -> BdlResult<Vec<PartId>> {
     let mut hydrated_item = hydrated_item_for_target(hydrated, target_cid)?;
-    let hydrated_part_ids = selected_hydrated_part_ids(&hydrated_item.parts, target_cid)?;
+    let mut hydrated_part_ids = selected_hydrated_part_ids(&hydrated_item.parts, target_cid)?;
+    if tree.source.kind.selects_list_episode() && target_cid.is_none() {
+        hydrated_part_ids.truncate(1);
+    }
     if hydrated_part_ids.is_empty() {
         return Err(BdlError::Planning {
             message: format!("选中的分 P `{}` 没有可下载分 P。", placeholder_id.0),
@@ -568,6 +580,8 @@ mod tests {
             model::{NormalizedGroup, SourceSummary},
         };
         let group = |id: &str, page_number| NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId(id.into()),
             kind: "collection_section".into(),
             title: id.into(),
@@ -625,6 +639,8 @@ mod tests {
     #[test]
     fn hydration_keeps_list_publish_date_when_video_detail_lacks_it() {
         let mut target = NormalizedItem {
+            statistics: None,
+            list_structure: None,
             episode_number: None,
             collection: None,
             nfo_metadata: Default::default(),
@@ -639,6 +655,8 @@ mod tests {
             parts: Vec::new(),
         };
         let fallback = NormalizedItem {
+            statistics: None,
+            list_structure: None,
             episode_number: None,
             collection: None,
             nfo_metadata: Default::default(),

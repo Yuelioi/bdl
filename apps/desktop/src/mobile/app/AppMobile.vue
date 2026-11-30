@@ -45,7 +45,7 @@ onUnmounted(() => {
 
 const navItems = [
   { value: 'parse', label: '解析', icon: 'i-tabler-link' },
-  { value: 'library', label: '内容库', icon: 'i-tabler-folder' },
+  { value: 'library', label: '收藏', icon: 'i-tabler-bookmark' },
   { value: 'transfer', label: '传输', icon: 'i-tabler-transfer' },
   { value: 'settings', label: '我的', icon: 'i-tabler-user' },
 ] as const;
@@ -106,7 +106,7 @@ onUnmounted(() => window.removeEventListener('bdl:android-back', handleAndroidBa
     :class="{ 'mobile-layout-rail': railLayout, 'mobile-layout-compact': compactLayout }"
   >
     <header
-      v-if="ui.activeTab !== 'settings' || ui.mobilePersonalPage === 'home'"
+      v-if="(railLayout || ui.activeTab !== 'transfer') && (ui.activeTab !== 'settings' || ui.mobilePersonalPage === 'home')"
       class="mobile-header"
       aria-label="BDL"
     >
@@ -220,6 +220,7 @@ onUnmounted(() => window.removeEventListener('bdl:android-back', handleAndroidBa
 }
 
 .mobile-nav-icon {
+  flex-shrink: 0;
   width: 1.375rem;
   height: 1.375rem;
 }
@@ -244,18 +245,17 @@ onUnmounted(() => window.removeEventListener('bdl:android-back', handleAndroidBa
 .app-mobile.mobile-layout-rail {
   grid-template:
     'brand workspace' auto
-    'navigation workspace' minmax(0, 1fr) / var(--mobile-rail-width, 5rem) minmax(0, 1fr);
+    'navigation workspace' minmax(0, 1fr) / clamp(7.5rem, 18vw, 10rem) minmax(0, 1fr);
   padding-top: var(--bdl-layout-safe-area-top);
   padding-right: var(--bdl-layout-safe-area-right);
   padding-left: var(--bdl-layout-safe-area-left);
 }
 
 .mobile-layout-rail .mobile-header {
-  flex-direction: column;
-  justify-content: center;
-  min-height: 4rem;
-  gap: 0.3125rem;
-  padding: 0.5rem 0.25rem;
+  justify-content: flex-start;
+  min-height: 3.5rem;
+  gap: var(--space-8);
+  padding: 0.5rem 1rem;
   border-bottom: 0;
   border-right: 0.0625rem solid var(--color-border);
 }
@@ -284,10 +284,15 @@ onUnmounted(() => window.removeEventListener('bdl:android-back', handleAndroidBa
 }
 
 .mobile-layout-rail .mobile-nav-item {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--space-8);
+  padding-inline: var(--space-8);
+  white-space: nowrap;
   min-height: 3rem;
   margin-inline: 0;
   border-radius: 0.5rem;
-  font-size: 0.625rem;
+  font-size: var(--font-14);
   font-weight: 500;
 }
 
@@ -296,12 +301,14 @@ onUnmounted(() => window.removeEventListener('bdl:android-back', handleAndroidBa
 }
 
 .mobile-layout-rail .mobile-nav-badge {
-  top: 0.1875rem;
+  position: static;
+  margin-inline-start: auto;
+  flex: none;
+  text-align: center;
 }
 
 .mobile-layout-compact .mobile-header {
   min-height: 2.75rem;
-  gap: 0.1875rem;
   padding-block: 0.25rem;
 }
 
@@ -313,7 +320,7 @@ onUnmounted(() => window.removeEventListener('bdl:android-back', handleAndroidBa
 }
 
 .mobile-layout-compact .mobile-brand-name {
-  font-size: 0.6875rem;
+  font-size: var(--font-14);
 }
 
 .mobile-layout-compact .mobile-navigation {
@@ -324,12 +331,39 @@ onUnmounted(() => window.removeEventListener('bdl:android-back', handleAndroidBa
 
 .mobile-layout-compact .mobile-nav-item {
   min-height: 2.75rem;
-  font-size: 0.5625rem;
+  font-size: var(--font-13);
 }
 
 .mobile-layout-compact .mobile-nav-icon {
   width: 1.125rem;
   height: 1.125rem;
+}
+
+.app-mobile:not(.mobile-layout-rail) > .mobile-navigation {
+  grid-auto-rows: auto;
+  padding-block: 0 var(--bdl-layout-safe-area-bottom);
+}
+
+.app-mobile:not(.mobile-layout-rail) .mobile-nav-item {
+  min-height: 2.625rem;
+  padding-block: 0;
+  gap: 0;
+  font-size: 0.6875rem;
+}
+
+.app-mobile:not(.mobile-layout-rail) .mobile-nav-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.app-mobile:not(.mobile-layout-rail):has(.is-managing) > .mobile-navigation,
+.app-mobile:not(.mobile-layout-rail):has(.mobile-result-workspace) > .mobile-navigation,
+.app-mobile:not(.mobile-layout-rail):has(.mobile-result-workspace, .library-panel) > .mobile-header {
+  display: none;
+}
+
+.app-mobile:not(.mobile-layout-rail):has(.mobile-result-workspace, .is-managing) {
+  padding-bottom: var(--bdl-layout-safe-area-bottom);
 }
 </style>
 

@@ -154,6 +154,9 @@ export const parseCreateSource = (request: ParseCreateSourceRequest, operationId
 export const parseLoadMore = (request: ParseSourcePageRequest) =>
   invokeCommand<NormalizedSourceTree>('parse_load_more', { request })
 
+export const parseLoadSection = (request: ParseSourcePageRequest, groupId: string) =>
+  invokeCommand<NormalizedSourceTree>('parse_load_section', { request, groupId })
+
 export const parseLoadPage = (request: ParseSourcePageRequest & { page_number: number }) =>
   invokeCommand<{ tree: NormalizedSourceTree; item_ids: string[] }>('parse_load_page', { request })
 

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { contentType } from '../../shared/utils/sourceMedia';
+import { useParseStore } from '../../shared/stores/parse';
+import UiCheckbox from '../../shared/ui/Checkbox.vue';
+import MediaActionCard from '../../shared/ui/MediaActionCard.vue';
+import MediaBadges from '../../shared/ui/MediaBadges.vue';
 import AuthorLabel from '../../shared/ui/AuthorLabel.vue';
 import ErrorDetails from '../../shared/ui/ErrorDetails.vue';
 import { coverUrl } from '../../shared/utils/coverUrl';
@@ -14,6 +19,7 @@ const {
   ui,
   query,
   failedCoverIds,
+
   detailFolder,
   detailDepth,
   backLabel,
@@ -23,6 +29,7 @@ const {
   categoryTabs,
   page,
   visibleItems,
+  selectedVideos, toggleVideo, submitting, downloadSelectedVideos, lookupId, listVideos,
   viewedAtFormat,
   load,
   openFolder,
@@ -32,12 +39,17 @@ const {
   stopInitial,
   stoppingInitial,
   initialOperationSource,
-} = useLibraryPage();
+} = useLibraryPage('desktop');
+const parse = useParseStore();
 </script>
 <template>
-  <section class="page-grid grid-cols-1" aria-label="账号内容库">
+  <section class="page-grid grid-cols-1" aria-label="账号收藏">
+    <Teleport v-if="ui.activeTab === 'library' && detailFolder && (detailDepth || contentType(parse.activeSource))" to="#desktop-detail-navigation">
+      <UiButton size="compact" variant="ghost" @click="closeFolder">
+        <UIcon name="i-tabler-arrow-left" class="size-4" aria-hidden="true" />{{ backLabel }}
+      </UiButton>
+    </Teleport>
     <section class="panel library-panel">
-      <h2 v-if="!detailFolder" class="library-page-title">内容库</h2>
       <div v-if="!detailFolder && account.profile.logged_in" class="library-toolbar">
         <UiTabs v-model="categoryFilter" :tabs="categoryTabs" />
         <UInput
@@ -53,13 +65,12 @@ const {
         />
       </div>
 
+      <small v-if="detailFolder && lookupId" role="status">正在解析…</small>
       <KeepAlive v-if="detailFolder">
         <LibraryFolderDetail
           :key="detailDepth"
-          :back-label="backLabel"
           :folder="detailFolder"
           :loading-initial="detailLoading"
-          @back="closeFolder"
           @parse-video="openLibraryVideo"
           :stopping-initial="stoppingInitial"
           :initial-operation-source="initialOperationSource"
@@ -71,8 +82,8 @@ const {
       <section v-else class="library-content" :aria-label="activeCategory.label" :aria-busy="library.loading">
         <UiEmptyState
           v-if="!account.profile.logged_in"
-          title="登录后连接你的内容库"
-          description="账号凭据会加密持久化；macOS 使用本地加密凭据文件，内容库不会显示或导出 Cookie。"
+          title="登录后查看收藏"
+          description="账号凭据会加密持久化；macOS 使用本地加密凭据文件，收藏页不会显示或导出 Cookie。"
           icon="i-tabler-lock"
         >
           <template #action><UiButton @click="ui.openLoginDialog()">登录账号</UiButton></template>
@@ -80,7 +91,7 @@ const {
 
         <div v-else-if="library.error && !(library.activeKind === 'history' && page?.items.length)" class="grid min-w-0 gap-3">
           <UiEmptyState
-            title="暂时无法读取内容库"
+            title="暂时无法读取收藏"
             :description="library.error"
             icon="i-tabler-cloud-off"
             tone="warning"
@@ -98,47 +109,59 @@ const {
           </div>
         </div>
 
-        <div v-else-if="visibleItems.length" class="library-grid">
-          <UButton
+        <div v-else-if="visibleItems.length" class="library-grid" role="list">
+          <MediaActionCard
             v-for="item in visibleItems"
             :key="item.media_id"
-            class="library-card"
-            variant="ghost"
-            color="neutral"
-            :ui="{ label: 'contents' }"
-            :aria-label="`进入 ${item.title}`"
-            @click="openFolder(item)"
+            class="library-tile"
+            role="listitem"
+            :title="item.title"
+            :class="{ 'video-tile': item.video, 'is-selected': item.video && selectedVideos.has(item.media_id) }"
+            action="进入"
+            :disabled="!!lookupId || submitting"
+            @activate="item.video ? openLibraryVideo({ url: item.source_url, action: 'video' }) : openFolder(item)"
+            v-slot="{ trigger }"
           >
-            <div class="library-cover">
-              <img
-                referrerpolicy="no-referrer"
-                v-if="item.cover_url && !failedCoverIds.includes(item.media_id)"
-                :src="coverUrl(item.cover_url) ?? undefined"
-                alt=""
-                loading="lazy"
-                @error="failedCoverIds = [...failedCoverIds, item.media_id]"
-              />
-              <div v-else class="cover-fallback" aria-hidden="true">
-                <UIcon :name="item.kind === 'history' ? 'i-tabler-history' : item.kind === 'watch_later' ? 'i-tabler-clock' : 'i-tabler-bookmark'" />
+            <UiCheckbox v-if="item.video" compact :label="'选择 ' + item.title" :model-value="selectedVideos.has(item.media_id)" :disabled="submitting" @update:model-value="toggleVideo(item)" />
+            <UButton
+              class="library-card"
+              variant="ghost"
+              color="neutral"
+              :ui="{ label: 'contents' }"
+              v-bind="trigger"
+            >
+              <div class="library-cover">
+                <img
+                  referrerpolicy="no-referrer"
+                  v-if="item.cover_url && !failedCoverIds.includes(item.media_id)"
+                  :src="coverUrl(item.cover_url) ?? undefined"
+                  alt=""
+                  loading="lazy"
+                  @error="failedCoverIds = [...failedCoverIds, item.media_id]"
+                />
+                <div v-else class="cover-fallback" aria-hidden="true">
+                  <UIcon :name="item.kind === 'history' ? 'i-tabler-history' : item.kind === 'watch_later' ? 'i-tabler-clock' : 'i-tabler-bookmark'" />
+                </div>
               </div>
-            </div>
-            <div class="library-card-copy">
-              <h3 :title="item.title">{{ item.title }}</h3>
-              <div class="library-card-meta">
-                <AuthorLabel v-if="item.owner_name" :name="item.owner_name" :avatar="item.owner_avatar_url" />
-                <span v-else-if="item.kind === 'created_favorite'">我的收藏夹</span>
-                <span v-if="item.viewed_at" class="library-count">{{ viewedAtFormat.format(item.viewed_at * 1000) }} 看过</span>
-                <span v-else-if="item.kind === 'created_favorite' || item.kind === 'collected_favorite'" class="library-count">{{ item.media_count }} 个视频</span>
+              <div class="library-card-copy">
+                <h3 :title="item.title">{{ item.title }}</h3>
+                <div class="library-card-meta">
+                  <MediaBadges :downloaded="item.downloaded" />
+                  <AuthorLabel v-if="item.owner_name" :name="item.owner_name" :avatar="item.owner_avatar_url" />
+                  <span v-else-if="item.kind === 'created_favorite'">我的收藏夹</span>
+                  <span v-if="item.viewed_at" class="library-count">{{ viewedAtFormat.format(item.viewed_at * 1000) }} 看过</span>
+                  <span v-else-if="item.kind === 'created_favorite' || item.kind === 'collected_favorite'" class="library-count">{{ item.media_count }} 个视频</span>
+                </div>
               </div>
-            </div>
-            <UIcon name="i-tabler-chevron-right" class="library-chevron" aria-hidden="true" />
-          </UButton>
+              <UIcon name="i-tabler-chevron-right" class="library-chevron" aria-hidden="true" />
+            </UButton>
+          </MediaActionCard>
         </div>
 
         <UiEmptyState
           v-else-if="page"
           :title="query ? '没有匹配的内容' : '这里还是空的'"
-          :description="query ? '尝试缩短关键词，或清除搜索条件。' : '在 Bilibili 添加内容后，重新进入内容库即可查看。'"
+          :description="query ? '尝试缩短关键词，或清除搜索条件。' : '在 Bilibili 添加内容后，重新进入收藏页即可查看。'"
           icon="i-tabler-folder-open"
         >
           <template v-if="query" #action
@@ -146,6 +169,15 @@ const {
           >
         </UiEmptyState>
 
+        <div v-if="lookupId || listVideos.length" class="flex shrink-0 items-center justify-end gap-2 py-2">
+          <span v-if="lookupId" role="status">正在解析…</span>
+          <UiButton v-if="listVideos.length && !query.trim()" size="compact" variant="secondary" :disabled="submitting || !!lookupId" @click="downloadSelectedVideos(true)">
+            {{ library.activeKind === 'history' && page?.has_more ? '下载已加载' : '全部下载' }}
+          </UiButton>
+          <UiButton size="compact" :disabled="!selectedVideos.size || submitting || !!lookupId" @click="downloadSelectedVideos()">
+            {{ submitting ? '正在添加…' : selectedVideos.size ? '下载所选（' + selectedVideos.size + '）' : '下载所选' }}
+          </UiButton>
+        </div>
         <footer v-if="library.activeKind === 'history' && page?.has_more && !detailFolder" class="library-pagination">
           <span v-if="library.error" role="alert">{{ library.error }}</span>
           <UiButton variant="secondary" :disabled="library.loading" @click="library.loadMoreHistory()">

@@ -15,7 +15,6 @@ import ClipboardPreference from '../../shared/ui/ClipboardPreference.vue';
 
 import { useUiStore } from '../../shared/stores/ui';
 import { settingsSections } from '../../shared/features/settings/settingsCatalog';
-import { settingsGroups } from '../../shared/features/settings/settingsSections';
 const ui = useUiStore();
 import { useSettingsPage } from '../../shared/features/settings/useSettingsPage';
 const {
@@ -33,15 +32,30 @@ const {
   resetSettingsDraft,
   saveSettings,
   restoreAllDefaults,
-  availableSettingsSections,
 } = useSettingsPage();
 
-const page = computed(() => ui.mobileSettingsPath.at(-1) ?? 'overview');
+const page = computed(() => ui.mobileSettingsPath.at(-1));
+const menuItems = computed(() => {
+  const items = [];
+  if (settingsFormChanged.value) items.push({
+    label: '撤销未保存的修改',
+    icon: 'i-tabler-arrow-back-up',
+    disabled: settings.loading || settings.saving,
+    onSelect: resetSettingsDraft,
+  });
+  if (page.value === 'storage') items.push({
+    label: '恢复全部默认设置',
+    icon: 'i-tabler-refresh',
+    disabled: settings.loading || settings.saving,
+    onSelect: restoreAllDefaults,
+  });
+  return items;
+});
 const pageTitle = computed(() => settingsSections.find((section) => section.mobilePage === page.value)?.label ?? '设置');
 const backLabel = computed(() => {
   if (ui.mobileSettingsPath.length > 1) return '返回上一级设置';
   if (ui.mobileSettingsReturnTab === 'parse') return '返回解析';
-  if (ui.mobileSettingsReturnTab === 'library') return '返回内容库';
+  if (ui.mobileSettingsReturnTab === 'library') return '返回收藏';
   return '返回我的';
 });
 const settingsContent = ref<HTMLElement>();
@@ -80,24 +94,8 @@ useMobileBack('settings', () => {
           </button>
           <h2>{{ pageTitle }}</h2>
         </div>
-        <div v-if="page === 'overview' || settingsFormChanged" class="settings-actions">
-          <UDropdownMenu
-            :items="page === 'overview' ? [
-              {
-                label: '恢复全部默认设置',
-                icon: 'i-tabler-refresh',
-                disabled: settings.loading || settings.saving,
-                onSelect: restoreAllDefaults,
-              },
-            ] : [
-              {
-                label: '撤销未保存的修改',
-                icon: 'i-tabler-arrow-back-up',
-                disabled: settings.loading || settings.saving || !settingsFormChanged,
-                onSelect: resetSettingsDraft,
-              },
-            ]"
-          >
+        <div v-if="menuItems.length" class="settings-actions">
+          <UDropdownMenu :items="menuItems">
             <UiButton size="compact" variant="secondary" class="settings-more" aria-label="更多设置操作">
               <UIcon name="i-tabler-dots" class="size-5" />
             </UiButton>
@@ -133,26 +131,8 @@ useMobileBack('settings', () => {
 
       <div class="settings-workspace">
         <div ref="settingsContent" class="settings-content">
-          <div v-if="page === 'overview'" class="settings-index">
-            <section v-for="group in settingsGroups" :key="group" class="settings-index-group">
-              <h3>{{ group }}</h3>
-              <UButton
-                v-for="section in availableSettingsSections.filter((item) => item.group === group)"
-                :key="section.id"
-                class="settings-index-row"
-                variant="secondary"
-                color="neutral"
-                :ui="{ label: 'contents' }"
-                @click="ui.mobileSettingsPath.push(section.mobilePage)"
-              >
-                <UIcon :name="section.icon" class="size-5 text-(--color-muted)" aria-hidden="true" />
-                <span class="min-w-0 flex-1">{{ section.label }}</span>
-                <UIcon name="i-tabler-chevron-right" class="size-4 text-(--color-muted)" aria-hidden="true" />
-              </UButton>
-            </section>
-          </div>
           <SettingsDownloadSection
-            v-else-if="page === 'saving' || page === 'tasks'"
+            v-if="page === 'saving' || page === 'tasks'"
             :form="settingsForm"
             :desktop-paths="supportsDesktopPaths"
             :group="page"
@@ -166,7 +146,7 @@ useMobileBack('settings', () => {
             </SettingsCard>
             <SettingsDownloadSection :form="settingsForm" :desktop-paths="supportsDesktopPaths" group="links" />
           </div>
-          <SettingsMaintenanceSection v-else :form="settingsForm" :desktop-paths="supportsDesktopPaths" :group="page" />
+          <SettingsMaintenanceSection v-else-if="page" :form="settingsForm" :desktop-paths="supportsDesktopPaths" :group="page" />
 
           <p v-if="settings.error" class="settings-error">{{ settings.error }}</p>
         </div>

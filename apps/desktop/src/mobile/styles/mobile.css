@@ -4,6 +4,14 @@ html.bdl-mobile-density-scaled {
   font-size: 60%;
 }
 
+.app-mobile:not(.mobile-layout-rail) {
+  --media-list-heading-size: 0.875rem;
+  --media-list-title-size: 0.71875rem;
+  --media-list-meta-size: 0.59375rem;
+  --media-list-action-size: 0.6875rem;
+  --media-list-secondary: color-mix(in srgb, var(--color-muted) 89%, var(--color-surface));
+}
+
 .platform-mobile {
   --mobile-page-bg: var(--color-surface);
   --mobile-card: var(--color-surface);
@@ -19,6 +27,8 @@ html.bdl-mobile-density-scaled {
   --mobile-weight-title: 600;
   --mobile-weight-item: 500;
   --mobile-list-row-height: 3.875rem;
+  --mobile-video-row-height: 2.625rem;
+  --mobile-video-cover-width: clamp(3.25rem, 16vw, 4rem);
   --mobile-list-padding: 0.4375rem;
   --mobile-cover-width: 4.5rem;
   --mobile-cover-height: 3rem;
@@ -184,7 +194,6 @@ html.bdl-mobile-density-scaled {
 }
 
 .platform-mobile.mobile-layout-compact {
-  --mobile-rail-width: 3.5rem;
   --mobile-font-page-title: 0.8125rem;
   --mobile-font-section-title: 0.75rem;
   --mobile-font-item-title: 0.6875rem;
@@ -227,4 +236,25 @@ html.bdl-mobile-density-scaled {
 .mobile-layout-compact .mobile-download-footer {
   padding-block: 0.3125rem;
   padding-bottom: max(0.3125rem, var(--bdl-layout-safe-area-bottom));
+}
+
+.ui-button.mobile-download-button {
+  position: relative;
+  box-sizing: border-box;
+  width: clamp(6.125rem, 29vw, 7.125rem);
+  min-width: 0;
+  height: 2.375rem;
+  min-height: 2.375rem;
+  flex: 0 1 auto;
+  justify-content: center;
+  gap: 0.25rem;
+  padding-inline: 0.25rem;
+  border-radius: 0.5625rem;
+  font-size: var(--font-13);
+  font-variant-numeric: tabular-nums;
+}
+.ui-button.mobile-download-button::after {
+  position: absolute;
+  inset: -0.25rem 0;
+  content: '';
 }

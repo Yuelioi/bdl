@@ -4,7 +4,6 @@ import type { SettingsDetailPage, SettingsSectionId } from '../features/settings
 import { settingsSections } from '../features/settings/settingsCatalog'
 
 export type AppTab = 'parse' | 'library' | 'transfer' | 'settings' | 'about'
-export type MobileSettingsPage = 'overview' | SettingsDetailPage
 type NavigationGuard = (leave: () => void) => void
 
 export interface ToastMessage {
@@ -22,8 +21,9 @@ export interface ToastAction {
 export const useUiStore = defineStore('ui', {
   state: () => ({
     activeTab: 'parse' as AppTab,
+    libraryHomeRequest: 0,
     mobilePersonalPage: 'home' as 'home' | 'settings' | 'about',
-    mobileSettingsPath: ['overview'] as MobileSettingsPage[],
+    mobileSettingsPath: [] as SettingsDetailPage[],
     mobileSettingsReturnTab: null as 'parse' | 'library' | null,
     drawerOpen: false,
     dialogOpen: false,
@@ -48,7 +48,7 @@ export const useUiStore = defineStore('ui', {
       }
       this.setTab('settings')
     },
-    openMobileSettings(page: MobileSettingsPage) {
+    openMobileSettings(page: SettingsDetailPage) {
       this.mobileSettingsPath = [page]
       this.mobileSettingsReturnTab = null
       this.mobilePersonalPage = 'settings'

@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
 import { describe, expect, it, vi } from 'vitest';
-import SourceMediaList from './SourceMediaList.vue';
+import SourceMediaList from '../../../shared/ui/SourceMediaList.vue';
 import MediaListRow from '../../../shared/ui/MediaListRow.vue';
 import UiCheckbox from '../../../shared/ui/Checkbox.vue';
 import type { NormalizedSourceTree } from '../../../shared/api/dto';
@@ -31,7 +32,7 @@ describe('source list virtualization', () => {
     }));
     const wrapper = mount(SourceMediaList, {
       props: { source, rows, selectedIds: rows.map((row) => row.partIds[0]) },
-      global: { stubs: { MediaListRow: true, UiCheckbox: true } },
+      global: { plugins: [createPinia()], stubs: { MediaListRow: true, UiCheckbox: true } },
     });
     expect(wrapper.findAllComponents(MediaListRow).length).toBeLessThan(30);
     expect(wrapper.findComponent(UiCheckbox).props('modelValue')).toBe(true);

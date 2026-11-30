@@ -214,6 +214,8 @@ impl DeferredDownload {
         NormalizedSourceTree {
             source: self.source.clone(),
             groups: vec![NormalizedGroup {
+                section_count: None,
+                section_cover_url: None,
                 id: GroupId("queued-download".into()),
                 kind: String::new(),
                 title: String::new(),
@@ -347,6 +349,7 @@ pub fn plan_queue_selection(
             scheduled_at: None,
             speed_limit_bytes_per_second: None,
             media_selection: DownloadTaskMediaSelection {
+                grouped_video: selected.item.is_grouped_video(),
                 deferred: Some(Box::new(DeferredDownload {
                     options: options.clone(),
                     document_tree: document_tree.cloned(),
@@ -719,6 +722,7 @@ fn plan_part(
             },
         ),
         media_selection: DownloadTaskMediaSelection {
+            grouped_video: item.is_grouped_video() || selected.part_count > 1,
             deferred: None,
             post: None,
             nfo_metadata: crate::nfo::NfoMetadata {

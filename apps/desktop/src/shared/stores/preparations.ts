@@ -7,6 +7,7 @@ import { useQueueStore } from './queue'
 export const usePreparationsStore = defineStore('preparations', {
   state: () => ({
     jobs: [] as PreparationJob[],
+    lastCompletedId: null as string | null,
     submitting: 0,
     busyIds: [] as string[],
     error: null as string | null,
@@ -28,7 +29,9 @@ export const usePreparationsStore = defineStore('preparations', {
       this.submitting++
       try {
         const job = await selectionSubmitTasks(request, snapshot, origin)
+        this.lastCompletedId = job.status === 'completed' ? job.id : null
         this.upsert(job)
+        if (job.status === 'completed') void useQueueStore().list()
         this.schedule()
         return job
       } finally { this.submitting-- }
@@ -50,11 +53,13 @@ export const usePreparationsStore = defineStore('preparations', {
       try {
         const jobs = await preparationList()
         if (generation !== this.generation) return
-        const completed = jobs.some(job => job.status === 'completed' && this.jobs.find(previous => previous.id === job.id)?.status !== 'completed')
+        const finished = jobs.filter(job => job.status === 'completed' && this.jobs.find(previous => previous.id === job.id)?.status !== 'completed')
+        const observed = finished.find(job => this.jobs.some(previous => previous.id === job.id))
+        if (observed) this.lastCompletedId = observed.id
         this.jobs = jobs
         this.error = null
         this.detail = null
-        if (completed) void useQueueStore().list()
+        if (finished.length) void useQueueStore().list()
       } catch (error) {
         if (generation !== this.generation) return
         this.error = '暂时无法读取任务准备状态'

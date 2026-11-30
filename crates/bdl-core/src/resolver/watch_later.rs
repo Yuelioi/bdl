@@ -29,6 +29,17 @@ fn normalize(data: ToViewListData) -> NormalizedSourceTree {
         .map(|v| {
             let key = format!("watch_later:{}", v.aid);
             NormalizedItem {
+                statistics: None,
+                list_structure: if v
+                    .season_title
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+                {
+                    Some(crate::model::VideoListStructure::Collection)
+                } else {
+                    (v.videos > 1)
+                        .then_some(crate::model::VideoListStructure::MultiPart { count: v.videos })
+                },
                 episode_number: None,
                 collection: None,
                 id: ItemId(format!("item:{key}")),
@@ -49,7 +60,7 @@ fn normalize(data: ToViewListData) -> NormalizedSourceTree {
                     title: v.title,
                     aid: Some(v.aid),
                     bvid: (!v.bvid.is_empty()).then_some(v.bvid),
-                    cid: None,
+                    cid: v.page.as_ref().map(|page| page.cid).filter(|cid| *cid > 0),
                     duration_seconds: Some(v.duration.into()),
                     streams: vec![],
                     assets: vec![AssetKind::Cover.with_policy(FetchPolicy::OnDemand)],
@@ -71,6 +82,8 @@ fn normalize(data: ToViewListData) -> NormalizedSourceTree {
             has_more: false,
         },
         groups: vec![NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId("group:watch_later".into()),
             kind: "watch_later".into(),
             title: "稍后再看".into(),
@@ -99,6 +112,7 @@ mod tests {
         assert_eq!(tree.source.loaded_count, expected);
         assert!(!tree.source.has_more);
         for item in &tree.groups[0].items {
+            assert!(item.is_grouped_video());
             assert!(item.parts[0].cid.is_none());
             assert!(item.parts[0].streams.is_empty());
         }

@@ -1,8 +1,10 @@
+import { useVideoNavigation } from './useVideoNavigation';
+import type { VideoRequest } from '../../utils/sourceMedia';
 import { commandDiagnostic } from '../../utils/commandDiagnostic';
 import { useClipboardStore } from '../../stores/clipboard';
 import type { WorkflowStep } from '../../ui/WorkflowSteps.vue';
 import { computed, onActivated, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { useParseStore } from '../../stores/parse';
+import { useParseStore, type DetailLocation } from '../../stores/parse';
 import { useUiStore } from '../../stores/ui';
 import { extractBilibiliInputs } from '../../utils/bilibiliLinks';
 import { readClipboardText } from '../../utils/clipboard';
@@ -10,6 +12,18 @@ import { readClipboardText } from '../../utils/clipboard';
 export function useParsePage() {
   const parse = useParseStore();
 
+  const { openVideo, invalidateLookup, lookupId } = useVideoNavigation();
+  const navigationStack = ref<DetailLocation[]>([]);
+  const navigateVideo = (request: VideoRequest) => {
+    const parent = parse.activeSourceId;
+    if (!parent) return;
+    return openVideo(request, tree => {
+      if (parse.activeSourceId !== parent || tree.source.id === parent) return;
+      navigationStack.value.push(parse.rememberDetail(parent));
+      parse.openDetail(tree);
+      parse.autoParsePages(tree.source.id);
+    });
+  };
   const inputMode = ref<'batch' | 'single'>('batch');
   const singleInput = ref('');
   const ui = useUiStore();
@@ -60,6 +74,7 @@ export function useParsePage() {
   const submitInput = async () => {
     if (createLoading.value) return;
 
+    navigationStack.value = [];
     const mode = inputMode.value;
     const draft = parse.input;
     const parsed =
@@ -69,11 +84,18 @@ export function useParsePage() {
     if (parsed) {
       if (mode === 'batch') submittedInput.value = draft;
       activeStage.value = 'content';
-      const source = parse.activeSource?.source;
-      if (!parse.pacedParsingStopRequestedBySource.__create__ && !parse.isBatch && source?.has_more) await parse.parseAllPages(source.id);
     }
   };
   const returnToInput = () => {
+    invalidateLookup();
+    if (parse.leaveCollectionSection()) return;
+    const parent = navigationStack.value.pop();
+    if (parent && parse.sources[parent.sourceId]) {
+      const child = parse.activeSourceId;
+      parse.restoreDetail(parent);
+      if (child && child !== parent.sourceId && !navigationStack.value.some(entry => entry.sourceId === child)) void parse.removeSource(child);
+      return;
+    }
     if (inputMode.value === 'batch' && !parse.input) parse.input = submittedInput.value;
     submittedInput.value = '';
     activeStage.value = 'source';
@@ -143,6 +165,7 @@ export function useParsePage() {
     workflowSteps,
     submitInput,
     returnToInput,
+    navigateVideo, navigationStack, lookupId,
     switchInputMode,
     pasteSingleInput,
     pasteInput,

@@ -9,6 +9,7 @@ const {
   fixedHeight = false,
   size = 'default',
   dismissible = true,
+  centered = false,
   showClose = true,
 } = defineProps<{
   title: string;
@@ -16,11 +17,12 @@ const {
   fixedHeight?: boolean;
   size?: 'compact' | 'default' | 'wide';
   dismissible?: boolean;
+  centered?: boolean;
   showClose?: boolean;
 }>();
 
 const modalUi = computed(() => ({
-  overlay: isMobilePlatform()
+  overlay: isMobilePlatform() && !centered
     ? 'bdl-dialog-overlay bdl-dialog-mobile-overlay bg-black/35 dark:bg-black/60'
     : 'bdl-dialog-overlay bg-black/35 dark:bg-black/60',
   content: [

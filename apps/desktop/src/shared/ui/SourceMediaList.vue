@@ -1,16 +1,17 @@
 <script setup lang="ts">
+import type { VideoRequest } from '../utils/sourceMedia';
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
-import { calculateVirtualWindow } from '../../../shared/utils/virtualWindow';
-import type { NormalizedSourceTree } from '../../../shared/api/dto';
-import MediaListRow from '../../../shared/ui/MediaListRow.vue';
-import UiCheckbox from '../../../shared/ui/Checkbox.vue';
-import { useQueueStore } from '../../../shared/stores/queue';
-import { useUiStore } from '../../../shared/stores/ui';
-import { formatBytes } from '../../../shared/stores/transferView';
-import { openExternalUrl } from '../../../shared/api/tauri';
-import { sourceMediaByPart, completedTaskForMedia } from '../../../shared/utils/sourceMedia';
-import type { ParseResultRow } from '../../../shared/features/parse/parseResultTree';
-import { selectsWholePosts } from '../../../shared/features/parse/parseResultTree';
+import { calculateVirtualWindow } from '../utils/virtualWindow';
+import type { NormalizedSourceTree } from '../api/dto';
+import MediaListRow from './MediaListRow.vue';
+import UiCheckbox from './Checkbox.vue';
+import { useQueueStore } from '../stores/queue';
+import { useUiStore } from '../stores/ui';
+import { formatBytes } from '../stores/transferView';
+import { openExternalUrl } from '../api/tauri';
+import { sourceMediaByPart, completedTaskForMedia } from '../utils/sourceMedia';
+import type { ParseResultRow } from '../features/parse/parseResultTree';
+import { selectsWholePosts } from '../features/parse/parseResultTree';
 
 const props = defineProps<{
   rows: ParseResultRow[];
@@ -25,7 +26,7 @@ const props = defineProps<{
   hideSelectionCount?: boolean;
   canOpenVideo?: boolean;
 }>();
-const emit = defineEmits<{ toggle: [id: string]; toggleAll: []; openVideo: [url: string] }>();
+const emit = defineEmits<{ toggle: [id: string]; toggleAll: []; openVideo: [request: VideoRequest] }>();
 const queue = useQueueStore();
 const ui = useUiStore();
 const selected = computed(() => new Set(props.selectedIds));
@@ -40,12 +41,13 @@ const selection = computed<boolean | 'indeterminate'>(() => {
   return count === 0 ? false : count === allIds.value.length ? true : 'indeterminate';
 });
 const media = computed(() => sourceMediaByPart(props.source, props.fallbackOwner));
-const rowStride = computed(() => (props.compact ? 48 : 72));
+
+const rowStride = 56;
 const scrollElement = ref<HTMLElement | null>(null);
 const scrollOffset = ref(0);
 const viewportSize = ref(600);
 const listWindow = computed(() =>
-  calculateVirtualWindow(props.rows.length, scrollOffset.value, viewportSize.value, rowStride.value),
+  calculateVirtualWindow(props.rows.length, scrollOffset.value, viewportSize.value, rowStride),
 );
 let observer: ResizeObserver | undefined;
 onMounted(() => {
@@ -64,6 +66,7 @@ function updateViewport() {
 watch(
   () => props.source.source.id,
   () => {
+
     scrollOffset.value = 0;
     if (scrollElement.value) scrollElement.value.scrollTop = 0;
   },
@@ -122,7 +125,7 @@ async function play(entry: (typeof entries.value)[number]) {
 </script>
 
 <template>
-  <section class="source-media-list" :class="{ compact }" :aria-label="label || '解析结果'">
+  <section class="source-media-list" :style="{ '--media-row-stride': rowStride + 'px' }" :aria-label="label || '解析结果'">
     <div class="source-list-toolbar">
       <UiCheckbox
         :model-value="selection"
@@ -153,9 +156,9 @@ async function play(entry: (typeof entries.value)[number]) {
         :aria-posinset="entry.index + 1"
         :aria-setsize="rows.length"
         :title="entry.title"
-        :compact="compact"
         :index="entry.partIndex"
         :cover="entry.details?.cover"
+        :downloaded="Boolean(entry.completed)"
         :secondary="entry.details?.secondary || entry.meta"
         :owner-avatar="entry.details?.item.owner_avatar_url"
         :published="entry.details?.published"
@@ -163,14 +166,13 @@ async function play(entry: (typeof entries.value)[number]) {
         :size-label="compact ? null : entry.size"
         :selected="entry.selected"
         :disabled="disabled"
-        :opens-detail="canOpenVideo && Boolean(entry.details?.url)"
-        @open-detail="entry.details?.url && emit('openVideo', entry.details.url)"
-        :playable="Boolean(entry.completed || entry.details?.url)"
+        :detail-url="canOpenVideo && entry.details?.wholePost ? entry.details.url : null"
+        @parse="emit('openVideo', { url: $event, action: 'video' })"
+        :playable="!entry.details?.wholePost && Boolean(entry.completed || entry.details?.url)"
         :playback-label="entry.completed ? `播放本地文件 ${entry.title}` : `播放 ${entry.title}`"
         @toggle="!disabled && emit('toggle', entry.id)"
         @play="play(entry)"
       >
-        <template v-if="entry.completed && !compact" #detail><span class="downloaded-label">已下载</span></template>
         <template v-if="$slots.actions" #actions><slot name="actions" :row="entry" /></template>
       </MediaListRow>
       <div
@@ -197,7 +199,7 @@ async function play(entry: (typeof entries.value)[number]) {
   flex-shrink: 0;
   align-items: center;
   gap: 1rem;
-  padding: 0.125rem 0.125rem 0.375rem;
+  padding: 0.125rem var(--space-8) 0.375rem;
   color: var(--color-muted);
   font-size: var(--font-12);
 }
@@ -213,33 +215,21 @@ async function play(entry: (typeof entries.value)[number]) {
   display: flex;
   flex-direction: column;
   scrollbar-gutter: stable;
+  padding-inline-end: var(--space-8);
 }
 
 .source-media-row {
   flex-shrink: 0;
-  margin: 0;
-  height: 72px;
+  min-height: calc(var(--media-row-stride) - 4px);
+  margin-block: 2px;
 }
 
-.compact .source-media-row {
-  height: 48px;
-}
-
-.source-media-list:not(.compact) .source-list-body {
-  padding-inline-end: var(--space-12);
-}
-
-.source-media-list:not(.compact) .source-media-row,
-.source-media-list:not(.compact) .source-list-toolbar {
-  padding-inline: var(--space-12);
+.source-media-row.is-virtual {
+  height: calc(var(--media-row-stride) - 4px);
 }
 
 .source-list-spacer {
   flex-shrink: 0;
 }
 
-.downloaded-label {
-  color: var(--color-success);
-  font-size: var(--font-11);
-}
 </style>

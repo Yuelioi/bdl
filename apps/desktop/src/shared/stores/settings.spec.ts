@@ -170,7 +170,7 @@ describe('settings defaults', () => {
     }
     store.apply(partial as unknown as Parameters<typeof store.apply>[0])
     expect(store.saved).toMatchObject({ ...partial, naming_template: '{group}/{parent}/{title}', naming_template_version: 2 })
-    expect(store.saved.parse_rules).toEqual({ interval_seconds: 2 })
+    expect(store.saved.parse_rules).toEqual({ interval_seconds: 2, auto_parse: false })
     expect(store.saved.archive_assets.subtitles).toBe(true)
     expect(store.saved.media_preferences.audio).toEqual([])
     const personal = { id: 'mine', name: '我的命名', template: partial.naming_template }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isSingleVideo } from '../../utils/sourceMedia';
 import { commandDiagnostic } from '../../utils/commandDiagnostic';
 import ErrorDetails from '../../ui/ErrorDetails.vue';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -21,8 +22,9 @@ import UiDialog from '../../ui/Dialog.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
-import { hasMp3Output, workflowError, workflowExtension, workflowOutputs } from '../../utils/downloadWorkflow';
+import { downloadWorkflowError, workflowExtension, workflowOutputs } from '../../utils/downloadWorkflow';
 import { sourcePartCount } from './parseResultTree';
+import { groupPartIds } from './collectionSections';
 
 const parse = useParseStore();
 const settings = useSettingsStore();
@@ -48,7 +50,8 @@ const restoreTrigger = (event: Event) => {
   }
 };
 const downloadDialogOpen = ref(false);
-const allSourceId = ref<string | null>(null);
+const allTarget = ref<{ sourceId: string; sectionId: string | null } | null>(null);
+const allSourceId = computed(() => allTarget.value?.sourceId);
 const advancedOpen = ref(false);
 const downloadNotice = ref<InlineNotice | null>(null);
 const downloadDir = ref('');
@@ -85,7 +88,24 @@ let sizeEstimateRevision = 0;
 
 const androidPlatform = isAndroidPlatform();
 const activeSource = computed(() => pending ? null : parse.activeSource);
-const canDownloadAll = computed(() => !parse.isBatch && activeSource.value && (activeSource.value.source.has_more || sourcePartCount(activeSource.value) > 0));
+const activeSectionId = computed(() => activeSource.value ? parse.sectionViews[activeSource.value.source.id]?.id ?? null : null);
+const activeSection = computed(() => pending ? null : parse.activeCollectionSection);
+watch(activeSectionId, () => {
+  viewRevision.value++;
+  downloadDialogOpen.value = false;
+}, { flush: 'sync' });
+const canDownloadAll = computed(() => !parse.isBatch && (activeSectionId.value ? activeSection.value?.items.some(item => item.parts.length)
+  : activeSource.value && (activeSource.value.source.has_more || sourcePartCount(activeSource.value) > 0)));
+const singleVideo = computed(() => !parse.isBatch && isSingleVideo(activeSource.value));
+const singlePartIdsBySource = computed(() => {
+  const tree = activeSource.value;
+  return singleVideo.value && tree ? { [tree.source.id]: collectPartIds(tree) } : undefined;
+});
+const scopeCount = computed(() => {
+  if (activeSection.value) return activeSection.value.section_count ?? activeSection.value.items.length;
+  const tree = activeSource.value;
+  return tree?.source.kind === 'video' ? sourcePartCount(tree) : tree?.source.total_count;
+});
 const sourceBusy = computed(() => {
   const id = parse.activeSourceId;
   return !!id && (parse.loadingBySource[id] || parse.pacedParsingBySource[id]);
@@ -93,7 +113,7 @@ const sourceBusy = computed(() => {
 const selectedSourceIds = computed(() =>
   pending ? [] : parse.isBatch
     ? parse.selectedSourceIds
-    : activeSource.value && parse.activeSelection.length > 0
+    : activeSource.value && (singleVideo.value || parse.activeSelection.length > 0)
       ? [activeSource.value.source.id]
       : [],
 );
@@ -101,17 +121,23 @@ const selectedCount = computed(() =>
   pending ? 0 : parse.isBatch ? parse.selectedBatchEntryIds.length : parse.activeSelection.length,
 );
 const allSource = computed(() => allSourceId.value ? parse.sources[allSourceId.value] : undefined);
+const allSection = computed(() => allSource.value?.groups.find(group => group.id === allTarget.value?.sectionId));
+const allPartIds = computed(() => {
+  if (allTarget.value?.sectionId) return allSection.value ? groupPartIds(allSection.value) : [];
+  return allSource.value ? collectPartIds(allSource.value) : [];
+});
 const dialogSourceIds = computed(() => allSourceId.value ? (allSource.value ? [allSourceId.value] : []) : selectedSourceIds.value);
-const allInBackground = computed(() => Boolean(allSource.value?.source.has_more));
+const allInBackground = computed(() => !allTarget.value?.sectionId && Boolean(allSource.value?.source.has_more));
 const backgroundUnavailable = computed(() => allInBackground.value && parse.backgroundJob?.status === 'running');
 const dialogDescription = computed(() => {
   const source = allSource.value;
   if (source) {
-    const count = source.source.has_more ? source.source.total_count : collectPartIds(source).length;
-    return `${source.source.title} · ${count != null ? `全部 ${count.toLocaleString('zh-CN')} 个视频` : '全部内容'}`;
+    const count = allInBackground.value ? source.source.total_count : allPartIds.value.length;
+    return `${allSection.value?.title ?? source.source.title} · ${count != null ? `全部 ${count.toLocaleString('zh-CN')} 个视频` : '全部内容'}`;
   }
   const titleLimit = mobile ? 18 : 36;
   const title = selectionTitle.value;
+  if (singleVideo.value) return title;
   return selectedCount.value ? `${title.length > titleLimit ? title.slice(0, titleLimit) + '…' : title} · ${selectedCount.value} 个视频` : undefined;
 });
 const savedPreset = computed(() =>
@@ -127,7 +153,7 @@ const savedDirectory = computed(() =>
 );
 const downloadBusy = computed(() => Boolean(preparing.value) || submitting.value || activeLoading.value || settings.loading ||
   (mobile && Boolean(parse.loadingBySource.__create__)));
-const selectionTitle = computed(() => (parse.isBatch ? '批量链接' : (activeSource.value?.source.title ?? '')));
+const selectionTitle = computed(() => parse.isBatch ? '批量链接' : activeSection.value?.title ?? activeSource.value?.source.title ?? '');
 const activeLoading = computed(() => (downloadDialogOpen.value ? dialogSourceIds.value : selectedSourceIds.value)
   .some((sourceId) => parse.loadingBySource[sourceId] || (mobile && parse.pacedParsingBySource[sourceId])));
 watch(downloadPresetId, (id) => {
@@ -157,11 +183,7 @@ watch([namingTemplate, namingVersion], ([template, version]) => {
 const presetError = computed(() => {
   const flow = selectedPreset.value?.workflow;
   if (!flow) return '请选择已保存的下载预设';
-  if (androidPlatform && (
-    (flow.cover.enabled && flow.cover.embed && (!hasMp3Output(flow) || (flow.video.enabled && flow.merge_media && flow.container === 'mkv')))
-    || (flow.subtitles.enabled && flow.subtitles.embed)
-  )) return 'Android 仅支持在 MP3 中嵌入封面，视频附件请保存独立文件';
-  return workflowError(flow);
+  return downloadWorkflowError(flow, androidPlatform);
 });
 const formatEstimatedBytes = (bytes: number) => {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -191,6 +213,7 @@ const refreshSizeEstimate = async () => {
   try {
     const estimate = await parse.estimateDownloadSizeForSources(selectedSourceIds.value, {
       downloadPresetId: downloadPresetId.value,
+      partIdsBySource: singlePartIdsBySource.value,
     });
     if (revision === sizeEstimateRevision) sizeEstimate.value = estimate;
   } catch (error) {
@@ -241,12 +264,13 @@ const prepareOptions = async (settingsOnly = false) => {
 
 const openDialog = async () => {
   if (preparing.value || submitting.value) return;
+  const revision = viewRevision.value;
   rememberTrigger();
-  allSourceId.value = null;
+  allTarget.value = null;
   advancedOpen.value = true;
   preparing.value = 'settings';
   try {
-    if (await prepareOptions(true)) downloadDialogOpen.value = true;
+    if (await prepareOptions(true) && viewRevision.value === revision) downloadDialogOpen.value = true;
   } finally {
     preparing.value = null;
   }
@@ -267,6 +291,7 @@ const updateDownloadDir = (value: string) => {
 };
 
 const submitTasks = async () => {
+  const revision = viewRevision.value;
   downloadNotice.value = null;
   const sourceIds = [...dialogSourceIds.value];
   if (sourceIds.length === 0) return;
@@ -298,17 +323,17 @@ const submitTasks = async () => {
     duplicateNamingStrategy: duplicateNamingStrategy.value,
     duplicatePolicy: 'ask',
   };
-  if (source?.source.has_more) {
+  if (source && allInBackground.value) {
     downloadDialogOpen.value = false;
     void parse.startBackgroundDownload(source.source.id, false, { ...options, duplicatePolicy: 'skip', silent: true });
     return;
   }
-  if (source) options.partIdsBySource = { [source.source.id]: collectPartIds(source) };
-  parse.setNotice('正在提交下载…', 'info');
+  options.partIdsBySource = source ? { [source.source.id]: allPartIds.value } : singlePartIdsBySource.value;
+  parse.clearNotice();
   const result = await parse.submitTasksForSources(sourceIds, options);
   if (result?.failures.length) {
     const firstFailure = result.failures[0];
-    if (source && !downloadDialogOpen.value) {
+    if (viewRevision.value !== revision || (source && !downloadDialogOpen.value)) {
       parse.setNotice(firstFailure.message, 'danger', undefined, firstFailure.detail);
       return;
     }
@@ -340,8 +365,8 @@ const createTasks = async () => {
   }
 };
 
-const addingAll = computed(() => parse.backgroundJob?.status === 'running' && parse.backgroundJob.sourceId === activeSource.value?.source.id);
-const downloadSaved = async (all = false) => {
+const addingAll = computed(() => !activeSectionId.value && parse.backgroundJob?.status === 'running' && parse.backgroundJob.sourceId === activeSource.value?.source.id);
+const downloadSaved = async (all = false, overrides?: { presetId: string; directory: DocumentTreeDirectory | null }) => {
   if (preparing.value || submitting.value || (all ? addingAll.value : downloadBusy.value || sourceBusy.value)) return;
   const revision = viewRevision.value;
   rememberTrigger();
@@ -350,11 +375,16 @@ const downloadSaved = async (all = false) => {
   try {
     const sourceId = all ? (pending ? await ensureFirstPage?.() : activeSource.value?.source.id) : null;
     if (viewRevision.value !== revision || (all && (!sourceId || parse.activeSourceId !== sourceId))) return;
-    allSourceId.value = sourceId ?? null;
+    if (all && activeSectionId.value && !canDownloadAll.value) return;
+    allTarget.value = sourceId ? { sourceId, sectionId: activeSectionId.value } : null;
     const activeId = parse.activeSourceId;
     const epoch = activeId ? parse.sourceEpochById[activeId] : undefined;
     const current = () => viewRevision.value === revision && parse.activeSourceId === activeId && (!activeId || parse.sourceEpochById[activeId] === epoch);
     if (!(await prepareOptions()) || !current()) return;
+    if (overrides) {
+      downloadPresetId.value = overrides.presetId;
+      documentTreeOutput.value = overrides.directory;
+    }
     if (sourceId && (presetError.value || namingError.value)) {
       parse.setNotice(`${presetError.value ?? namingError.value}，请打开下载设置调整后重试。`, 'warning');
       return;
@@ -388,7 +418,7 @@ const downloadSaved = async (all = false) => {
     if (current()) await createTasks();
   } finally {
     preparing.value = null;
-    if (!downloadDialogOpen.value) allSourceId.value = null;
+    if (!downloadDialogOpen.value) allTarget.value = null;
   }
 };
 
@@ -426,7 +456,7 @@ const chooseDocumentTreeOutput = async () => {
   }
 };
 
-defineExpose({ openDialog, downloadSaved });
+defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBusy, addingAll, preparing, submitting });
 </script>
 
 <template>
@@ -452,22 +482,31 @@ defineExpose({ openDialog, downloadSaved });
         aria-label="调整下载设置"
         @click="openDialog"
       >
-        <UIcon name="i-tabler-adjustments-horizontal" class="size-4" aria-hidden="true" />
-        {{ mobile ? '设置' : '下载设置' }}
-      </UiButton>
-      <UiButton v-if="pending || canDownloadAll || addingAll" class="download-summary-all" variant="secondary" :disabled="Boolean(preparing) || submitting || addingAll" @click="downloadSaved(true)">
-        <UIcon v-if="!mobile" name="i-tabler-folder-down" class="size-4" aria-hidden="true" />
-        {{ addingAll ? '正在添加…' : preparing === 'all' ? '准备中…' : '全部下载' }}
+        <UIcon name="i-tabler-settings" class="size-4" aria-hidden="true" />
+        下载设置
       </UiButton>
       <UiButton
-        class="download-summary-submit"
+        v-if="pending || canDownloadAll || addingAll"
+        class="download-summary-all"
+        :size="singleVideo && !mobile ? 'compact' : 'default'"
+        :class="{ 'mobile-download-button': mobile }"
+        :variant="singleVideo ? 'primary' : 'secondary'"
+        :disabled="Boolean(preparing) || submitting || addingAll"
+        @click="downloadSaved(true)"
+      >
+        <UIcon v-if="!mobile" :name="singleVideo ? 'i-tabler-download' : 'i-tabler-folder-down'" class="size-4" aria-hidden="true" />
+        {{ addingAll ? '正在添加…' : preparing === 'all' ? '准备中…' : singleVideo ? '下载视频' : '全部下载' }}<span v-if="mobile && !singleVideo && scopeCount != null && !addingAll && !preparing">{{ scopeCount }}</span>
+      </UiButton>
+      <UiButton
+        v-if="!singleVideo"
+        :class="['download-summary-submit', { 'mobile-download-button': mobile }]"
         :variant="selectedCount ? 'primary' : 'secondary'"
         :aria-label="`下载所选 (${selectedCount})`"
         :disabled="downloadBusy || sourceBusy || selectedCount === 0"
         @click="downloadSaved()"
       >
         <UIcon v-if="!mobile" name="i-tabler-download" aria-hidden="true" />
-        {{ selectedCount ? `下载所选 (${selectedCount})` : '下载所选' }}
+        {{ preparing === 'selected' ? '正在提交…' : selectedCount ? `下载所选 (${selectedCount})` : '下载所选' }}
       </UiButton>
     </div>
   </footer>
@@ -627,7 +666,6 @@ defineExpose({ openDialog, downloadSaved });
   align-items: center;
 }
 
-
 .download-summary-details {
   display: grid;
   gap: var(--space-4);
@@ -674,53 +712,16 @@ defineExpose({ openDialog, downloadSaved });
 }
 
 .is-mobile .download-summary-actions {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  row-gap: var(--space-16);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-6);
 }
 
-.is-mobile .download-summary-actions:has(> :nth-child(3)) {
-  grid-template-columns: 1fr auto auto;
-}
-
-.is-mobile .download-summary-actions > button {
+.is-mobile .download-summary-settings {
+  margin-inline-end: auto;
   min-width: 0;
-  position: relative;
-  min-height: 2rem;
-  padding: var(--space-4) var(--space-12);
-}
-
-.is-mobile .download-summary-actions > button::after {
-  position: absolute;
-  inset: -0.5rem 0;
-  content: '';
-}
-
-.is-mobile .download-summary-actions > .download-summary-submit {
-  font-variant-numeric: tabular-nums;
-}
-
-.is-mobile .download-summary-actions > .download-summary-settings {
-  justify-self: start;
   padding-inline: var(--space-8);
-  border-color: transparent;
-  background: var(--color-control);
-}
-
-.is-mobile .download-summary-actions > button:disabled {
-  color: var(--color-dimmed);
-  background: var(--color-inset);
-}
-
-@container (inline-size < 17rem) {
-  .is-mobile .download-summary-actions:has(> :nth-child(3)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .download-summary-actions:has(> :nth-child(3)) > .download-summary-submit {
-    grid-column: 1 / -1;
-  }
-
 }
 
 .mobile-save-location {

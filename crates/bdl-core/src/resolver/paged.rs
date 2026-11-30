@@ -117,6 +117,8 @@ pub fn merge_collection_page(
             };
         if incoming.kind == "collection_section" {
             merged.groups[destination].title = incoming.title.clone();
+            merged.groups[destination].section_count = incoming.section_count;
+            merged.groups[destination].section_cover_url = incoming.section_cover_url.clone();
         }
         for item in incoming.items.drain(..) {
             let location = merged.groups.iter().enumerate().find_map(|(g, group)| {
@@ -128,7 +130,8 @@ pub fn merge_collection_page(
             });
             cached_page &= item.nfo_metadata.index > 0
                 && location.is_some_and(|(g, i)| {
-                    merged.groups[g].items[i].nfo_metadata.index == item.nfo_metadata.index
+                    let prior = merged.groups[g].items[i].nfo_metadata.index;
+                    prior == 0 || prior == item.nfo_metadata.index
                 });
             match location {
                 Some((g, i))
@@ -141,6 +144,9 @@ pub fn merge_collection_page(
                     merged.groups[destination].items.push(hydrated);
                 }
                 Some((g, i)) if g == destination && incoming.kind == "collection_section" => {
+                    if item.nfo_metadata.index > 0 {
+                        merged.groups[g].items[i].nfo_metadata.index = item.nfo_metadata.index;
+                    }
                     merged.groups[g].items[i].collection = item.collection;
                 }
                 Some(_) => {}

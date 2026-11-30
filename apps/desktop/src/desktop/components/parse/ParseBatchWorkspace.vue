@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import SourceMediaList from './SourceMediaList.vue';
+import SourceMediaList from '../../../shared/ui/SourceMediaList.vue';
 import type { NormalizedSourceTree } from '../../../shared/api/dto';
 import UiButton from '../../../shared/ui/Button.vue';
 import UiIconButton from '../../../shared/ui/IconButton.vue';

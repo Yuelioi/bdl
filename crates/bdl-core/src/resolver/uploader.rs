@@ -191,6 +191,8 @@ fn map_video_item(source_mid: u64, video: ResolvedUploaderVideo, index: usize) -
     let video_key = format!("uploader:{source_mid}:{}", video.bvid);
 
     NormalizedItem {
+        statistics: None,
+        list_structure: None,
         episode_number: None,
         collection: None,
         nfo_metadata: crate::nfo::NfoMetadata {
@@ -246,6 +248,8 @@ fn normalized_tree_from_page(page: ResolvedUploaderPage) -> NormalizedSourceTree
             has_more: page_state.has_more,
         },
         groups: vec![NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId(format!("group:uploader:{}:videos", page.mid)),
             kind: "uploader_videos".to_owned(),
             title,

@@ -181,6 +181,7 @@ mod tests {
         let pacer = ParsePacer::default();
         let rules = ParseRules {
             interval_seconds: 3,
+            ..ParseRules::default()
         };
         pacer
             .run(Some(rules), async { Ok(()) }, |_| true)
@@ -209,6 +210,7 @@ mod tests {
         let control = crate::parse_control::ParseControl::default();
         let rules = ParseRules {
             interval_seconds: 10,
+            ..ParseRules::default()
         };
         pacer
             .run(Some(rules), async { Ok(()) }, |_| true)
@@ -312,6 +314,7 @@ mod tests {
         let pacer = ParsePacer::default();
         let rules = ParseRules {
             interval_seconds: 2,
+            ..ParseRules::default()
         };
         let start = Instant::now();
         pacer.run(None, async { Ok(30) }, |_| true).await.unwrap();

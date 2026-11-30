@@ -4,10 +4,12 @@ const {
   label,
   disabled = false,
   compact = false,
+  onCover = false,
 } = defineProps<{
   label: string;
   disabled?: boolean;
   compact?: boolean;
+  onCover?: boolean;
 }>();
 </script>
 
@@ -15,7 +17,7 @@ const {
   <UCheckbox
     v-model="model"
     class="ui-checkbox"
-    :class="{ compact }"
+    :class="{ compact, 'on-cover': onCover }"
     color="primary"
     size="sm"
     icon="i-tabler-check"
@@ -58,5 +60,22 @@ const {
   background: var(--color-accent);
   color: var(--color-on-accent);
   box-shadow: none;
+}
+
+/* Anchor the control to the photograph; keep its touch area separate from navigation. */
+.ui-checkbox.on-cover {
+  position: absolute;
+  z-index: 2;
+  inset: var(--check-inset, 0.5rem) auto auto var(--check-inset, 0.5rem);
+}
+
+.on-cover :deep(.ui-checkbox-box) {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+.on-cover :deep(.ui-checkbox-box)::after {
+  content: '';
+  position: absolute;
+  inset: -0.45rem;
 }
 </style>

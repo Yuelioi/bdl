@@ -85,7 +85,8 @@ export const useLibraryStore = defineStore('library', {
             entries = tree.groups.flatMap(group => group.items).map(item => {
                 const part = item.parts[0]
                 return {
-                  kind: 'watch_later' as const, media_id: item.id, title: item.title,
+                  kind: 'watch_later' as const, duration_seconds: item.duration_seconds, media_id: item.id, title: item.title,
+                  bvid: part?.bvid, aid: part?.aid, cid: part?.cid,
                   description: null, cover_url: item.cover_url, owner_name: item.owner_name, owner_avatar_url: item.owner_avatar_url,
                   owner_mid: item.owner_mid == null ? null : String(item.owner_mid), media_count: 0,
                   source_url: part?.bvid ? `https://www.bilibili.com/video/${part.bvid}` : `https://www.bilibili.com/video/av${part?.aid}`,
@@ -98,11 +99,13 @@ export const useLibraryStore = defineStore('library', {
         } else {
           result = await accountLibraryList({ kind: targetKind, page, page_size: PAGE_SIZE })
         }
-        if (generation === this.requestGeneration) this.pages[targetKind] = result
+        if (generation === this.requestGeneration) {
+          this.pages[targetKind] = result
+        }
       } catch (error) {
         if (generation === this.requestGeneration) {
           this.error = error instanceof Error ? error.message : String(error)
-          this.errorDetail = commandDiagnostic(error, `操作: 加载内容库\n分类: ${targetKind}\n页码: ${page}`)
+          this.errorDetail = commandDiagnostic(error, `操作: 加载收藏\n分类: ${targetKind}\n页码: ${page}`)
         }
       } finally {
         // Keep fast refreshes from flashing a skeleton for only one frame.

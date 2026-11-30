@@ -21,10 +21,14 @@ fn normalized_source_tree_serializes_stable_shape() {
             has_more: true,
         },
         groups: vec![NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
             id: GroupId::from("grp_1"),
             kind: "video".into(),
             title: "Example".into(),
             items: vec![NormalizedItem {
+                statistics: None,
+                list_structure: None,
                 episode_number: None,
                 collection: None,
                 nfo_metadata: Default::default(),

@@ -382,6 +382,8 @@ pub struct TaskProcessingOptions {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DownloadTaskMediaSelection {
+    #[serde(default)]
+    pub grouped_video: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deferred: Option<Box<crate::planner::DeferredDownload>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,6 +419,7 @@ pub struct DownloadTaskMediaSelection {
 impl Default for DownloadTaskMediaSelection {
     fn default() -> Self {
         Self {
+            grouped_video: false,
             deferred: None,
             post: None,
             nfo_metadata: Default::default(),
