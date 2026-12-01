@@ -1,3 +1,4 @@
+import { fillMissingDefaults } from '../utils/settingsDefaults'
 import { useSettingsStore } from './settings'
 import { settingsUpdate } from '../api/tauri'
 vi.mock('../api/tauri', () => ({ settingsUpdate: vi.fn() }))
@@ -11,7 +12,7 @@ describe('theme preference', () => {
     setActivePinia(createPinia())
     const settings = useSettingsStore()
     settings.loaded = true
-    vi.mocked(settingsUpdate).mockImplementation(async (value) => value)
+    vi.mocked(settingsUpdate).mockImplementation(async (changes) => fillMissingDefaults(useSettingsStore().saved, changes))
     document.documentElement.classList.remove('dark')
     delete document.documentElement.dataset.theme
   })

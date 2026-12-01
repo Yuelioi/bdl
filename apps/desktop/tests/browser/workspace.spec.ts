@@ -1,8 +1,10 @@
 // Browser behavior checks with mocked native APIs. Passing does not establish visual quality or native integration.
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import manifest from '../../package.json' with { type: 'json' };
 import type { NormalizedSourceTree } from '../../src/shared/api/dto';
-import type { DownloadTask } from '../../src/shared/api/dto';
+import { builtinDownloadPresets } from '../../src/shared/utils/downloadWorkflow';
+import type { DownloadPreset, DownloadTask } from '../../src/shared/api/dto';
 
 const longMediaTitle = [
   '从街机厅到家用主机回顾经典动作游戏的开发故事',
@@ -27,8 +29,18 @@ const installTauriMock = async (
   collectionLoadDelayMs = 0,
 ) => {
   await page.addInitScript(
-    ({ selectedTheme, environmentReady, accountLoggedIn, taskCreationFails, collectionLoadDelayMs }) => {
+    ({ selectedTheme, presets, version, environmentReady, accountLoggedIn, taskCreationFails, collectionLoadDelayMs }) => {
       let callbackId = 1;
+      let savedSettings: Record<string, unknown> | undefined;
+      const mergeSettings = (base: Record<string, unknown>, patch: Record<string, unknown>) => {
+        const next = { ...base };
+        for (const [key, value] of Object.entries(patch)) {
+          const prior = next[key];
+          next[key] = prior && value && typeof prior === 'object' && typeof value === 'object' && !Array.isArray(value)
+            ? mergeSettings(prior as Record<string, unknown>, value as Record<string, unknown>) : value;
+        }
+        return next;
+      };
       let pagedFixtureLoaded = 9;
       const pagedFixtureItems = () =>
         Array.from({ length: Math.min(pagedFixtureLoaded, 9) }, (_, index) => ({
@@ -65,19 +77,24 @@ const installTauriMock = async (
             args?: { request?: { kind?: string; input?: string; source_id?: string; limit?: number } },
           ) => {
             invocations.push(command);
+            if (command === 'plugin:app|version') return version;
             if (command === 'account_get') {
               return accountLoggedIn
                 ? { logged_in: true, name: '测试用户', avatar_url: null, mid: '42', vip_label: null }
                 : { logged_in: false, name: null, avatar_url: null, mid: null, vip_label: null };
             }
             if (command === 'settings_get') {
-              return {
-                settings_schema_version: 2,
+              return savedSettings ?? {
+                settings_schema_version: 4,
+                download_presets: presets,
+                selected_download_preset: 'video',
+                naming_template_version: 2,
+                parse_rules: { auto_parse: false, interval_seconds: 1 },
                 usage_notice_acknowledged: true,
                 auto_check_updates: false,
                 theme_preference: selectedTheme,
                 download_dir: 'C:\\Downloads',
-                naming_template: '{title}/P{part_index} - {part_title}.{ext}',
+                naming_template: '{group}/{parent}/{title}',
                 quality: 'best',
                 archive_mode: 'fast',
                 archive_assets: { cover: true, subtitles: true, danmaku: true, nfo: true },
@@ -102,7 +119,11 @@ const installTauriMock = async (
                 auto_refresh_expired_urls: true,
               };
             }
-            if (command === 'settings_update') return (args as unknown as { settings: unknown }).settings;
+            if (command === 'settings_update') {
+              const native = (window as unknown as { __TAURI_INTERNALS__: { invoke: (name: string) => Promise<Record<string, unknown>> } }).__TAURI_INTERNALS__;
+              savedSettings = mergeSettings(await native.invoke('settings_get'), (args as { settings: Record<string, unknown> }).settings);
+              return savedSettings;
+            }
             if (command === 'environment_health') {
               return {
                 ready: environmentReady,
@@ -374,7 +395,7 @@ const installTauriMock = async (
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => undefined },
       });
     },
-    { selectedTheme: theme, environmentReady, accountLoggedIn, taskCreationFails, collectionLoadDelayMs },
+    { selectedTheme: theme, presets: builtinDownloadPresets(), version: manifest.version, environmentReady, accountLoggedIn, taskCreationFails, collectionLoadDelayMs },
   );
 };
 
@@ -937,7 +958,7 @@ test('mobile library supports selection and page actions', async ({ page }) => {
     };
     const invoke = target.__TAURI_INTERNALS__.invoke;
     target.__TAURI_INTERNALS__.invoke = async (command, args) => {
-      if (command === 'settings_update') return (args as { settings: unknown }).settings;
+
       const result = await invoke(command, args);
       if (command === 'parse_create_source') {
         const tree = result as NormalizedSourceTree;
@@ -1072,7 +1093,7 @@ test.describe('populated Android interactions', () => {
       };
       const invoke = target.__TAURI_INTERNALS__.invoke;
       target.__TAURI_INTERNALS__.invoke = async (command, args) => {
-        if (command === 'settings_update') return (args as { settings: unknown }).settings;
+
         if (command === 'queue_logs') return [];
         if (command === 'queue_list')
           return Array.from({ length: 243 }, (_, index) => ({
@@ -1089,11 +1110,8 @@ test.describe('populated Android interactions', () => {
                       id: 'resource:video',
                       kind: 'video',
                       intent: 'video',
-                      current_urls: [],
-                      headers: [],
                       status: 'downloading',
                       target_path: 'downloads/video.m4s',
-                      temp_path: 'downloads/video.m4s.part',
                     },
                   ]
                 : [],
@@ -2090,9 +2108,10 @@ test('media preferences reorder combinations while download keeps optimal qualit
     target.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === 'settings_get' && localStorage.getItem('fixture-media-priorities')) return JSON.parse(localStorage.getItem('fixture-media-priorities')!);
       if (command === 'settings_update') {
-        localStorage.setItem('fixture-media-priorities', JSON.stringify(args?.settings));
-        target.__BDL_MEDIA_SETTINGS__ = args?.settings;
-        return args?.settings;
+        const updated = await invoke(command, args);
+        localStorage.setItem('fixture-media-priorities', JSON.stringify(updated));
+        target.__BDL_MEDIA_SETTINGS__ = updated;
+        return updated;
       }
       if (command === 'selection_submit_tasks') target.__BDL_MEDIA_REQUEST__ = args?.request;
       return invoke(command, args);
@@ -2256,7 +2275,8 @@ test('download options remember naming presets and keep duplicate overrides loca
         return {
           ...(result as object),
           naming_template: '{title}/{part_title}.{ext}',
-          naming_presets: [{ id: 'favorites', name: '我的收藏', template: '{title}.{ext}' }],
+          naming_template_version: 1,
+          naming_presets: [{ id: 'favorites', name: '我的收藏', template: '{title}.{ext}', template_version: 1 }],
         };
       if (command === 'selection_submit_tasks') target.__BDL_PRESET_REQUEST__ = args?.request;
       return result;
@@ -2301,14 +2321,6 @@ test('download options remember naming presets and keep duplicate overrides loca
 test('saved naming presets are reusable while unsaved defaults stay in settings', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await installTauriMock(page, 'light');
-  await page.addInitScript(() => {
-    const target = window as unknown as {
-      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
-    };
-    const invoke = target.__TAURI_INTERNALS__.invoke;
-    target.__TAURI_INTERNALS__.invoke = async (command, args) =>
-      command === 'settings_update' ? args?.settings : invoke(command, args);
-  });
   await page.goto('/');
   await page.getByRole('button', { name: '设置 偏好与维护' }).click();
   await selectSettingsSection(page, '预设管理');
@@ -2347,15 +2359,22 @@ test('download archive settings inherit defaults and override processing per tas
     const invoke = target.__TAURI_INTERNALS__.invoke;
     target.__TAURI_INTERNALS__.invoke = async (command, args) => {
       const result = await invoke(command, args);
-      if (command === 'settings_get')
+      if (command === 'settings_get') {
+        const presets = (result as { download_presets: DownloadPreset[] }).download_presets;
+        const workflow = structuredClone(presets.find((preset) => preset.id === 'mkv')!.workflow);
+        workflow.cover.enabled = workflow.cover.embed = true;
+        workflow.video.retain_original = workflow.audio.retain_original = true;
         return {
           ...(result as object),
+          download_presets: [...presets, { id: 'migrated', name: '历史配置', workflow }],
+          selected_download_preset: 'migrated',
           output_extension: 'mkv',
           archive_mode: 'custom',
           retain_raw_streams: true,
           embed_cover: true,
           embed_subtitles: true,
         };
+      }
       if (command === 'selection_submit_tasks') target.__BDL_ARCHIVE_REQUEST__ = args?.request;
       return result;
     };
@@ -2420,8 +2439,9 @@ const installPresetPersistence = async (page: Page) => {
         return saved ? JSON.parse(saved) : defaults;
       }
       if (command === 'settings_update') {
-        localStorage.setItem('fixture-download-settings', JSON.stringify(args?.settings));
-        return args?.settings;
+        const updated = await invoke(command, args);
+        localStorage.setItem('fixture-download-settings', JSON.stringify(updated));
+        return updated;
       }
       if (command === 'selection_submit_tasks') target.__FORMAT_REQUEST__ = args?.request;
       return invoke(command, args);
@@ -2557,8 +2577,9 @@ test('pagination settings save automatic parsing and the selected interval', asy
     const invoke = target.__TAURI_INTERNALS__.invoke;
     target.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === 'settings_update') {
-        target.__RULES__ = (args?.settings as { parse_rules: unknown }).parse_rules;
-        return args?.settings;
+        const updated = await invoke(command, args);
+        target.__RULES__ = (updated as { parse_rules: unknown }).parse_rules;
+        return updated;
       }
       return invoke(command, args);
     };
@@ -2611,8 +2632,9 @@ for (const scenario of ['confirmed', 'first-run', 'save-failure'] as const) {
           }
           if (command === 'settings_update') {
             if (scenario === 'save-failure') throw new Error('Settings are read only');
-            target.__SAVED_PREFERENCES__ = args?.settings;
-            return args?.settings;
+            const updated = await invoke(command, args);
+            target.__SAVED_PREFERENCES__ = updated;
+            return updated;
           }
           return invoke(command, args);
         };
@@ -3158,7 +3180,7 @@ for (const theme of ['light', 'dark'] as const) {
         scheduled_at: null,
         speed_limit_bytes_per_second: null,
         resources: [
-          { id: 'video', intent: 'video', status: 'downloading', current_urls: [], target_path: 'downloads/test.m4s' },
+          { id: 'video', intent: 'video', status: 'downloading', target_path: 'downloads/test.m4s' },
         ],
       };
       target.__TAURI_INTERNALS__.invoke = async (command, args) => {

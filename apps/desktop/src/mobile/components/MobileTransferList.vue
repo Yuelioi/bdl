@@ -47,7 +47,7 @@ const artwork = (taskId: string) => {
   if (!task) return;
   return task.refresh_intent?.cover_url ??
     (task.refresh_intent ? parts.value.get(task.refresh_intent.cid)?.src : undefined) ??
-    task.resources.find((resource) => resource.intent === 'cover')?.current_urls[0];
+    task.resources.find((resource) => resource.intent === 'cover')?.cover_url;
 };
 const offset = ref(0);
 const height = ref(600);

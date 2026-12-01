@@ -13,6 +13,7 @@ mod parse_pacing;
 mod parse_session;
 pub mod preparation;
 mod queue_coordinator;
+pub mod queue_view;
 mod queue_worker;
 pub mod secure_store;
 pub mod state;

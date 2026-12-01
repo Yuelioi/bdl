@@ -293,7 +293,7 @@ export const accountLibraryList = (request: AccountLibraryRequest) =>
 
 export const settingsGet = () => invokeCommand<SettingsSnapshot>('settings_get')
 
-export const settingsUpdate = (settings: SettingsSnapshot) =>
+export const settingsUpdate = (settings: Record<string, unknown>) =>
   invokeCommand<SettingsSnapshot>('settings_update', { settings })
 
 export const environmentHealth = (request: EnvironmentHealthRequest) =>

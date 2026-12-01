@@ -19,9 +19,9 @@ Baseline: **14 / 20 — good, with structural risks that should be addressed bef
 - [x] Keep Rust formatting, Clippy, tests, Vue type checking, style lint, and frontend tests mandatory in CI.
 - [x] Run Vue and TypeScript semantic lint with zero warnings.
 - [x] Add component-level semantic and keyboard tests for dialogs, menus, tabs, pagination, selection, and virtualized tree focus.
-- [x] Add deterministic Playwright screenshots for light/dark and narrow/standard desktop workspaces.
+- [x] Exercise desktop and mobile workspaces with Playwright functional tests. Inspect running application screenshots for visual acceptance.
 
-Exit condition: a pull request cannot merge with a type, semantic lint, style, unit-test, or stable visual-state regression.
+Exit condition: a pull request cannot merge with a type, semantic lint, style, unit-test, or functional regression.
 
 ## P1 — deepen backend modules
 

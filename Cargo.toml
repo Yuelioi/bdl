@@ -28,7 +28,7 @@ futures = "0.3"
 flate2 = "1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "cookies", "gzip", "deflate", "brotli"] }
-rusqlite = { version = "0.32", features = ["bundled", "chrono"] }
+rusqlite = { version = "0.43", features = ["bundled", "chrono", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

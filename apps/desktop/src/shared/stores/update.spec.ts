@@ -1,3 +1,5 @@
+import { version as packageVersion } from '../../../package.json'
+import { fillMissingDefaults } from '../utils/settingsDefaults'
 import { distributionUpdate, checkUpdate, openUpdateDownload } from '../api/updateSources'
 vi.mock('../api/updateSources', async (original) => ({ ...await original<object>(), distributionUpdate: vi.fn(), checkUpdate: vi.fn(), openUpdateDownload: vi.fn() }))
 import { useSettingsStore } from './settings'
@@ -22,7 +24,7 @@ describe('update preferences', () => {
     setActivePinia(createPinia())
     const settings = useSettingsStore()
     settings.loaded = true
-    vi.mocked(settingsUpdate).mockImplementation(async (value) => value)
+    vi.mocked(settingsUpdate).mockImplementation(async (changes) => fillMissingDefaults(useSettingsStore().saved, changes))
     check.mockReset().mockResolvedValue(null)
     relaunch.mockReset()
     vi.mocked(openUpdateDownload).mockReset().mockResolvedValue(undefined)
@@ -30,6 +32,7 @@ describe('update preferences', () => {
 
   it('does not check automatically by default', async () => {
     const update = useUpdateStore()
+    expect(update.currentVersion).toBe(packageVersion)
     await update.initialize()
     expect(update.autoCheck).toBe(false)
     expect(check).not.toHaveBeenCalled()

@@ -1,4 +1,5 @@
 import { getVersion } from '@tauri-apps/api/app'
+import { version as packageVersion } from '../../../package.json'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { defineStore } from 'pinia'
 
@@ -20,7 +21,7 @@ export const useUpdateStore = defineStore('update', {
     warning: null as string | null,
     android: false,
     packageUrl: null as string | null,
-    currentVersion: '0.1.0',
+    currentVersion: packageVersion,
     autoCheck: false,
     checking: false,
     openingQuark: false,

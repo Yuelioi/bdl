@@ -89,7 +89,7 @@ export function completedTaskForMedia(media: MediaIdentity, tasks: DownloadTask[
   );
 }
 
-function matchesCompletedPart(media: MediaIdentity, part: DownloadTask): boolean {
+function matchesCompletedPart(media: MediaIdentity, part: Pick<DownloadTask, 'output_path' | 'refresh_intent'>): boolean {
   if (!part.output_path || !part.refresh_intent) return false;
   const intent = part.refresh_intent;
   if (!media.wholePost && media.part.cid != null && intent.cid !== media.part.cid) return false;

@@ -101,21 +101,15 @@ describe('queue stage progress', () => {
         id: 'resource:video',
         kind: 'video',
         intent: 'video',
-        current_urls: [],
-        headers: [],
         status: 'completed',
         target_path: 'downloads/video.m4s',
-        temp_path: 'downloads/video.m4s.part',
       },
       {
         id: 'resource:audio',
         kind: 'audio',
         intent: 'audio',
-        current_urls: [],
-        headers: [],
         status: 'downloading',
         target_path: 'downloads/audio.m4s',
-        temp_path: 'downloads/audio.m4s.part',
       },
     ]
     queue.applyProgress({

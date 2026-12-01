@@ -376,7 +376,7 @@ export const useQueueStore = defineStore('queue', {
         : task.resources.length ? completed / task.resources.length : 0
       const post = task.media_selection?.post
       if (!post) return Math.round(fraction * 100)
-      const processed = post.total - post.pending.length - (post.replay?.length ?? 0) - 1
+      const processed = post.total - post.remaining - 1
       return Math.min(99, Math.round((processed + fraction) / post.total * 100))
     },
     taskTransferProgress(taskId: string): TransferProgressSnapshot | null {

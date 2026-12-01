@@ -1,3 +1,4 @@
+import { fillMissingDefaults } from '../utils/settingsDefaults'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -159,26 +160,13 @@ describe('settings defaults', () => {
     check(defaults)
   })
 
-  it('keeps explicit choices when loading a partial configuration without a version', () => {
+  it('preserves the naming version and retry count returned by the settings service', () => {
     setActivePinia(createPinia())
     const store = useSettingsStore()
-    const partial = {
-      naming_template: '{title}/{title} - P{part_index} - {part_title}.{ext}',
-      quality: '80', codec: 'hevc', segment_count: 1, retry_count: 0,
-      auto_refresh_expired_urls: false, archive_assets: { cover: false },
-      parse_rules: { interval_seconds: 2 }, media_preferences: { video: [] },
-    }
-    store.apply(partial as unknown as Parameters<typeof store.apply>[0])
-    expect(store.saved).toMatchObject({ ...partial, naming_template: '{group}/{parent}/{title}', naming_template_version: 2 })
-    expect(store.saved.parse_rules).toEqual({ interval_seconds: 2, auto_parse: false })
-    expect(store.saved.archive_assets.subtitles).toBe(true)
-    expect(store.saved.media_preferences.audio).toEqual([])
-    const personal = { id: 'mine', name: '我的命名', template: partial.naming_template }
-    store.apply({ ...store.saved, naming_template: personal.template, settings_schema_version: 2, naming_presets: [personal] })
-    expect(store.saved.naming_template).toBe(personal.template)
-    expect(store.saved.naming_presets).toEqual([{ ...personal, template_version: 1 }])
-    store.apply({ ...store.saved, settings_schema_version: 2, naming_template: '{title}.{ext}' })
-    expect(store.saved.naming_template).toBe('{title}')
+    const snapshot = { ...store.saved, naming_template: '{title}.{ext}', naming_template_version: 1 as const, retry_count: 2 }
+    store.apply(snapshot)
+    expect(store.saved).toEqual(snapshot)
+    expect(store.draft).toEqual(snapshot)
   })
 
   it('defaults name collisions to skipping an existing final output', () => {
@@ -327,7 +315,7 @@ describe('direct attachment choices and media output', () => {
     const store = useSettingsStore()
     store.loaded = true
     store.draft.naming_template = '{bvid}.{ext}'
-    mockedSettingsUpdate.mockImplementation(async (value) => value)
+    mockedSettingsUpdate.mockImplementation(async (changes) => fillMissingDefaults(useSettingsStore().saved, changes))
     await store.saveAppPreferences({ media_mode: 'audio_only', audio_output_format: 'mp3', subtitle_format: 'ass', danmaku_format })
     expect(store.saved.media_mode).toBe('audio_only')
     expect(store.saved.audio_output_format).toBe('mp3')
@@ -383,7 +371,7 @@ describe('native app preferences', () => {
     const store = useSettingsStore()
     store.loaded = true
     store.draft.download_dir = 'unsaved-directory'
-    mockedSettingsUpdate.mockImplementation(async (value) => value)
+    mockedSettingsUpdate.mockImplementation(async (changes) => fillMissingDefaults(useSettingsStore().saved, changes))
     await Promise.all([
       store.saveAppPreferences({ usage_notice_acknowledged: true }),
       store.saveAppPreferences({ theme_preference: 'dark' }),
@@ -397,7 +385,12 @@ describe('native app preferences', () => {
     const store = useSettingsStore()
     store.loaded = true
     store.draft.download_dir = 'D:/Videos'
-    mockedSettingsUpdate.mockImplementation(async (value) => value)
+    let backend = { ...store.saved, concurrent_tasks: 6, parse_rules: { auto_parse: true, interval_seconds: 1 } }
+    store.draft.parse_rules.interval_seconds = 3
+    mockedSettingsUpdate.mockImplementation(async (changes) => {
+      backend = fillMissingDefaults(backend, changes)
+      return backend
+    })
     mockedEnvironmentHealth.mockResolvedValue(healthSnapshot('D:/Videos', 'ready'))
     await Promise.all([
       store.saveAppPreferences({ usage_notice_acknowledged: true }),
@@ -405,6 +398,9 @@ describe('native app preferences', () => {
       store.saveAppPreferences({ theme_preference: 'dark' }),
     ])
     expect(store.saved).toMatchObject({ usage_notice_acknowledged: true, theme_preference: 'dark', download_dir: 'D:/Videos' })
+    expect(store.saved.concurrent_tasks).toBe(6)
+    expect(store.saved.parse_rules).toEqual({ auto_parse: true, interval_seconds: 3 })
+    expect(mockedSettingsUpdate).toHaveBeenCalledWith({ download_dir: 'D:/Videos', parse_rules: { interval_seconds: 3 } })
     expect(store.draft).toEqual(store.saved)
   })
   it('does not overwrite unread settings with defaults', async () => {
@@ -418,7 +414,7 @@ describe('native app preferences', () => {
     mockedSettingsUpdate.mockRejectedValueOnce(new Error('read only'))
     expect(await store.saveAppPreferences({ usage_notice_acknowledged: true })).toBe(false)
     expect(store.saved.usage_notice_acknowledged).toBe(false)
-    mockedSettingsUpdate.mockImplementation(async (value) => value)
+    mockedSettingsUpdate.mockImplementation(async (changes) => fillMissingDefaults(useSettingsStore().saved, changes))
     expect(await store.saveAppPreferences({ usage_notice_acknowledged: true })).toBe(true)
   })
 })

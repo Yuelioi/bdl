@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+const port = Number(process.env.BDL_BROWSER_PORT ?? 4173);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid BDL_BROWSER_PORT');
+const baseURL = `http://127.0.0.1:${port}`;
+
 const productionPreview = process.env.BDL_BROWSER_PRODUCTION === '1';
 
 export default defineConfig({
@@ -9,7 +13,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
     locale: 'zh-CN',
@@ -19,9 +23,9 @@ export default defineConfig({
   },
   webServer: {
     command: productionPreview
-      ? 'pnpm exec vite preview --host 127.0.0.1 --port 4173 --strictPort'
-      : 'pnpm dev --host 127.0.0.1 --port 4173',
-    url: 'http://127.0.0.1:4173',
+      ? `pnpm exec vite preview --host 127.0.0.1 --port ${port} --strictPort`
+      : `pnpm dev --host 127.0.0.1 --port ${port} --strictPort`,
+    url: baseURL,
     reuseExistingServer: !process.env.CI && !productionPreview,
     timeout: 120_000,
   },

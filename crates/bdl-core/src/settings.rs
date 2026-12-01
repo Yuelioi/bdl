@@ -202,6 +202,39 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
+    /// Apply the JSON fields edited by a client to the current snapshot.
+    /// Arrays are complete selections and null explicitly clears an optional value.
+    pub fn apply_patch(
+        &mut self,
+        fields: serde_json::Map<String, serde_json::Value>,
+    ) -> BdlResult<()> {
+        fn apply(target: &mut serde_json::Value, patch: serde_json::Value) -> BdlResult<()> {
+            match (target, patch) {
+                (serde_json::Value::Object(current), serde_json::Value::Object(changes)) => {
+                    for (name, change) in changes {
+                        let value = current.get_mut(&name).ok_or_else(|| {
+                            crate::BdlError::InvalidInput {
+                                message: format!("未知设置字段：{name}"),
+                            }
+                        })?;
+                        apply(value, change)?;
+                    }
+                }
+                (current, value) => *current = value,
+            }
+            Ok(())
+        }
+        if fields.contains_key("settings_schema_version") {
+            return Err(crate::BdlError::InvalidInput {
+                message: "设置版本由应用管理。".into(),
+            });
+        }
+        let mut snapshot = serde_json::to_value(&*self)?;
+        apply(&mut snapshot, fields.into())?;
+        *self = serde_json::from_value(snapshot)?;
+        Ok(())
+    }
+
     pub fn normalized(mut self) -> Self {
         // Missing nested fields retain defaults. The v1 proxy setting is migrated
         // below because an empty custom address never meant explicit direct mode.
@@ -294,6 +327,8 @@ impl AppSettings {
             .map(str::trim)
             .filter(|path| !path.is_empty())
             .map(ToOwned::to_owned);
+        self.concurrent_tasks = self.concurrent_tasks.clamp(1, MAX_CONCURRENT_DOWNLOADS);
+        self.retry_count = self.retry_count.min(5);
         self.segment_count = normalize_segment_count(self.segment_count);
         self.global_speed_limit_bytes_per_second = self
             .global_speed_limit_bytes_per_second

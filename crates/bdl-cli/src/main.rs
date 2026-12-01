@@ -509,8 +509,8 @@ async fn download_command(
                     .with_context(|| format!("failed to plan download for {input}"))?;
                 for mut task in tasks {
                     if let Err(error) = fetch_media(&fetcher, &task).await {
-                        if !is_expired_media(&error.to_string()) {
-                            return Err(error);
+                        if error.public_condition().code != ErrorCode::DownloadUrlExpired {
+                            return Err(error.into());
                         }
                         hydrate_part(resolver, &mut tree, g, i, &selected_part_ids[0]).await?;
                         let refreshed = plan_selected_parts(&tree, &selected_part_ids, &options)?;
@@ -626,7 +626,7 @@ async fn hydrate_part(
     Ok(())
 }
 
-async fn fetch_media(fetcher: &ReqwestFetcher, task: &DownloadTask) -> anyhow::Result<()> {
+async fn fetch_media(fetcher: &ReqwestFetcher, task: &DownloadTask) -> bdl_core::BdlResult<()> {
     for resource in &task.resources {
         if matches!(
             resource.intent,
@@ -636,13 +636,6 @@ async fn fetch_media(fetcher: &ReqwestFetcher, task: &DownloadTask) -> anyhow::R
         }
     }
     Ok(())
-}
-
-fn is_expired_media(message: &str) -> bool {
-    !is_source_restriction(message)
-        && ["HTTP 404", "HTTP 410"]
-            .iter()
-            .any(|status| message.contains(status))
 }
 
 async fn load_pages(
@@ -801,15 +794,6 @@ async fn cleanup_raw_media(path: Option<&Path>, output_path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn refresh_only_targets_expired_media_not_restrictions_or_resource_ids() {
-        assert!(is_expired_media("请求资源长度失败: HTTP 404 Not Found"));
-        assert!(is_expired_media("下载请求失败: HTTP 410 Gone"));
-        assert!(!is_expired_media("HTTP 403 Forbidden"));
-        assert!(!is_expired_media("HTTP 429 Too Many Requests"));
-        assert!(!is_expired_media("resource:404 timed out"));
-    }
 
     #[tokio::test]
     async fn resume_completed_part_uses_checkpoint_without_resolving_input() {

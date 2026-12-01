@@ -118,14 +118,6 @@ export interface DocumentTreeDirectory {
   display_name: string;
 }
 
-export type DownloadExportTarget = {
-  kind: 'document_tree';
-  tree_uri: string;
-  relative_path: string;
-  duplicate_naming_strategy: DuplicateNamingStrategy;
-  document_uri: string | null;
-};
-
 export interface DownloadTask {
   id: string;
   title: string;
@@ -134,7 +126,7 @@ export interface DownloadTask {
   completed_at?: string | null;
   resources: DownloadResource[];
   output_path: string;
-  export_target?: DownloadExportTarget | null;
+  export_target?: { relative_path: string } | null;
   refresh_intent: DownloadTaskRefreshIntent | null;
   media_selection: DownloadTaskMediaSelection;
   scheduled_at: string | null;
@@ -195,36 +187,21 @@ export type DownloadTaskRefreshInput =
   | { kind: 'cheese_episode'; ep_id: number };
 
 export interface DownloadTaskMediaSelection {
-  grouped_video?: boolean;
-  post?: { pending: unknown[]; replay?: DownloadTask[]; finished: DownloadTask[]; total: number };
-  owned_document_uris?: string[];
-  preserved_document_uris?: string[];
-  workflow?: DownloadWorkflow | null;
-  artifacts?: DownloadArtifact[];
+  post?: { remaining: number; finished: Pick<DownloadTask, 'output_path' | 'refresh_intent'>[]; total: number };
   video_quality: string;
   audio_quality: string;
   video_codec: string;
   audio_codec?: string | null;
   audio_bandwidth?: number | null;
   container: string;
-  processing?: {
-    retain_raw_streams: boolean;
-    embed_cover: boolean;
-    embed_subtitles: boolean;
-    archive_assets?: SettingsSnapshot['archive_assets'] | null;
-    subtitle_format?: SettingsSnapshot['subtitle_format'] | null;
-    danmaku_format?: SettingsSnapshot['danmaku_format'] | null;
-  } | null;
 }
 
 export interface DownloadResource {
   id: string;
   kind: DownloadResourceKind;
   intent: DownloadResourceIntent;
-  current_urls: string[];
-  headers: HeaderPair[];
+  cover_url?: string;
   target_path: string;
-  temp_path: string;
   status: ResourceStatus;
 }
 
@@ -432,14 +409,6 @@ export interface DownloadPreset {
   name: string;
   workflow: DownloadWorkflow;
 }
-export interface DownloadArtifact {
-  path: string;
-  intent: DownloadResourceIntent | null;
-  resource_id: string | null;
-  original: boolean;
-  document_uri?: string | null;
-}
-
 export interface MaintenanceResult {
   removed_files: number;
   path: string;

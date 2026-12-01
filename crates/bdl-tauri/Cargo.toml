@@ -19,6 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.12.7", features = [] }
 tauri-plugin-opener = "2"
+tempfile = "3"
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

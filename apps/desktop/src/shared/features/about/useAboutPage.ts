@@ -1,12 +1,11 @@
-import { ref } from 'vue';
-import { getVersion } from '@tauri-apps/api/app';
-import { onMounted } from 'vue';
+import { storeToRefs } from 'pinia';
+import { useUpdateStore } from '../../stores/update';
 import { openExternalUrl } from '../../api/tauri';
 import { useUiStore } from '../../stores/ui';
 
 export function useAboutPage() {
   const ui = useUiStore();
-  const version = ref('0.1.0');
+  const { currentVersion: version } = storeToRefs(useUpdateStore());
   const links = [
     {
       label: 'GitHub 仓库',
@@ -34,12 +33,5 @@ export function useAboutPage() {
       ui.pushToast(error instanceof Error ? error.message : String(error), 'danger');
     }
   };
-  onMounted(async () => {
-    try {
-      version.value = await getVersion();
-    } catch {
-      // The package version remains available in browser-only previews.
-    }
-  });
   return { version, links, openLink };
 }

@@ -12,14 +12,14 @@ use tokio::sync::{Notify, Semaphore, SemaphorePermit};
 use tokio::time::Instant;
 
 use crate::commands::{
-    CommandResult, DownloadRuntimeOptions, concurrent_tasks, emit_queue_log,
-    publish_download_result, queue_task_launch_context, run_download_task,
+    CommandResult, DownloadRuntimeOptions, emit_queue_log, publish_download_result,
+    queue_task_launch_context, run_download_task,
 };
 use crate::events;
 use crate::state::{AppState, SettingsSnapshot};
-use crate::task_failure::{recent_auto_refresh_attempt_count, should_refresh_media_url};
+use crate::task_failure::should_refresh_media_url;
 
-const MAX_AUTO_REFRESH_ATTEMPTS: usize = 3;
+const MAX_AUTO_REFRESH_ATTEMPTS: u8 = 3;
 const CONCURRENT_POST_PROCESSING: usize = 1;
 
 struct QueueSlots<'a> {
@@ -164,7 +164,7 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
     let result = async {
         loop {
             let current_settings = state.settings()?;
-            slots.set_download_limit(concurrent_tasks(&current_settings));
+            slots.set_download_limit(current_settings.concurrent_tasks);
             let mut start_wakeup = state
                 .queue_start_deadline()?
                 .filter(|deadline| *deadline > Instant::now());
@@ -198,7 +198,7 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                 let launch =
                     queue_task_launch_context(state.settings()?, task.speed_limit_bytes_per_second);
 
-                events::emit(app, events::QUEUE_TASK_UPDATED, &task)?;
+                events::task_updated(app, &task)?;
                 let message = if task.status == TaskStatus::Parsing {
                     "正在获取下载地址"
                 } else {
@@ -479,7 +479,7 @@ async fn handle_download_outcome(
         }
         Ok(TaskStatus::Completed) => {
             let completed = state.task_snapshot(&task.id)?;
-            events::emit(app, events::QUEUE_TASK_UPDATED, &completed)?;
+            events::task_updated(app, &completed)?;
             crate::commands::persist_queue_log(
                 app,
                 state,
@@ -493,21 +493,25 @@ async fn handle_download_outcome(
             )?;
         }
         _ => {
-            let auto_refresh_attempts = state
-                .task_logs(&task.id, 50)
-                .map(|logs| recent_auto_refresh_attempt_count(&logs))
-                .unwrap_or_default();
             let mut stage = "task";
-            if settings.auto_refresh_expired_urls
-                && matches!(state.task_status(&task.id), Ok(TaskStatus::Downloading))
+            let attempt = if settings.auto_refresh_expired_urls
                 && error
                     .problem
                     .as_ref()
                     .is_some_and(|problem| should_refresh_media_url(problem.condition.code))
-                && auto_refresh_attempts < MAX_AUTO_REFRESH_ATTEMPTS
-                && state.task_snapshot(&task.id)?.can_resolve_media_urls()
             {
-                let attempt = auto_refresh_attempts + 1;
+                match state.reserve_url_refresh(&task.id, cancel_token, MAX_AUTO_REFRESH_ATTEMPTS) {
+                    Ok(attempt) => attempt,
+                    Err(cause) => {
+                        stage = "reserve_url_refresh";
+                        error = cause.into();
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            if let Some(attempt) = attempt {
                 crate::commands::persist_queue_log(
                     app,
                     state,
@@ -539,7 +543,7 @@ async fn handle_download_outcome(
                             cancel_token,
                             None,
                         )? {
-                            events::emit(app, events::QUEUE_TASK_UPDATED, &retried)?;
+                            events::task_updated(app, &retried)?;
                         }
                         return Ok(());
                     }
@@ -558,7 +562,7 @@ async fn handle_download_outcome(
                 Some(&entry),
             )? {
                 events::emit(app, events::QUEUE_LOG_APPENDED, &entry)?;
-                events::emit(app, events::QUEUE_TASK_UPDATED, &failed)?;
+                events::task_updated(app, &failed)?;
             }
         }
     }

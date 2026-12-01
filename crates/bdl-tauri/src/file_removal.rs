@@ -2314,9 +2314,13 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         for full in [false, true] {
             let fixture = Fixture::new();
-            let mut settings = fixture.state.settings().unwrap();
-            settings.startup_auto_recovery = true;
-            fixture.state.update_settings(settings).unwrap();
+            fixture
+                .state
+                .edit_settings(|settings| {
+                    settings.startup_auto_recovery = true;
+                    Ok(())
+                })
+                .unwrap();
             let task = fixture.task("partial");
             fixture.insert(vec![task.clone()]);
             write(&task.output_path);

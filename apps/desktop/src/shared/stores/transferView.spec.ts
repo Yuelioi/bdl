@@ -112,11 +112,8 @@ describe('active transfer stages', () => {
         id: `resource:${intent}`,
         kind: intent === 'video' ? 'video' : 'audio',
         intent,
-        current_urls: ['https://example.com/media'],
-        headers: [],
         status: 'downloading',
         target_path: `downloads/${intent}`,
-        temp_path: `downloads/${intent}.part`,
       },
     ],
   })
@@ -178,11 +175,8 @@ describe('completed transfer task warnings', () => {
         id: 'resource:cover',
         kind: 'asset',
         intent: 'cover',
-        current_urls: [],
-        headers: [],
         status: 'failed',
         target_path: 'downloads/cover.jpg',
-        temp_path: 'downloads/cover.jpg.part',
       },
     ]
 

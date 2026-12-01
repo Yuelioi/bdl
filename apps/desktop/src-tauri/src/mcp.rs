@@ -10,12 +10,13 @@ use std::time::Duration;
 
 use bdl_core::account::AccountLibraryFolderKind;
 use bdl_core::model::NormalizedSourceTree;
-use bdl_core::queue::{DownloadTask, DuplicateTaskPolicy, TaskStatus};
+use bdl_core::queue::{DuplicateTaskPolicy, TaskStatus};
 use bdl_core::settings::{MAX_CONCURRENT_DOWNLOADS, validate_speed_limit};
 use bdl_core::{BdlError, BdlResult};
 use bdl_tauri::commands::{
     SelectionCreateTasksRequest, queue_pause, queue_resume, queue_retry, selection_create_tasks,
 };
+use bdl_tauri::queue_view::TaskOverview;
 use bdl_tauri::state::{AppState, SettingsSnapshot};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
@@ -625,7 +626,7 @@ async fn download(app: &AppHandle, args: &Value) -> Result<Value, String> {
     .await
     .map_err(|error| error.message)?;
     Ok(json!({
-        "created": result.created.into_iter().map(task_summary).collect::<Vec<_>>(),
+        "created": result.created.iter().map(TaskOverview::from).map(task_summary).collect::<Vec<_>>(),
         "existing": result.duplicates.into_iter().map(|task| json!({ "id": task.existing_task_id, "title": task.title, "status": task.existing_status })).collect::<Vec<_>>(),
         "skipped_existing": result.skipped_existing
     }))
@@ -778,7 +779,7 @@ fn queue(app: &AppHandle, args: &Value) -> Result<Value, String> {
     let offset = ((page - 1) as usize).saturating_mul(page_size as usize);
     let tasks: Vec<_> = app
         .state::<AppState>()
-        .queue_snapshot()
+        .queue_overviews()
         .map_err(|error| error.to_string())?
         .into_iter()
         .filter(|task| args.status.is_none_or(|status| task.status == status))
@@ -803,7 +804,7 @@ fn task_status(app: &AppHandle, args: &Value) -> Result<Value, String> {
     let ids: std::collections::HashSet<_> = args.task_ids.iter().collect();
     let tasks = app
         .state::<AppState>()
-        .queue_snapshot()
+        .queue_overviews()
         .map_err(|error| error.to_string())?;
     Ok(
         json!({ "tasks": tasks.into_iter().filter(|task| ids.contains(&task.id)).map(task_summary).collect::<Vec<_>>() }),
@@ -828,10 +829,12 @@ fn task_action(app: &AppHandle, args: &Value) -> Result<Value, String> {
         (TaskAction::Retry, TaskStatus::Failed) => queue_retry(app.clone(), state, args.task_id),
         _ => return Err("任务当前状态不支持这项操作。".into()),
     };
-    result.map(task_summary).map_err(|error| error.message)
+    result
+        .map(|task| task_summary(task.overview))
+        .map_err(|error| error.message)
 }
 
-fn task_summary(task: DownloadTask) -> Value {
+fn task_summary(task: TaskOverview) -> Value {
     let output_path = (task.status == TaskStatus::Completed && task.output_path.is_file())
         .then_some(task.output_path);
     json!({ "id": task.id, "title": task.title, "status": task.status, "output_path": output_path })

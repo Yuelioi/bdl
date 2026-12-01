@@ -606,9 +606,15 @@ pub(crate) async fn publish(
     result: &SelectionCreateTasksResult,
 ) {
     if !result.created.is_empty() {
-        if let Err(error) =
-            crate::events::emit(app, crate::events::QUEUE_TASKS_ADDED, &result.created)
-        {
+        if let Err(error) = crate::events::emit(
+            app,
+            crate::events::QUEUE_TASKS_ADDED,
+            &result
+                .created
+                .iter()
+                .map(crate::queue_view::QueueTaskSnapshot::from)
+                .collect::<Vec<_>>(),
+        ) {
             crate::commands::report_runtime_error(app, state, "publish_prepared_task", error).await;
         }
         // Claim download protection before the preparation lease is released.

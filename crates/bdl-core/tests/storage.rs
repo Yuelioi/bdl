@@ -91,9 +91,23 @@ fn task_storage_reloads_task_with_resources_after_reopen() -> BdlResult<()> {
     };
     assert_eq!(disk_status()?, r#""downloading""#);
     db.execute("UPDATE tasks SET status = ?1", [r#""mux_queued""#])?;
+    // Reopen an old database with one recorded refresh after its last manual retry.
+    db.execute_batch("ALTER TABLE tasks DROP COLUMN auto_refresh_attempts")?;
+    for message in ["自动刷新过期链接", "重试任务", "自动刷新过期链接（1/3）"]
+    {
+        db.execute(
+            "INSERT INTO task_logs(task_id, level, message, created_at) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![queued.id, r#""warning""#, message, Utc::now().to_rfc3339()],
+        )?;
+    }
     drop(db);
 
-    let restored = TaskStorage::open(&fixture.db_path)?.load_tasks()?;
+    let restored_storage = TaskStorage::open(&fixture.db_path)?;
+    assert_eq!(
+        restored_storage.reserve_url_refresh(&queued.id, 3)?,
+        Some(2)
+    );
+    let restored = restored_storage.load_tasks()?;
     assert_eq!(restored[0].status, TaskStatus::Downloading);
     assert_eq!(restored[0].resources, queued.resources);
     let db = rusqlite::Connection::open(&fixture.db_path)?;
@@ -226,6 +240,7 @@ fn task_storage_keeps_latest_thousand_logs_per_task() -> BdlResult<()> {
     {
         let mut storage = TaskStorage::open(&fixture.db_path)?;
         storage.save_task(&task)?;
+        assert_eq!(storage.reserve_url_refresh(&task.id, 3)?, Some(1));
         for index in 0..1002 {
             storage.append_task_log(&sample_log(
                 &task.id,
@@ -236,12 +251,18 @@ fn task_storage_keeps_latest_thousand_logs_per_task() -> BdlResult<()> {
         }
     }
 
-    let storage = TaskStorage::open(&fixture.db_path)?;
+    let mut storage = TaskStorage::open(&fixture.db_path)?;
     let logs = storage.load_task_logs(&task.id, 2000)?;
 
     assert_eq!(logs.len(), 1000);
     assert_eq!(logs[0].message, "log 1001");
     assert_eq!(logs[999].message, "log 2");
+    assert_eq!(storage.reserve_url_refresh(&task.id, 3)?, Some(2));
+    assert_eq!(storage.reserve_url_refresh(&task.id, 3)?, Some(3));
+    assert_eq!(storage.reserve_url_refresh(&task.id, 3)?, None);
+    let tasks = std::slice::from_ref(&task);
+    storage.apply_manual_retry(tasks, tasks, tasks)?;
+    assert_eq!(storage.reserve_url_refresh(&task.id, 3)?, Some(1));
     Ok(())
 }
 

@@ -1,3 +1,4 @@
+use crate::queue_view::QueueTaskSnapshot;
 use bdl_core::public_error::ErrorCode;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -96,13 +97,6 @@ pub struct AppState {
     media_mux: MediaMuxBackend,
     task_execution: TaskExecutionBackend,
     _queue_owner: fs::File,
-}
-
-#[derive(serde::Serialize)]
-pub struct QueueTaskSnapshot {
-    #[serde(flatten)]
-    pub task: DownloadTask,
-    pub completed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,100 +368,7 @@ impl AppState {
                 |_| {},
             )
             .await?;
-        if matches!(
-            tree.source.kind,
-            SourceKind::Video | SourceKind::Collection | SourceKind::Series
-        ) {
-            self.remember_downloaded_collections(&tree, &classified)?;
-        }
         Ok(tree)
-    }
-
-    fn remember_downloaded_collections(
-        &self,
-        tree: &NormalizedSourceTree,
-        input: &ClassifiedInput,
-    ) -> BdlResult<()> {
-        let members = tree
-            .groups
-            .iter()
-            .flat_map(|g| &g.items)
-            .filter(|item| {
-                item.is_grouped_video()
-                    || matches!(
-                        tree.source.kind,
-                        SourceKind::Collection | SourceKind::Series
-                    )
-            })
-            .flat_map(|item| &item.parts);
-        let mut bvids = HashSet::new();
-        let mut aids = HashSet::new();
-        for part in members {
-            if let Some(bvid) = &part.bvid {
-                bvids.insert(bvid.as_str());
-            }
-            if let Some(aid) = part.aid {
-                aids.insert(aid);
-            }
-        }
-        if tree.source.kind == SourceKind::Collection {
-            match input {
-                ClassifiedInput::VideoBvid(bvid) => {
-                    bvids.insert(bvid.as_str());
-                }
-                ClassifiedInput::VideoAid(aid) => {
-                    aids.insert(*aid);
-                }
-                _ => {}
-            }
-        }
-        if bvids.is_empty() && aids.is_empty() {
-            return Ok(());
-        }
-        let mut queue = self.queue.lock().map_err(|_| state_poisoned("queue"))?;
-        let mut indices = Vec::new();
-        let mut previous = Vec::new();
-        let mut updated = Vec::new();
-        for (index, task) in queue
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| t.status == TaskStatus::Completed && !t.media_selection.grouped_video)
-        {
-            let matches = match task.refresh_intent.as_ref().map(|i| &i.input) {
-                Some(DownloadTaskRefreshInput::VideoBvid { bvid }) => bvids.contains(bvid.as_str()),
-                Some(DownloadTaskRefreshInput::VideoAid { aid }) => aids.contains(aid),
-                _ => false,
-            };
-            if matches {
-                let mut next = task.clone();
-                next.media_selection.grouped_video = true;
-                indices.push(index);
-                previous.push(task.clone());
-                updated.push(next);
-            }
-        }
-        if !updated.is_empty() {
-            self.persist_queue(&previous, &updated)?;
-            for (index, task) in indices.into_iter().zip(updated) {
-                queue[index] = task;
-            }
-            self.queue_revision.fetch_add(1, Ordering::Release);
-        }
-        Ok(())
-    }
-
-    pub async fn parse_source_all(
-        &self,
-        input: &str,
-        fetch_streams: bool,
-    ) -> BdlResult<NormalizedSourceTree> {
-        let tree = self.parse_source(input, fetch_streams).await?;
-        if tree.source.has_more {
-            self.load_all(tree, None, &uuid::Uuid::new_v4().to_string())
-                .await
-        } else {
-            Ok(tree)
-        }
     }
 
     pub async fn parse_source_for_workspace(
@@ -895,7 +796,11 @@ impl AppState {
             }
             result.updated.push(task.clone());
         }
-        self.persist_queue_edit(&mut queue)?;
+        if retry && !result.updated.is_empty() {
+            self.persist_manual_retry(&mut queue, &result.updated)?;
+        } else {
+            self.persist_queue_edit(&mut queue)?;
+        }
         if matches!(status, TaskStatus::Paused | TaskStatus::Cancelled)
             && !result.updated.is_empty()
         {
@@ -986,8 +891,41 @@ impl AppState {
         reset_task_for_retry(&mut queue[task_index]);
 
         let task = queue[task_index].clone();
-        self.persist_queue_edit(&mut queue)?;
+        self.persist_manual_retry(&mut queue, std::slice::from_ref(&task))?;
         Ok(task)
+    }
+
+    fn persist_manual_retry(
+        &self,
+        queue: &mut QueueEdit<'_>,
+        retried: &[DownloadTask],
+    ) -> BdlResult<()> {
+        self.storage
+            .lock()
+            .map_err(|_| state_poisoned("storage"))?
+            .apply_manual_retry(&queue.current, &queue.next, retried)?;
+        self.install_queue_edit(queue);
+        Ok(())
+    }
+
+    pub(crate) fn reserve_url_refresh(
+        &self,
+        task_id: &str,
+        cancel: &FetchCancelToken,
+        limit: u8,
+    ) -> BdlResult<Option<u8>> {
+        let queue = self.queue.lock().map_err(|_| state_poisoned("queue"))?;
+        if cancel.is_cancelled()
+            || !queue.iter().any(|t| {
+                t.id == task_id && t.status == TaskStatus::Downloading && t.can_resolve_media_urls()
+            })
+        {
+            return Ok(None);
+        }
+        self.storage
+            .lock()
+            .map_err(|_| state_poisoned("storage"))?
+            .reserve_url_refresh(task_id, limit)
     }
 
     pub(crate) fn finish_task_attempt(
@@ -1128,6 +1066,14 @@ impl AppState {
         self.remove_idle_task(task_id)
     }
 
+    pub fn queue_overviews(&self) -> BdlResult<Vec<crate::queue_view::TaskOverview>> {
+        let queue = self.queue.lock().map_err(|_| state_poisoned("queue"))?;
+        Ok(queue
+            .iter()
+            .map(crate::queue_view::TaskOverview::from)
+            .collect())
+    }
+
     pub fn queue_snapshot(&self) -> BdlResult<Vec<DownloadTask>> {
         Ok(self
             .queue
@@ -1137,21 +1083,23 @@ impl AppState {
     }
 
     pub fn queue_snapshot_with_completion(&self) -> BdlResult<Vec<QueueTaskSnapshot>> {
-        let tasks = self.queue_snapshot()?;
+        let tasks = self.queue.lock().map_err(|_| state_poisoned("queue"))?;
         let mut times: HashMap<_, _> = self
             .storage
             .lock()
             .map_err(|_| state_poisoned("storage"))?
             .completed_queue_times()?;
         Ok(tasks
-            .into_iter()
+            .iter()
             .map(|task| {
                 let completed_at = if task.status == TaskStatus::Completed {
                     times.remove(&task.id)
                 } else {
                     None
                 };
-                QueueTaskSnapshot { task, completed_at }
+                let mut view = QueueTaskSnapshot::from(task);
+                view.completed_at = completed_at;
+                view
             })
             .collect())
     }
@@ -1555,13 +1503,6 @@ impl AppState {
             .map_err(|_| state_poisoned("startup_recovery"))?;
         startup_recovery.task_ids.clear();
         Ok(startup_recovery.clone())
-    }
-
-    pub fn update_settings(&self, settings: SettingsSnapshot) -> BdlResult<SettingsSnapshot> {
-        self.edit_settings(move |current| {
-            *current = settings;
-            Ok(())
-        })
     }
 
     pub fn edit_settings(
@@ -2238,12 +2179,18 @@ fn load_settings(path: &PathBuf) -> BdlResult<SettingsSnapshot> {
     }
 }
 
-fn save_settings(path: &PathBuf, settings: &SettingsSnapshot) -> BdlResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    fs::write(path, serde_json::to_string_pretty(settings)?)?;
+fn save_settings(path: &std::path::Path, settings: &SettingsSnapshot) -> BdlResult<()> {
+    let parent = path.parent().expect("settings file has a data directory");
+    fs::create_dir_all(parent).path_context("create_settings_directory", parent)?;
+    let mut file =
+        tempfile::NamedTempFile::new_in(parent).path_context("create_settings_temp", parent)?;
+    serde_json::to_writer_pretty(&mut file, settings)?;
+    file.as_file()
+        .sync_all()
+        .path_context("sync_settings", file.path())?;
+    file.persist(path)
+        .map_err(|error| error.error)
+        .path_context("replace_settings", path)?;
     Ok(())
 }
 
@@ -3527,9 +3474,12 @@ mod tests {
         let active_limiter = state.global_limiter();
 
         for limit in [4, 8, 2] {
-            let mut settings = state.settings().expect("settings should load");
-            settings.global_speed_limit_bytes_per_second = Some(limit);
-            state.update_settings(settings).expect("limit should save");
+            state
+                .edit_settings(|settings| {
+                    settings.global_speed_limit_bytes_per_second = Some(limit);
+                    Ok(())
+                })
+                .unwrap();
             active_limiter.acquire(limit).await;
         }
 
@@ -3543,13 +3493,21 @@ mod tests {
     async fn settings_update_wakes_a_waiting_worker_and_exposes_the_latest_snapshot() {
         let data_dir = temp_state_dir();
         let state = test_state_with_tasks(&data_dir, Vec::new());
-        let mut updated = state.settings().expect("settings should load");
-        updated.concurrent_tasks = 3;
-        updated.ffmpeg_path = Some("C:/tools/ffmpeg.exe".to_owned());
-
         state
-            .update_settings(updated)
-            .expect("settings update should succeed");
+            .edit_settings(|settings| {
+                settings.concurrent_tasks = 3;
+                Ok(())
+            })
+            .unwrap();
+        // A GUI edit made before the concurrency change sends only the field it edited.
+        state
+            .edit_settings(|settings| {
+                settings.apply_patch(serde_json::Map::from_iter([(
+                    "ffmpeg_path".into(),
+                    serde_json::json!("C:/tools/ffmpeg.exe"),
+                )]))
+            })
+            .unwrap();
         tokio::time::timeout(
             std::time::Duration::from_millis(100),
             state.wait_for_queue_change(),
@@ -3560,6 +3518,36 @@ mod tests {
         let latest = state.settings().expect("latest settings should load");
         assert_eq!(latest.concurrent_tasks, 3);
         assert_eq!(latest.ffmpeg_path.as_deref(), Some("C:/tools/ffmpeg.exe"));
+        let persisted = super::load_settings(&state.settings_path).unwrap();
+        assert_eq!(persisted, latest);
+        let invalid = serde_json::Map::from_iter([("settings_schema_version".into(), 1.into())]);
+        assert!(
+            state
+                .edit_settings(|settings| settings.apply_patch(invalid))
+                .is_err()
+        );
+        assert_eq!(super::load_settings(&state.settings_path).unwrap(), latest);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let locked_file = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&state.settings_path)
+                .unwrap();
+            assert!(
+                state
+                    .edit_settings(|settings| {
+                        settings.concurrent_tasks = 9;
+                        Ok(())
+                    })
+                    .is_err()
+            );
+            assert_eq!(super::load_settings(&state.settings_path).unwrap(), latest);
+            assert_eq!(state.settings().unwrap(), latest);
+            drop(locked_file);
+        }
+        drop(state);
         let _ = std::fs::remove_dir_all(data_dir);
     }
 
@@ -4047,14 +4035,16 @@ mod tests {
             .unwrap()
             .completed_at;
         let snapshot = state.queue_snapshot_with_completion().unwrap();
-        assert_eq!(snapshot[0].task.id, "done");
+        assert_eq!(snapshot[0].overview.id, "done");
         assert_eq!(snapshot[0].completed_at.as_ref(), Some(expected));
-        assert_eq!(snapshot[1].task.id, "active");
+        assert_eq!(snapshot[1].overview.id, "active");
         assert!(snapshot[1].completed_at.is_none());
         let serialized = serde_json::to_value(&snapshot[0]).unwrap();
         assert_eq!(serialized["id"], "done");
         assert_eq!(serialized["completed_at"], expected.as_str());
         assert!(serialized.get("task").is_none());
+        assert!(serialized["media_selection"].get("nfo_metadata").is_none());
+        assert!(serialized["media_selection"].get("workflow").is_none());
         drop(state);
         std::fs::remove_dir_all(dir).unwrap();
     }

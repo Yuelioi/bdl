@@ -362,6 +362,7 @@ async fn journal_bulk_failures(state: &AppState, command: &str, result: &mut Bul
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct BulkQueueResult {
+    #[serde(serialize_with = "crate::queue_view::serialize_tasks")]
     pub updated: Vec<DownloadTask>,
     pub removed: Vec<String>,
     pub failed: Vec<BulkQueueFailure>,
@@ -456,8 +457,9 @@ pub struct DuplicateTaskMatch {
     pub existing_status: TaskStatus,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SelectionCreateTasksResult {
+    #[serde(serialize_with = "crate::queue_view::serialize_tasks")]
     pub created: Vec<DownloadTask>,
     pub duplicates: Vec<DuplicateTaskMatch>,
     pub skipped_existing: usize,
@@ -466,6 +468,7 @@ pub struct SelectionCreateTasksResult {
 
 #[derive(Default, Serialize)]
 pub struct BackgroundEnqueueResult {
+    #[serde(serialize_with = "crate::queue_view::serialize_tasks")]
     pub created: Vec<DownloadTask>,
     pub skipped: usize,
     pub processed_part_ids: Vec<String>,
@@ -618,10 +621,10 @@ pub(crate) fn queue_task_launch_context(
     task_speed_limit_bytes_per_second: Option<u64>,
 ) -> QueueTaskLaunchContext {
     let fetch_config = FetchConfig {
-        max_retries: retry_count(&settings),
+        max_retries: settings.retry_count,
         proxy_mode: settings.proxy_mode,
         proxy_url: settings.proxy_url.clone(),
-        segment_count: segment_count(&settings),
+        segment_count: settings.segment_count,
         speed_limit_bytes_per_second: task_speed_limit_bytes_per_second,
     };
     let runtime_options = DownloadRuntimeOptions::from(&settings);
@@ -634,7 +637,6 @@ pub(crate) fn queue_task_launch_context(
 
 #[tauri::command]
 pub async fn parse_create_source(
-    app: AppHandle,
     state: State<'_, AppState>,
     request: ParseCreateSourceRequest,
     operation_id: String,
@@ -648,7 +650,6 @@ pub async fn parse_create_source(
             request.expand_video_collection,
         ))
         .await?;
-    events::emit(&app, events::PARSE_SOURCE_UPDATED, &tree)?;
     Ok(tree)
 }
 
@@ -671,14 +672,12 @@ pub fn parse_progress(
 
 #[tauri::command]
 pub async fn parse_load_more(
-    app: AppHandle,
     state: State<'_, AppState>,
     request: ParseSourcePageRequest,
 ) -> CommandResult<NormalizedSourceTree> {
     let tree = state
         .load_more(request.snapshot, &request.operation_id)
         .await?;
-    events::emit(&app, events::PARSE_SOURCE_UPDATED, &tree)?;
     Ok(tree)
 }
 
@@ -706,20 +705,17 @@ pub async fn parse_load_page(
 
 #[tauri::command]
 pub async fn parse_load_all(
-    app: AppHandle,
     state: State<'_, AppState>,
     request: ParseLoadAllRequest,
 ) -> CommandResult<NormalizedSourceTree> {
     let tree = state
         .load_all(request.snapshot, request.limit, &request.operation_id)
         .await?;
-    events::emit(&app, events::PARSE_SOURCE_UPDATED, &tree)?;
     Ok(tree)
 }
 
 #[tauri::command]
 pub async fn parse_refresh_source(
-    app: AppHandle,
     state: State<'_, AppState>,
     request: ParseSourcePageRequest,
 ) -> CommandResult<NormalizedSourceTree> {
@@ -729,7 +725,6 @@ pub async fn parse_refresh_source(
     let tree = operation
         .run(state.parse_source_for_workspace(&request.snapshot.source.input, false, false))
         .await?;
-    events::emit(&app, events::PARSE_SOURCE_UPDATED, &tree)?;
     Ok(tree)
 }
 
@@ -1102,7 +1097,7 @@ fn apply_media_options(
 pub fn queue_list(
     app: AppHandle,
     state: State<'_, AppState>,
-) -> CommandResult<Vec<crate::state::QueueTaskSnapshot>> {
+) -> CommandResult<Vec<crate::queue_view::QueueTaskSnapshot>> {
     let tasks = state.queue_snapshot_with_completion()?;
     start_queue_worker(&app);
     Ok(tasks)
@@ -1225,8 +1220,8 @@ pub fn queue_pause(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
-) -> CommandResult<DownloadTask> {
-    update_task_status(app, state, &task_id, TaskStatus::Paused)
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
+    update_task_status(app, state, &task_id, TaskStatus::Paused).map(|task| (&task).into())
 }
 
 #[tauri::command]
@@ -1234,8 +1229,8 @@ pub fn queue_resume(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
-) -> CommandResult<DownloadTask> {
-    update_task_status(app, state, &task_id, TaskStatus::Waiting)
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
+    update_task_status(app, state, &task_id, TaskStatus::Waiting).map(|task| (&task).into())
 }
 
 #[tauri::command]
@@ -1243,13 +1238,13 @@ pub fn queue_schedule(
     app: AppHandle,
     state: State<'_, AppState>,
     request: ScheduleTaskRequest,
-) -> CommandResult<DownloadTask> {
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
     let scheduled_at =
         parse_future_schedule(Some(&request.scheduled_at), Utc::now())?.ok_or_else(|| {
             BdlError::classified(ErrorCode::QueueInvalidStartTime, "请选择任务开始时间。")
         })?;
     let task = state.set_task_schedule(&request.task_id, Some(scheduled_at))?;
-    events::emit(&app, events::QUEUE_TASK_UPDATED, &task)?;
+    events::task_updated(&app, &task)?;
     emit_queue_log(
         &app,
         state.inner(),
@@ -1258,7 +1253,7 @@ pub fn queue_schedule(
         &format!("任务已定时至 {}", scheduled_at.to_rfc3339()),
     )?;
     start_queue_worker(&app);
-    Ok(task)
+    Ok((&task).into())
 }
 
 #[tauri::command]
@@ -1266,9 +1261,9 @@ pub fn queue_unschedule(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
-) -> CommandResult<DownloadTask> {
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
     let task = state.set_task_schedule(&task_id, None)?;
-    events::emit(&app, events::QUEUE_TASK_UPDATED, &task)?;
+    events::task_updated(&app, &task)?;
     emit_queue_log(
         &app,
         state.inner(),
@@ -1277,7 +1272,7 @@ pub fn queue_unschedule(
         "已取消定时，任务恢复到队列",
     )?;
     start_queue_worker(&app);
-    Ok(task)
+    Ok((&task).into())
 }
 
 #[tauri::command]
@@ -1285,17 +1280,17 @@ pub fn queue_set_speed_limit(
     app: AppHandle,
     state: State<'_, AppState>,
     request: SpeedLimitTaskRequest,
-) -> CommandResult<DownloadTask> {
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
     let speed_limit = parse_speed_limit(request.speed_limit_bytes_per_second)?;
     let task = state.set_task_speed_limit(&request.task_id, speed_limit)?;
-    events::emit(&app, events::QUEUE_TASK_UPDATED, &task)?;
+    events::task_updated(&app, &task)?;
     let message = speed_limit.map_or_else(
         || "单任务下载限速已取消".to_owned(),
         |limit| format!("单任务下载限速已设为 {limit} B/s"),
     );
     emit_queue_log(&app, state.inner(), &task.id, QueueLogLevel::Info, &message)?;
     start_queue_worker(&app);
-    Ok(task)
+    Ok((&task).into())
 }
 
 #[tauri::command]
@@ -1303,8 +1298,8 @@ pub fn queue_cancel(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
-) -> CommandResult<DownloadTask> {
-    update_task_status(app, state, &task_id, TaskStatus::Cancelled)
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
+    update_task_status(app, state, &task_id, TaskStatus::Cancelled).map(|task| (&task).into())
 }
 
 #[tauri::command]
@@ -1312,8 +1307,8 @@ pub fn queue_retry(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
-) -> CommandResult<DownloadTask> {
-    retry_task(app, state.inner(), &task_id)
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
+    retry_task(app, state.inner(), &task_id).map(|task| (&task).into())
 }
 
 #[tauri::command]
@@ -1321,8 +1316,10 @@ pub async fn queue_refresh_urls_and_retry(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
-) -> CommandResult<DownloadTask> {
-    refresh_urls_and_retry(app, state.inner(), &task_id).await
+) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
+    refresh_urls_and_retry(app, state.inner(), &task_id)
+        .await
+        .map(|task| (&task).into())
 }
 
 #[tauri::command]
@@ -1493,7 +1490,7 @@ async fn refresh_urls_and_retry(
 
 fn retry_task(app: AppHandle, state: &AppState, task_id: &str) -> CommandResult<DownloadTask> {
     let task = state.retry_task(task_id)?;
-    events::emit(&app, events::QUEUE_TASK_UPDATED, &task)?;
+    events::task_updated(&app, &task)?;
     emit_queue_log(&app, state, task_id, QueueLogLevel::Info, "重试任务")?;
     start_queue_worker(&app);
     Ok(task)
@@ -1724,13 +1721,10 @@ pub fn settings_get(state: State<'_, AppState>) -> CommandResult<SettingsSnapsho
 
 #[tauri::command]
 pub fn settings_update(
-    app: AppHandle,
     state: State<'_, AppState>,
-    settings: SettingsSnapshot,
+    settings: serde_json::Map<String, serde_json::Value>,
 ) -> CommandResult<SettingsSnapshot> {
-    let settings = state.update_settings(settings)?;
-    events::emit(&app, events::SETTINGS_UPDATED, &settings)?;
-    Ok(settings)
+    Ok(state.edit_settings(|current| current.apply_patch(settings))?)
 }
 
 #[tauri::command]
@@ -2206,7 +2200,7 @@ fn update_task_status(
         )
         .into());
     }
-    events::emit(&app, events::QUEUE_TASK_UPDATED, &task)?;
+    events::task_updated(&app, &task)?;
     if status.can_start() {
         start_queue_worker(&app);
     }
@@ -2478,7 +2472,7 @@ async fn run_download_task_inner(
 
         let updated =
             state.update_resource_status(&task.id, &resource.id, ResourceStatus::Downloading)?;
-        events::emit(app, events::QUEUE_TASK_UPDATED, &updated)?;
+        events::task_updated(app, &updated)?;
         emit_queue_log(
             app,
             state,
@@ -2504,7 +2498,7 @@ async fn run_download_task_inner(
                 };
                 let updated =
                     state.update_resource_status(&task.id, &resource.id, resource_status)?;
-                events::emit(app, events::QUEUE_TASK_UPDATED, &updated)?;
+                events::task_updated(app, &updated)?;
                 emit_queue_log(
                     app,
                     state,
@@ -2521,7 +2515,7 @@ async fn run_download_task_inner(
                 _ => ResourceStatus::Failed,
             };
             let updated = state.update_resource_status(&task.id, &resource.id, resource_status)?;
-            events::emit(app, events::QUEUE_TASK_UPDATED, &updated)?;
+            events::task_updated(app, &updated)?;
             let mut failure = CommandError::from(error);
             failure.detail = Some(bdl_core::account::redact_diagnostic(&format!(
                 "[stage=download_{} code={}] resource={} target={} temp={}\n{}",
@@ -2537,7 +2531,7 @@ async fn run_download_task_inner(
 
         let updated =
             state.update_resource_status(&task.id, &resource.id, ResourceStatus::Completed)?;
-        events::emit(app, events::QUEUE_TASK_UPDATED, &updated)?;
+        events::task_updated(app, &updated)?;
     }
 
     if !task_should_continue(state, &task.id)? {
@@ -2653,7 +2647,7 @@ async fn begin_post_processing<'a>(
         else {
             return Ok(None);
         };
-        events::emit(app, events::QUEUE_TASK_UPDATED, &waiting)?;
+        events::task_updated(app, &waiting)?;
         let Some(permit) = slots.wait_for_post_process(cancel).await else {
             return Ok(None);
         };
@@ -2664,7 +2658,7 @@ async fn begin_post_processing<'a>(
     else {
         return Ok(None);
     };
-    events::emit(app, events::QUEUE_TASK_UPDATED, &muxing)?;
+    events::task_updated(app, &muxing)?;
     Ok(Some(permit))
 }
 
@@ -2687,7 +2681,7 @@ pub(crate) fn publish_download_result(
     task: &DownloadTask,
     message: &str,
 ) -> CommandResult<()> {
-    events::emit(app, events::QUEUE_TASK_UPDATED, task)?;
+    events::task_updated(app, task)?;
     if task.status != TaskStatus::Completed {
         return Ok(());
     }
@@ -2765,10 +2759,8 @@ async fn export_task_files(
                 snapshot.media_selection.owned_document_uris.clone(),
                 snapshot.media_selection.preserved_document_uris.clone(),
             )?;
-            events::emit(app, events::QUEUE_TASK_UPDATED, &updated).map_err(|error| {
-                BdlError::Platform {
-                    message: error.message,
-                }
+            events::task_updated(app, &updated).map_err(|error| BdlError::Platform {
+                message: error.message,
             })?;
             Ok(())
         })
@@ -2813,7 +2805,7 @@ async fn export_task_files(
         receipt_task.media_selection.owned_document_uris,
         receipt_task.media_selection.preserved_document_uris,
     )?;
-    events::emit(app, events::QUEUE_TASK_UPDATED, &updated)?;
+    events::task_updated(app, &updated)?;
 
     if result.outcome == ExportOutcome::SkippedExisting {
         emit_queue_log(
@@ -2996,7 +2988,7 @@ async fn finalize_archive_assets(
                     &resource.id,
                     ResourceStatus::Completed,
                 )?;
-                events::emit(app, events::QUEUE_TASK_UPDATED, &updated)?;
+                events::task_updated(app, &updated)?;
                 emit_queue_log(app, state, &latest.id, QueueLogLevel::Info, "生成 NFO")?;
             }
             DownloadResourceIntent::Cover
@@ -3009,7 +3001,7 @@ async fn finalize_archive_assets(
                     &resource.id,
                     ResourceStatus::Completed,
                 )?;
-                events::emit(app, events::QUEUE_TASK_UPDATED, &updated)?;
+                events::task_updated(app, &updated)?;
                 emit_queue_log(
                     app,
                     state,
@@ -3165,23 +3157,6 @@ fn queue_log_level_rank(level: QueueLogLevel) -> u8 {
         QueueLogLevel::Info => 1,
         QueueLogLevel::Warning => 2,
         QueueLogLevel::Error => 3,
-    }
-}
-
-pub(crate) fn concurrent_tasks(settings: &SettingsSnapshot) -> usize {
-    settings
-        .concurrent_tasks
-        .clamp(1, bdl_core::settings::MAX_CONCURRENT_DOWNLOADS)
-}
-
-fn retry_count(settings: &SettingsSnapshot) -> usize {
-    settings.retry_count.min(5)
-}
-
-fn segment_count(settings: &SettingsSnapshot) -> usize {
-    match settings.segment_count {
-        1 | 2 | 4 | 8 => settings.segment_count,
-        _ => 1,
     }
 }
 
