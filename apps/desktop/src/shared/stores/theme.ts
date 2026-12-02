@@ -3,6 +3,12 @@ import { defineStore } from 'pinia'
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type EffectiveTheme = Exclude<ThemePreference, 'system'>
 
+export const themeOptions = [
+  { value: 'system', label: '跟随系统', icon: 'i-tabler-device-desktop' },
+  { value: 'light', label: '浅色', icon: 'i-tabler-sun' },
+  { value: 'dark', label: '深色', icon: 'i-tabler-moon' },
+] as const
+
 import { useSettingsStore } from './settings'
 
 type SystemThemeSubscription = {
@@ -40,9 +46,6 @@ export const useThemeStore = defineStore('theme', {
         dark: '深色',
       }
       return labels[state.preference]
-    },
-    icon(): string {
-      return this.effectiveTheme === 'dark' ? 'moon' : 'sun'
     },
   },
   actions: {

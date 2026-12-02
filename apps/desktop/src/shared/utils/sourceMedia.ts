@@ -48,7 +48,9 @@ export function sourceMediaByPart(tree: NormalizedSourceTree, fallbackOwner?: st
   );
 }
 
-export interface VideoRequest { url: string; action: 'video' | 'collection' }
+export type VideoRequest =
+  | { url: string; action: 'video' }
+  | { url: string; action: 'collection'; section?: string };
 export type ContentType = '单集' | '合集' | '系列';
 
 export function contentType(tree?: NormalizedSourceTree | null): ContentType | undefined {

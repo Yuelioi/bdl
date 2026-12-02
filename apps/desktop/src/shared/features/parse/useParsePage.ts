@@ -17,8 +17,13 @@ export function useParsePage() {
   const navigateVideo = (request: VideoRequest) => {
     const parent = parse.activeSourceId;
     if (!parent) return;
-    return openVideo(request, tree => {
+    return openVideo(request, (tree, _url, sectionId) => {
       if (parse.activeSourceId !== parent || tree.source.id === parent) return;
+      const previous = navigationStack.value.at(-1);
+      if (previous?.sourceId === tree.source.id && previous.section?.id === sectionId) {
+        returnToInput();
+        return;
+      }
       navigationStack.value.push(parse.rememberDetail(parent));
       parse.openDetail(tree);
       parse.autoParsePages(tree.source.id);

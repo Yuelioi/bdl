@@ -38,11 +38,12 @@ import { isSingleVideoInput } from '../utils/bilibiliLinks'
 import type { InlineNotice, NoticeTone } from './feedback'
 import { NOTICE_CLEAR_DELAY } from './feedback'
 import { buildBatchSelectionBySource, selectedBatchSourceIds, toggleBatchEntrySelection } from './parseBatch'
-import { groupPartIds, hasMultipleCollectionSections } from '../features/parse/collectionSections'
+import { hasMultipleCollectionSections } from '../features/parse/collectionSections'
 import { selectsWholePosts, selectableParts } from '../features/parse/parseResultTree'
 
 
 interface BackgroundParseJob {
+  createdTaskIds: string[]
   sourceId: string
   title: string
   status: 'running' | 'stopped' | 'completed' | 'failed'
@@ -63,7 +64,7 @@ interface SourceOutcome {
   detail: string
 }
 
-type SectionView = { id: string; page: number; directorySelection: string[] }
+type SectionView = { id: string; page: number }
 
 export interface DetailLocation {
   sourceId: string
@@ -233,7 +234,7 @@ export const useParseStore = defineStore('parse', {
       return {
         sourceId,
         page: this.resultPageBySource[sourceId] ?? 1,
-        section: section && { ...section, directorySelection: [...section.directorySelection] },
+        section: section && { ...section },
         selected: [...(this.selectionBySource[sourceId] ?? [])],
       }
     },
@@ -569,7 +570,7 @@ export const useParseStore = defineStore('parse', {
       if (!source) return
       const previous = this.backgroundJob?.sourceId === sourceId ? this.backgroundJob : null
       if (retryFailed && !previous?.failures.length) return
-      let job: BackgroundParseJob = previous ?? { sourceId, title: source.source.title, status: 'running', processed: 0, created: 0, skipped: 0, error: null, failures: [], donePartIds: [], options: {} }
+      let job: BackgroundParseJob = previous ?? { sourceId, title: source.source.title, status: 'running', processed: 0, created: 0, createdTaskIds: [], skipped: 0, error: null, failures: [], donePartIds: [], options: {} }
       job.status = 'running'
       job.error = null
       job.detail = undefined
@@ -650,6 +651,7 @@ export const useParseStore = defineStore('parse', {
               this.endOperation(sourceId, operationId)
             }
             useQueueStore().applyCreatedTasks(result.created)
+            job.createdTaskIds.push(...result.created.map(task => task.id))
             job.created += result.created.length
             job.skipped += result.skipped
             const processed = new Set(result.processed_part_ids)
@@ -695,19 +697,11 @@ export const useParseStore = defineStore('parse', {
     enterCollectionSection(sourceId: string, groupId: string) {
       const tree = this.sources[sourceId]
       if (this.activeSourceId !== sourceId || !tree?.groups.some(group => group.id === groupId)) return
-      const selected = new Set(this.activeSelection)
-      const directorySelection = tree.groups.filter(group => {
-        const ids = groupPartIds(group)
-        return ids.length && ids.every(id => selected.has(id))
-      }).map(group => group.id)
-      this.sectionViews[sourceId] = { id: groupId, page: 1, directorySelection }
-      this.clearSelection(sourceId)
+      this.sectionViews[sourceId] = { id: groupId, page: 1 }
     },
     leaveCollectionSection() {
       const id = this.activeSourceId
       if (!id || !this.activeCollectionSection) return false
-      const groups = new Set(this.sectionViews[id].directorySelection)
-      this.selectPartIds(id, this.sources[id].groups.filter(group => groups.has(group.id)).flatMap(groupPartIds), 'replace')
       delete this.sectionViews[id]
       return true
     },
@@ -934,8 +928,10 @@ export const useParseStore = defineStore('parse', {
       const requests = sources.map(source => ({ ...source, request: taskRequest(source.sourceId, source.partIds, options, settings.saved) }))
       const failures: Array<{ message: string; detail: string }> = []
       let submitted = 0
+      const preparations = usePreparationsStore()
+      const batchKey = preparations.startSubmission(requests.length)
       for (const { sourceId, snapshot, request } of requests) {
-        try { await usePreparationsStore().submit(request, snapshot, origin); submitted++ }
+        try { await preparations.submit(request, snapshot, origin, batchKey); submitted++ }
         catch (error) { failures.push({ message: errorMessage(error), detail: commandDiagnostic(error, `操作: 提交下载准备\n提交入口: ${origin}\n来源: ${snapshot.source.title}\n链接: ${snapshot.source.input}\n来源ID: ${sourceId}\n所选分集数: ${request.part_ids.length}\n所选分集: ${request.part_ids.join(', ')}`) }) }
       }
       return { submitted, failures }

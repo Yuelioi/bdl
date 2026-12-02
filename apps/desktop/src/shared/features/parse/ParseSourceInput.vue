@@ -55,7 +55,7 @@ const paste = (event: ClipboardEvent) => {
       v-model="value"
       class="source-input-control"
       aria-label="Bilibili 链接或 BV / AV"
-      placeholder="链接 / BV / AV，每行一个来源"
+      placeholder="每行一个视频链接或 BV / AV，合集或系列请单独解析"
       :rows="3"
       :disabled="busy"
       color="neutral"
@@ -80,7 +80,7 @@ const paste = (event: ClipboardEvent) => {
       @paste="paste"
     />
     <div class="source-input-tools">
-      <div v-if="!mobile" class="source-range">
+      <div class="source-range">
         <USelect
           v-model="mode"
           :items="modeOptions"

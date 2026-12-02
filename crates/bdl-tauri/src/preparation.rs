@@ -15,7 +15,7 @@ use bdl_core::{BdlError, BdlResult};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit, watch};
 
 use crate::commands::{
     BackgroundEnqueueFailure, BackgroundEnqueueResult, CommandError, CommandResult,
@@ -38,6 +38,7 @@ fn preparation_blocking_codes() -> &'static [ErrorCode] {
 pub enum PreparationStatus {
     Queued,
     Preparing,
+    Paused,
     AwaitingConfirmation,
     Completed,
     Failed,
@@ -49,13 +50,14 @@ impl PreparationStatus {
     pub fn active(self) -> bool {
         matches!(
             self,
-            Self::Queued | Self::Preparing | Self::AwaitingConfirmation
+            Self::Queued | Self::Preparing | Self::Paused | Self::AwaitingConfirmation
         )
     }
     fn name(self) -> &'static str {
         match self {
             Self::Queued => "queued",
             Self::Preparing => "preparing",
+            Self::Paused => "paused",
             Self::AwaitingConfirmation => "awaiting_confirmation",
             Self::Completed => "completed",
             Self::Failed => "failed",
@@ -76,6 +78,7 @@ pub struct PreparationJob {
     pub processed: usize,
     pub total: usize,
     pub created: usize,
+    pub created_task_ids: Option<Vec<String>>,
     pub skipped_existing: usize,
     pub duplicates: Vec<DuplicateTaskMatch>,
     pub error: Option<CommandError>,
@@ -103,6 +106,7 @@ struct PendingPlan {
 struct Entry {
     job: PreparationJob,
     token: FetchCancelToken,
+    pause: watch::Sender<bool>,
     plan: Option<PendingPlan>,
 }
 
@@ -145,6 +149,7 @@ impl PreparationRegistry {
                 Entry {
                     job,
                     token: FetchCancelToken::new(),
+                    pause: watch::channel(false).0,
                     plan: None,
                 },
             );
@@ -249,7 +254,7 @@ pub(crate) fn build_input(
 pub(crate) async fn plan_input(
     state: &AppState,
     input: PreparationInput,
-    progress: impl Fn(usize, usize) -> BdlResult<()>,
+    progress: Option<&mut PreparationTurn<'_>>,
 ) -> CommandResult<(Vec<DownloadTask>, usize, PreparationInput)> {
     let (tasks, skipped) = plan_selection(
         state,
@@ -269,7 +274,7 @@ pub(crate) async fn plan_selection(
     selected: &[PartId],
     input: &PreparationInput,
     item_index_offset: usize,
-    progress: impl Fn(usize, usize) -> BdlResult<()>,
+    progress: Option<&mut PreparationTurn<'_>>,
 ) -> BdlResult<(Vec<DownloadTask>, usize)> {
     let (selected, mode) = if tree.source.kind.prepares_list_parts() {
         (
@@ -286,7 +291,7 @@ pub(crate) async fn plan_selection(
             &input.options,
             &input.context,
             mode,
-            &progress,
+            progress,
         )
         .await?;
     let mut tasks = plan_queue_selection(
@@ -325,7 +330,7 @@ pub(crate) async fn plan_background_batch(
             &input.selected,
             input,
             item_index_offset,
-            |_, _| Ok(()),
+            None,
         )
         .await?;
         return Ok((
@@ -378,7 +383,7 @@ pub(crate) async fn plan_background_batch(
                     &selected,
                     input,
                     index.saturating_add(item_index_offset),
-                    |_, _| Ok(()),
+                    None,
                 )
                 .await
             } else {
@@ -438,7 +443,7 @@ pub(crate) async fn materialize_queued_download(
                 &deferred.options,
                 &context,
                 SelectionPreparation::PostDetails,
-                |_, _| Ok(()),
+                None,
             )
             .await?;
         let parts = deferred.post_parts(&details.tree);
@@ -464,7 +469,7 @@ pub(crate) async fn materialize_queued_download(
             &deferred.options,
             &context,
             SelectionPreparation::Refresh,
-            |_, _| Ok(()),
+            None,
         )
         .await?;
     let mut reserved = queued
@@ -559,6 +564,13 @@ fn commit_prepared_job(
     let mut updated = job.clone();
     let outcome = state.enqueue_prepared_tasks(tasks, policy, strategy, &job.id, |outcome| {
         updated.created = outcome.inserted.len();
+        updated.created_task_ids = Some(
+            outcome
+                .inserted
+                .iter()
+                .map(|task| task.id.clone())
+                .collect(),
+        );
         updated.skipped_existing = skipped
             + outcome.skipped_existing
             + if policy == DuplicateTaskPolicy::Skip {
@@ -648,6 +660,7 @@ pub(crate) fn register(
         processed: 0,
         total: input.selected.len(),
         created: 0,
+        created_task_ids: None,
         skipped_existing: 0,
         duplicates: vec![],
         error: None,
@@ -681,6 +694,7 @@ pub(crate) fn register(
             Entry {
                 job: job.clone(),
                 token: token.clone(),
+                pause: watch::channel(false).0,
                 plan: None,
             },
         );
@@ -746,16 +760,81 @@ pub async fn selection_submit_tasks(
     Ok(job)
 }
 
+// A paused batch yields its slot between items while keeping the hydrated tree.
+pub(crate) struct PreparationTurn<'a> {
+    checkpoint_every: usize,
+    registry: &'a PreparationRegistry,
+    id: &'a str,
+    pause: watch::Receiver<bool>,
+    permit: Option<SemaphorePermit<'a>>,
+}
+
+impl PreparationTurn<'_> {
+    pub(crate) async fn progress(
+        &mut self,
+        state: &AppState,
+        processed: usize,
+        total: usize,
+    ) -> BdlResult<()> {
+        let checkpoint_every = self.checkpoint_every;
+        self.with_entry(|entry| {
+            entry.job.status = PreparationStatus::Preparing;
+            entry.job.processed = processed;
+            entry.job.total = total.max(entry.job.total);
+            if processed == 0 || (processed < total && processed.is_multiple_of(checkpoint_every)) {
+                persist(state, &entry.job)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn with_entry<T, E: From<BdlError>>(
+        &mut self,
+        action: impl FnOnce(&mut Entry) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let interrupted =
+            || BdlError::classified(ErrorCode::QueuePreparationInterrupted, "准备任务已结束。");
+        loop {
+            if *self.pause.borrow() {
+                self.permit.take();
+                self.pause
+                    .wait_for(|paused| !*paused)
+                    .await
+                    .map_err(|_| interrupted())?;
+            }
+            if self.permit.is_none() {
+                self.permit = Some(
+                    self.registry
+                        .gate
+                        .acquire()
+                        .await
+                        .map_err(|_| interrupted())?,
+                );
+            }
+            let mut entries = self.registry.entries.lock().unwrap();
+            let entry = entries.get_mut(self.id).ok_or_else(interrupted)?;
+            match entry.job.status {
+                PreparationStatus::Paused => continue,
+                PreparationStatus::Queued | PreparationStatus::Preparing => return action(entry),
+                _ => return Err(interrupted().into()),
+            }
+        }
+    }
+}
+
 pub(crate) async fn run(
     state: &AppState,
     input: PreparationInput,
     token: FetchCancelToken,
 ) -> CommandResult<Option<SelectionCreateTasksResult>> {
     let id = input.context.operation_id.clone();
-    let _permit = tokio::select! {
-        biased;
-        _ = token.cancelled() => return Ok(None),
-        permit = state.preparations.gate.acquire() => permit.map_err(|_| BdlError::classified(ErrorCode::QueuePreparationInterrupted, "准备队列已关闭。"))?,
+    let pause = {
+        let entries = state.preparations.entries.lock().unwrap();
+        let Some(entry) = entries.get(&id) else {
+            return Ok(None);
+        };
+        entry.pause.subscribe()
     };
     let checkpoint_every = input
         .tree
@@ -764,57 +843,43 @@ pub(crate) async fn run(
         .filter_map(|group| group.page.as_ref())
         .find(|page| page.page_size > 0)
         .map_or(20, |page| page.page_size as usize);
-    let progress = |processed: usize, total: usize| {
-        let mut entries = state.preparations.entries.lock().unwrap();
-        if token.is_cancelled() {
-            return Err(BdlError::ParseCancelled {
-                context: format!(
-                    "[stage=task_preparation] job_id={id} cancel_reason=stop_requested"
-                ),
-            });
-        }
-        let entry = entries.get_mut(&id).expect("registered preparation");
-        entry.job.status = PreparationStatus::Preparing;
-        entry.job.processed = processed;
-        entry.job.total = total.max(entry.job.total);
-        // The running UI reads memory. Persist checkpoints and the terminal
-        // result so loading metadata does not write one transaction per item.
-        if processed == 0 || (processed < total && processed.is_multiple_of(checkpoint_every)) {
-            persist(state, &entry.job)?;
-        }
-        Ok(())
+    let mut turn = PreparationTurn {
+        registry: &state.preparations,
+        id: &id,
+        pause,
+        permit: None,
+        checkpoint_every,
     };
-    let (tasks, skipped, input) = tokio::select! {
-        biased;
-        _ = token.cancelled() => return Ok(None),
-        result = plan_input(state, input, progress) => result?,
-    };
-    let result = {
-        let mut entries = state.preparations.entries.lock().unwrap();
-        if token.is_cancelled() {
-            return Ok(None);
-        }
-        let entry = entries.get_mut(&id).expect("registered preparation");
-        state.check_account_revision(input.context.account_revision)?;
-        let result = commit_prepared_job(
-            state,
-            &mut entry.job,
-            tasks.clone(),
-            skipped,
-            input.policy,
-            input.options.duplicate_naming_strategy,
-        )?;
-        if result.requires_confirmation {
-            entry.plan = Some(PendingPlan {
-                tasks,
-                strategy: input.options.duplicate_naming_strategy,
+    let work = async {
+        turn.with_entry(|_| Ok::<_, BdlError>(())).await?;
+        let (tasks, skipped, input) = plan_input(state, input, Some(&mut turn)).await?;
+        turn.with_entry(|entry| {
+            state.check_account_revision(input.context.account_revision)?;
+            let result = commit_prepared_job(
+                state,
+                &mut entry.job,
+                tasks.clone(),
                 skipped,
-                account_revision: input.context.account_revision,
-            });
-        }
-        result
+                input.policy,
+                input.options.duplicate_naming_strategy,
+            )?;
+            if result.requires_confirmation {
+                entry.plan = Some(PendingPlan {
+                    tasks,
+                    strategy: input.options.duplicate_naming_strategy,
+                    skipped,
+                    account_revision: input.context.account_revision,
+                });
+            }
+            Ok(Some(result))
+        })
+        .await
     };
-    Ok(Some(result))
+    tokio::select! {
+        biased;
+        _ = token.cancelled() => Ok(None),
+        result = work => result,
+    }
 }
 
 #[tauri::command]
@@ -827,7 +892,36 @@ pub fn preparation_cancel(state: tauri::State<'_, AppState>, job_id: String) -> 
     state.cancel_preparation(&job_id)
 }
 
+#[tauri::command]
+pub fn preparation_set_paused(
+    state: tauri::State<'_, AppState>,
+    job_id: String,
+    paused: bool,
+) -> CommandResult<()> {
+    state.set_preparation_paused(&job_id, paused)
+}
+
 impl AppState {
+    pub(crate) fn set_preparation_paused(&self, id: &str, paused: bool) -> CommandResult<()> {
+        let mut entries = self.preparations.entries.lock().unwrap();
+        let Some(entry) = entries.get_mut(id) else {
+            return Ok(());
+        };
+        let status = match (entry.job.status, paused) {
+            (PreparationStatus::Queued | PreparationStatus::Preparing, true) => {
+                PreparationStatus::Paused
+            }
+            (PreparationStatus::Paused, false) => PreparationStatus::Queued,
+            _ => return Ok(()),
+        };
+        let mut updated = entry.job.clone();
+        updated.status = status;
+        persist(self, &updated)?;
+        entry.job = updated;
+        entry.pause.send_replace(paused);
+        Ok(())
+    }
+
     pub(crate) fn preparation_jobs(&self) -> Vec<PreparationJob> {
         let mut entries = self.preparations.entries.lock().unwrap();
         let mut terminal = entries

@@ -13,33 +13,5 @@ export const navItems: Array<{ value: AppTab; label: string; description: string
 export const useNavigationStatus = () => {
   const queue = useQueueStore();
   const transferBadgeCount = computed(() => queue.countByFilter('active'));
-  const attentionCount = computed(() => queue.countByFilter('failed'));
-  const scheduledTaskCount = computed(
-    () =>
-      queue.tasks.filter(
-        (task) => task.status === 'waiting' && task.scheduled_at && Date.parse(task.scheduled_at) > Date.now(),
-      ).length,
-  );
-  const queueHealthLabel = computed(() => {
-    if (queue.loading) return '同步队列';
-    if (attentionCount.value > 0) return `${attentionCount.value} 项需处理`;
-    if (scheduledTaskCount.value === transferBadgeCount.value && scheduledTaskCount.value > 0) {
-      return `${scheduledTaskCount.value} 项已定时`;
-    }
-    if (transferBadgeCount.value > 0) return `${transferBadgeCount.value} 项进行中`;
-    return '队列空闲';
-  });
-  const aggregateSpeedLabel = computed(() => {
-    const bytesPerSecond = queue.totalSpeedBytesPerSecond();
-    if (bytesPerSecond <= 0 || !Number.isFinite(bytesPerSecond)) return '0 B/s';
-    const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
-    let value = bytesPerSecond;
-    let unitIndex = 0;
-    while (value >= 1024 && unitIndex < units.length - 1) {
-      value /= 1024;
-      unitIndex += 1;
-    }
-    return `${value >= 100 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
-  });
-  return { transferBadgeCount, attentionCount, queueHealthLabel, aggregateSpeedLabel };
+  return { transferBadgeCount };
 };

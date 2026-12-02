@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { isSingleVideo } from '../../utils/sourceMedia';
+import { contentType, isSingleVideo } from '../../utils/sourceMedia';
 import { commandDiagnostic } from '../../utils/commandDiagnostic';
 import ErrorDetails from '../../ui/ErrorDetails.vue';
-import { open } from '@tauri-apps/plugin-dialog';
 import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
 
 import type { SettingsSnapshot, DocumentTreeDirectory } from '../../api/dto';
@@ -10,19 +9,14 @@ import { mobilePickExportDirectory } from '../../api/tauri';
 import { collectPartIds, useParseStore, type CreateTaskOptions } from '../../stores/parse';
 import { validateNamingTemplate, useSettingsStore } from '../../stores/settings';
 import type { InlineNotice } from '../../stores/feedback';
-import { duplicateNamingOptions } from '../settings/settingsCatalog';
-import NamingPresetSelect from '../settings/NamingPresetSelect.vue';
-import DownloadPresetDialog from '../settings/DownloadPresetDialog.vue';
-import { useUiStore } from '../../stores/ui';
-import PresetSelectActions from '../settings/PresetSelectActions.vue';
 import { isAndroidPlatform, isMobilePlatform } from '../../platform/environment';
-import UiCheckbox from '../../ui/Checkbox.vue';
+import DownloadOptionsFields from './DownloadOptionsFields.vue';
+import type { RunDownloadOptions } from './runDownloadOptions';
+import DownloadSummaryBar from './DownloadSummaryBar.vue';
 import UiButton from '../../ui/Button.vue';
 import UiDialog from '../../ui/Dialog.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
-import UiSelect from '../../ui/Select.vue';
-import UiTextField from '../../ui/TextField.vue';
-import { downloadWorkflowError, workflowExtension, workflowOutputs } from '../../utils/downloadWorkflow';
+import { downloadWorkflowError } from '../../utils/downloadWorkflow';
 import { sourcePartCount } from './parseResultTree';
 import { groupPartIds } from './collectionSections';
 
@@ -56,31 +50,16 @@ const advancedOpen = ref(false);
 const downloadNotice = ref<InlineNotice | null>(null);
 const downloadDir = ref('');
 const documentTreeOutput = ref<DocumentTreeDirectory | null>(null);
-const rememberDocumentTreeOutput = ref(false);
 const downloadPresetId = ref('');
 const selectedPreset = computed(() =>
   settings.saved.download_presets.find((preset) => preset.id === downloadPresetId.value),
 );
-const effectiveOutputExtension = computed(() =>
-  selectedPreset.value ? workflowExtension(selectedPreset.value.workflow) : 'mp4',
-);
-const outputPreview = computed(() => (selectedPreset.value ? workflowOutputs(selectedPreset.value.workflow) : []));
 const defaultsRevision = ref(0);
+const appliedOptions = ref<RunDownloadOptions | null>(null);
 const namingTemplate = ref('');
 const namingVersion = ref<1 | 2>(2);
 const duplicateNamingStrategy = ref<SettingsSnapshot['duplicate_naming_strategy']>('skip_existing');
 const namingError = computed(() => validateNamingTemplate(namingTemplate.value));
-const downloadPresetOpen = ref(false);
-const downloadPresetMode = ref<'create' | 'edit' | 'copy'>('create');
-const openDownloadPreset = (mode: 'create' | 'edit' | 'copy' = 'create') => {
-  downloadPresetMode.value = mode;
-  downloadPresetOpen.value = true;
-};
-const ui = useUiStore();
-const managePresets = () => {
-  downloadDialogOpen.value = false;
-  ui.openPresetSettings('download');
-};
 const sizeEstimate = ref<{ estimated_bytes: number; estimated_parts: number; unknown_streams: number } | null>(null);
 const sizeEstimateLoading = ref(false);
 const sizeEstimateError = ref('');
@@ -97,6 +76,7 @@ watch(activeSectionId, () => {
 const canDownloadAll = computed(() => !parse.isBatch && (activeSectionId.value ? activeSection.value?.items.some(item => item.parts.length)
   : activeSource.value && (activeSource.value.source.has_more || sourcePartCount(activeSource.value) > 0)));
 const singleVideo = computed(() => !parse.isBatch && isSingleVideo(activeSource.value));
+const detailFooter = computed(() => !parse.isBatch && !!contentType(activeSource.value));
 const singlePartIdsBySource = computed(() => {
   const tree = activeSource.value;
   return singleVideo.value && tree ? { [tree.source.id]: collectPartIds(tree) } : undefined;
@@ -140,26 +120,11 @@ const dialogDescription = computed(() => {
   if (singleVideo.value) return title;
   return selectedCount.value ? `${title.length > titleLimit ? title.slice(0, titleLimit) + '…' : title} · ${selectedCount.value} 个视频` : undefined;
 });
-const savedPreset = computed(() =>
-  settings.saved.download_presets.find((preset) => preset.id === settings.saved.selected_download_preset),
-);
-const savedOutput = computed(() =>
-  savedPreset.value ? workflowOutputs(savedPreset.value.workflow).join('、') : '请选择下载预设',
-);
-const savedDirectory = computed(() =>
-  isMobilePlatform()
-    ? settings.saved.document_tree_output?.display_name || '选择导出目录'
-    : settings.saved.download_dir || 'downloads',
-);
 const downloadBusy = computed(() => Boolean(preparing.value) || submitting.value || activeLoading.value || settings.loading ||
   (mobile && Boolean(parse.loadingBySource.__create__)));
 const selectionTitle = computed(() => parse.isBatch ? '批量链接' : activeSection.value?.title ?? activeSource.value?.source.title ?? '');
 const activeLoading = computed(() => (downloadDialogOpen.value ? dialogSourceIds.value : selectedSourceIds.value)
   .some((sourceId) => parse.loadingBySource[sourceId] || (mobile && parse.pacedParsingBySource[sourceId])));
-watch(downloadPresetId, (id) => {
-  if (downloadDialogOpen.value && id && id !== settings.saved.selected_download_preset)
-    void settings.saveAppPreferences({ selected_download_preset: id });
-});
 watch(
   () => settings.saved.download_presets,
   (items) => {
@@ -167,19 +132,6 @@ watch(
       downloadPresetId.value = settings.saved.selected_download_preset;
   },
 );
-watch(
-  () => [settings.saved.naming_template, settings.saved.naming_template_version ?? 2] as const,
-  ([template, version], [previous, previousVersion]) => {
-    if (downloadDialogOpen.value && namingTemplate.value === previous && namingVersion.value === previousVersion) {
-      namingTemplate.value = template;
-      namingVersion.value = version;
-    }
-  },
-);
-watch([namingTemplate, namingVersion], ([template, version]) => {
-  if (downloadDialogOpen.value && (template !== settings.saved.naming_template || version !== settings.saved.naming_template_version) && !validateNamingTemplate(template))
-    void settings.saveAppPreferences({ naming_template: template, naming_template_version: version });
-});
 const presetError = computed(() => {
   const flow = selectedPreset.value?.workflow;
   if (!flow) return '请选择已保存的下载预设';
@@ -237,13 +189,19 @@ const restoreDefaults = () => {
   const defaults = settings.saved;
   downloadDir.value = defaults.download_dir ?? '';
   documentTreeOutput.value = defaults.document_tree_output ? { ...defaults.document_tree_output } : null;
-  rememberDocumentTreeOutput.value = false;
   downloadPresetId.value = defaults.selected_download_preset || defaults.download_presets[0]?.id || '';
   namingTemplate.value = defaults.naming_template;
   namingVersion.value = defaults.naming_template_version ?? 2;
   duplicateNamingStrategy.value = defaults.duplicate_naming_strategy;
 };
 
+watch([() => activeSource.value?.source.id, activeSectionId, () => parse.isBatch ? parse.createGeneration : null], () => { appliedOptions.value = null; });
+const draftOptions = (): RunDownloadOptions => ({
+  downloadDir: downloadDir.value.trim() || 'downloads',
+  downloadPresetId: downloadPresetId.value, namingTemplate: namingTemplate.value,
+  namingVersion: namingVersion.value, duplicateNamingStrategy: duplicateNamingStrategy.value,
+  documentTreeOutput: documentTreeOutput.value,
+});
 const prepareOptions = async (settingsOnly = false) => {
   if (!settingsOnly && dialogSourceIds.value.length === 0) {
     parse.setNotice('请选择要下载的内容', 'warning');
@@ -256,6 +214,15 @@ const prepareOptions = async (settingsOnly = false) => {
     return false;
   }
   restoreDefaults();
+  const applied = appliedOptions.value;
+  if (applied) {
+    downloadDir.value = applied.downloadDir;
+    downloadPresetId.value = applied.downloadPresetId;
+    namingTemplate.value = applied.namingTemplate;
+    namingVersion.value = applied.namingVersion;
+    duplicateNamingStrategy.value = applied.duplicateNamingStrategy;
+    documentTreeOutput.value = applied.documentTreeOutput;
+  }
   downloadNotice.value = null;
   sizeEstimate.value = null;
   sizeEstimateError.value = '';
@@ -275,19 +242,9 @@ const openDialog = async () => {
     preparing.value = null;
   }
 };
-const saveDefaults = async () => {
-  submitting.value = true;
-  try {
-    const saved = await settings.saveAppPreferences({
-      duplicate_naming_strategy: duplicateNamingStrategy.value,
-      ...(mobile ? { document_tree_output: documentTreeOutput.value } : { download_dir: downloadDir.value }),
-    });
-    if (saved) downloadDialogOpen.value = false;
-  } finally { submitting.value = false; }
-};
-
-const updateDownloadDir = (value: string) => {
-  downloadDir.value = value;
+const applyOptions = () => {
+  appliedOptions.value = draftOptions();
+  downloadDialogOpen.value = false;
 };
 
 const submitTasks = async () => {
@@ -311,9 +268,6 @@ const submitTasks = async () => {
   }
   const source = allSource.value;
   if (backgroundUnavailable.value) return;
-  if (isMobilePlatform() && rememberDocumentTreeOutput.value && documentTreeOutput.value) {
-    void settings.saveDefaultDocumentTreeOutput({ ...documentTreeOutput.value });
-  }
   const options: CreateTaskOptions = {
     downloadDir: isMobilePlatform() ? null : downloadDir.value.trim() || 'downloads',
     documentTreeOutput: isMobilePlatform() ? documentTreeOutput.value : null,
@@ -324,6 +278,7 @@ const submitTasks = async () => {
     duplicatePolicy: 'ask',
   };
   if (source && allInBackground.value) {
+    appliedOptions.value = null;
     downloadDialogOpen.value = false;
     void parse.startBackgroundDownload(source.source.id, false, { ...options, duplicatePolicy: 'skip', silent: true });
     return;
@@ -352,6 +307,7 @@ const submitTasks = async () => {
     parse.setNotice('当前没有可加入队列的内容。', 'warning');
     return;
   }
+  appliedOptions.value = null;
   downloadDialogOpen.value = false;
 };
 
@@ -395,7 +351,6 @@ const downloadSaved = async (all = false, overrides?: { presetId: string; direct
     }
     if (sourceId && mobile && !documentTreeOutput.value) {
       await chooseDocumentTreeOutput();
-      rememberDocumentTreeOutput.value = false;
       if (!documentTreeOutput.value || !current()) {
         if (current() && downloadNotice.value) parse.setNotice(downloadNotice.value.message, 'danger', undefined, downloadNotice.value.detail);
         return;
@@ -422,31 +377,10 @@ const downloadSaved = async (all = false, overrides?: { presetId: string; direct
   }
 };
 
-const chooseDownloadDir = async () => {
-  if (isMobilePlatform()) return;
-  try {
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      title: '选择保存目录',
-      defaultPath: downloadDir.value || settings.saved.download_dir || undefined,
-    });
-    if (typeof selected === 'string') {
-      downloadDir.value = selected;
-    }
-  } catch (error) {
-    downloadNotice.value = {
-      message: error instanceof Error ? error.message : String(error),
-      detail: commandDiagnostic(error, '操作: 选择下载目录'),
-      tone: 'warning',
-    };
-  }
-};
-
 const chooseDocumentTreeOutput = async () => {
   try {
     documentTreeOutput.value = await mobilePickExportDirectory();
-    if (!settings.saved.document_tree_output) rememberDocumentTreeOutput.value = true;
+
   } catch (error) {
     downloadNotice.value = {
       message: error instanceof Error ? error.message : String(error),
@@ -460,20 +394,9 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
 </script>
 
 <template>
-  <footer
-    v-if="inline"
-    class="parse-download-summary"
-    :class="{ 'is-mobile': mobile }"
-    aria-label="下载操作"
-  >
-    <div v-if="!mobile" class="download-summary-details">
-      <span class="truncate" :title="savedOutput">{{ savedPreset?.name || '下载预设' }} · {{ savedOutput }}</span>
-      <span v-if="savedDirectory" class="download-summary-directory">
-        <UIcon name="i-tabler-folder" class="size-4 shrink-0" aria-hidden="true" />
-        <span class="truncate" :title="savedDirectory">{{ savedDirectory }}</span>
-      </span>
-    </div>
-    <div class="download-summary-actions">
+  <DownloadSummaryBar v-if="inline" :mobile="mobile" :options="appliedOptions">
+    <div class="download-summary-actions" :class="{ 'detail-footer-actions': detailFooter }">
+      <span v-if="mobile && detailFooter && !singleVideo" class="detail-selected-count">已选 <strong>{{ selectedCount }}</strong> 项</span>
       <UiButton
         class="download-summary-settings"
         variant="secondary"
@@ -483,22 +406,23 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
         @click="openDialog"
       >
         <UIcon name="i-tabler-settings" class="size-4" aria-hidden="true" />
-        下载设置
+        <span :class="{ 'sr-only': mobile && detailFooter }">下载设置</span>
       </UiButton>
       <UiButton
         v-if="pending || canDownloadAll || addingAll"
         class="download-summary-all"
+        :aria-label="singleVideo || preparing || addingAll ? undefined : '全部下载'"
         :size="singleVideo && !mobile ? 'compact' : 'default'"
         :class="{ 'mobile-download-button': mobile }"
-        :variant="singleVideo ? 'primary' : 'secondary'"
+        :variant="singleVideo || (!selectedCount && (!mobile || detailFooter)) ? 'primary' : 'secondary'"
         :disabled="Boolean(preparing) || submitting || addingAll"
         @click="downloadSaved(true)"
       >
         <UIcon v-if="!mobile" :name="singleVideo ? 'i-tabler-download' : 'i-tabler-folder-down'" class="size-4" aria-hidden="true" />
-        {{ addingAll ? '正在添加…' : preparing === 'all' ? '准备中…' : singleVideo ? '下载视频' : '全部下载' }}<span v-if="mobile && !singleVideo && scopeCount != null && !addingAll && !preparing">{{ scopeCount }}</span>
+        {{ addingAll ? '正在添加…' : preparing === 'all' ? '准备中…' : singleVideo ? '下载视频' : '全部下载' }}<span v-if="mobile && !detailFooter && !singleVideo && scopeCount != null && !addingAll && !preparing">{{ scopeCount }}</span>
       </UiButton>
       <UiButton
-        v-if="!singleVideo"
+        v-if="!singleVideo && (!mobile || !detailFooter || selectedCount || !canDownloadAll)"
         :class="['download-summary-submit', { 'mobile-download-button': mobile }]"
         :variant="selectedCount ? 'primary' : 'secondary'"
         :aria-label="`下载所选 (${selectedCount})`"
@@ -506,10 +430,10 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
         @click="downloadSaved()"
       >
         <UIcon v-if="!mobile" name="i-tabler-download" aria-hidden="true" />
-        {{ preparing === 'selected' ? '正在提交…' : selectedCount ? `下载所选 (${selectedCount})` : '下载所选' }}
+        {{ mobile && detailFooter && !preparing ? '下载所选' : preparing === 'selected' ? '正在提交…' : selectedCount ? `下载所选 (${selectedCount})` : '下载所选' }}
       </UiButton>
     </div>
-  </footer>
+  </DownloadSummaryBar>
   <UiDialog
     v-model="downloadDialogOpen"
     :dismissible="!submitting"
@@ -537,73 +461,18 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
           {{ documentTreeOutput ? '更换目录' : '选择目录' }}
         </UiButton>
       </div>
-      <UiCheckbox v-if="mobile && documentTreeOutput && dialogSourceIds.length" v-model="rememberDocumentTreeOutput" label="设为默认保存位置" />
       <UiButton v-if="mobile" variant="ghost" class="planner-advanced-toggle" :aria-expanded="advancedOpen" :disabled="submitting" @click="advancedOpen = !advancedOpen">
         <UIcon name="i-tabler-adjustments-horizontal" class="size-4" aria-hidden="true" />
         更多设置
         <UIcon :name="advancedOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'" class="size-4" aria-hidden="true" />
       </UiButton>
       <div v-show="!mobile || advancedOpen" class="grid content-start gap-4">
-        <div class="grid gap-4">
-          <div class="planner-preset-row">
-            <UiSelect
-              v-model="downloadPresetId"
-              label="下载预设"
-              :options="settings.saved.download_presets.map((preset) => ({ label: preset.name, value: preset.id }))"
-              :disabled="activeLoading || submitting"
-            />
-            <PresetSelectActions
-              manage-label="管理下载预设"
-              :disabled="activeLoading || submitting"
-              :create-disabled="settings.saved.download_presets.length >= 32"
-              @create="openDownloadPreset()"
-              @manage="managePresets"
-            />
-          </div>
-          <div class="planner-output-preview" aria-label="本次输出预览">
-            <strong>将生成</strong>
-            <ul class="m-0 grid list-none gap-1 p-0">
-              <li v-for="item in outputPreview" :key="item">{{ item }}</li>
-            </ul>
-          </div>
-          <div v-if="!isMobilePlatform()" class="directory-row">
-            <UiTextField
-              :model-value="downloadDir"
-              label="保存目录"
-              placeholder="留空时使用 downloads"
-              @update:model-value="updateDownloadDir"
-            />
-            <UiButton variant="secondary" :disabled="activeLoading || submitting" @click="chooseDownloadDir">选择</UiButton>
-          </div>
-          <NamingPresetSelect
-            @manage="downloadDialogOpen = false"
-            :key="defaultsRevision"
-            v-model="namingTemplate"
-            v-model:version="namingVersion"
-            :disabled="activeLoading || submitting"
-            :extension="effectiveOutputExtension"
-          />
-          <UiSelect v-model="duplicateNamingStrategy" label="重名处理" :options="duplicateNamingOptions">
-            <template #hint>
-              <UPopover :content="{ side: 'top', align: 'start', collisionPadding: 16 }">
-                <UButton
-                  icon="i-tabler-help-circle"
-                  aria-label="重名处理说明"
-                  variant="ghost"
-                  color="neutral"
-                  size="xs"
-                  class="planner-help"
-                  :ui="{ leadingIcon: 'size-3.5' }"
-                />
-                <template #content>
-                  <p class="m-0 max-w-64 p-3 text-(length:--font-12) leading-5 text-(--color-muted)">
-                    目标文件已存在时使用此策略；传输记录中的重复任务会另外提示。
-                  </p>
-                </template>
-              </UPopover>
-            </template>
-          </UiSelect>
-        </div>
+        <DownloadOptionsFields
+          :key="defaultsRevision" v-model:download-dir="downloadDir" v-model:download-preset-id="downloadPresetId"
+          v-model:naming-template="namingTemplate" v-model:naming-version="namingVersion" v-model:duplicate-naming-strategy="duplicateNamingStrategy"
+          :disabled="activeLoading || submitting" @manage="downloadDialogOpen = false"
+          @error="(error) => downloadNotice = { tone: 'warning', message: String(error), detail: commandDiagnostic(error, '操作: 选择下载目录') }"
+        />
       </div>
       <UiInlineNotice v-if="presetError || namingError" tone="danger">{{ presetError ?? namingError }}</UiInlineNotice>
     </div>
@@ -616,9 +485,11 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
         <span v-if="!allSourceId && (!mobile || advancedOpen)" class="planner-estimate" title="按媒体轨道码率与时长估算，附加文件大小可能未知。">{{
           sizeEstimateLabel
         }}</span>
-        <UiButton v-if="!dialogSourceIds.length" :disabled="submitting || Boolean(namingError || presetError)" @click="saveDefaults">保存设置</UiButton>
         <UiButton
-          v-else
+          v-if="!allSourceId" :variant="dialogSourceIds.length ? 'secondary' : 'primary'"
+          :disabled="submitting || Boolean(namingError || presetError) || (mobile && !documentTreeOutput)" @click="applyOptions">应用到本次下载</UiButton>
+        <UiButton
+          v-if="dialogSourceIds.length"
           class="planner-confirm"
           :disabled="
             downloadBusy || (!allSourceId && sizeEstimateLoading) || dialogSourceIds.length === 0 || backgroundUnavailable ||
@@ -631,30 +502,10 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
     </template>
   </UiDialog>
 
-  <DownloadPresetDialog
-    v-model="downloadPresetOpen"
-    :mode="downloadPresetMode"
-    :preset-id="downloadPresetId"
-    @saved="
-      (id) => {
-        downloadPresetId = id;
-      }
-    "
-  />
 
 </template>
 
 <style scoped>
-.parse-download-summary {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--color-border);
-}
-
 .download-summary-actions {
   display: flex;
   gap: var(--space-8);
@@ -664,21 +515,6 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
 
 :where(.parse-download-summary:not(.is-mobile)) .download-summary-actions {
   align-items: center;
-}
-
-.download-summary-details {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-  max-width: 25rem;
-  color: var(--color-muted);
-  font-size: var(--font-12);
-}
-
-.download-summary-directory {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
 }
 
 .download-summary-submit {
@@ -696,19 +532,13 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
   height: 1rem;
 }
 
-.download-summary-all.variant-secondary:not(:disabled) {
+:where(.is-mobile) .download-summary-all.variant-secondary:not(:disabled) {
   color: var(--color-accent-strong);
   border-color: var(--color-accent);
 }
 
-.download-summary-all.variant-secondary:hover:not(:disabled) {
+:where(.is-mobile) .download-summary-all.variant-secondary:hover:not(:disabled) {
   background: var(--color-accent-faint);
-}
-
-.parse-download-summary.is-mobile {
-  display: block;
-  container-type: inline-size;
-  padding-block: var(--space-8);
 }
 
 .is-mobile .download-summary-actions {
@@ -788,71 +618,16 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
   background-color: color-mix(in oklab, var(--color-muted) 60%, transparent);
 }
 
-.planner-preset-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--space-8);
-}
-
-.planner-help {
-  min-height: 1.25rem;
-  padding: 0.125rem;
-  border-radius: var(--radius-6);
-}
-
-.planner-output-preview {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-6);
-  background: var(--color-inset);
-  color: var(--color-muted);
-  font-size: var(--font-12);
-}
-
-.planner-output-preview strong {
-  font-weight: 400;
-}
-
-@media (width >= 640px) {
-  .download-options-scroll :deep(.ui-form-field) {
-    display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .download-options-scroll :deep(.field-control) {
-    margin-top: 0;
-    min-width: 0;
-  }
-
-  .planner-output-preview {
-    margin-left: 6rem;
-  }
-}
-
-.directory-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--space-8);
-}
-
 .planner-dialog-footer {
   width: 100%;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.5rem;
 }
 
 .planner-dialog-footer.planner-mobile-footer {
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 
 .planner-confirm {
@@ -879,7 +654,7 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
 
 @media (width <= 600px) {
   .planner-dialog-footer {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
   .planner-restore {
@@ -899,5 +674,30 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
   .restore-short {
     display: inline;
   }
+}
+
+.detail-selected-count {
+  margin-inline-end: auto;
+  color: var(--color-muted);
+  font-size: var(--font-13);
+}
+
+.detail-selected-count strong {
+  color: var(--color-text);
+}
+
+.is-mobile .detail-footer-actions .download-summary-settings {
+  margin-inline-end: 0;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.detail-footer-actions .mobile-download-button {
+  min-width: 0;
+}
+
+.is-mobile .detail-footer-actions .download-summary-all.variant-secondary {
+  width: auto;
+  padding-inline: var(--space-8);
 }
 </style>

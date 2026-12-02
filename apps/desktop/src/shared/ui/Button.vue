@@ -44,12 +44,13 @@ const sizeClass = computed(() => `size-${size}`);
 }
 
 .ui-button.variant-primary {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-primary-button);
+  color: #fff;
+  font-weight: 600;
 }
 
 .ui-button.variant-primary:hover:not(:disabled) {
-  background: var(--color-accent-strong);
+  background: var(--color-primary-button-hover);
 }
 
 .ui-button.variant-secondary {
@@ -73,7 +74,7 @@ const sizeClass = computed(() => `size-${size}`);
 
 .ui-button.variant-danger {
   background: var(--color-danger);
-  color: var(--color-on-accent);
+  color: var(--color-on-danger);
 }
 
 .ui-button.size-compact {

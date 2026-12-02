@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import SettingsTransferDetails from './SettingsTransferDetails.vue';
 import SettingsCard from './SettingsCard.vue';
 import SettingsOutputDefaults from './SettingsOutputDefaults.vue';
+import SettingsDuplicateNaming from './SettingsDuplicateNaming.vue';
 import ParseRulesEditor from './ParseRulesEditor.vue';
 import UiButton from '../../ui/Button.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
-import SettingsEnvironmentSummary from './SettingsEnvironmentSummary.vue';
-import FfmpegDownloadButton from '../../ui/FfmpegDownloadButton.vue';
-import { concurrentTaskOptions, globalSpeedLimitOptions, retryCountOptions, segmentCountOptions, taskStartIntervalOptions } from './settingsCatalog';
+import { concurrentTaskOptions, globalSpeedLimitOptions, retryCountOptions } from './settingsCatalog';
 import type { SettingsForm } from './useSettingsForm';
 
 const { form, desktopPaths = true, group } = defineProps<{
@@ -18,18 +18,9 @@ const { form, desktopPaths = true, group } = defineProps<{
 }>();
 const {
   settings,
-  settingsEnvironmentHealth,
-  draftChecking,
-  draftCheckError,
-  checkDraftEnvironment,
   settingsDownloadDir,
   settingsConcurrentTasks,
-  taskStartInterval,
-  taskStartIntervalError,
-  updateTaskStartInterval,
   settingsRetryCount,
-  settingsSegmentCount,
-  settingsFfmpegPath,
   settingsGlobalSpeedLimitMb,
   settingsGlobalSpeedLimitError,
   updateGlobalSpeedLimit,
@@ -37,19 +28,6 @@ const {
   settingsStartupAutoRecovery,
 } = form;
 const customSpeedSelected = ref(false);
-const customIntervalSelected = ref(false);
-const taskIntervalPreset = computed({
-  get: () => {
-    const value = taskStartInterval.value.trim();
-    return !customIntervalSelected.value && taskStartIntervalOptions.some(option => option.value === value)
-      ? value
-      : 'custom';
-  },
-  set: (value: string) => {
-    customIntervalSelected.value = value === 'custom';
-    if (value !== 'custom') updateTaskStartInterval(value);
-  },
-});
 const speedLimitPreset = computed({
   get: () => {
     if (customSpeedSelected.value) return 'custom';
@@ -68,7 +46,7 @@ const speedLimitPreset = computed({
 
 <template>
   <section class="settings-block">
-    <SettingsCard v-if="group === 'saving'" :title="desktopPaths ? undefined : '保存位置'">
+    <SettingsCard v-if="group === 'saving'" title="保存位置" :framed="desktopPaths" :icon="desktopPaths ? 'i-tabler-folder' : undefined">
       <div v-if="!desktopPaths" class="mobile-directory-row">
         <span>{{ settings.draft.document_tree_output?.display_name ?? '尚未选择目录' }}</span>
         <UiButton
@@ -90,28 +68,15 @@ const speedLimitPreset = computed({
           选择
         </UiButton>
       </div>
+      <SettingsDuplicateNaming v-if="desktopPaths" :form="form" />
     </SettingsCard>
-    <SettingsOutputDefaults v-if="group === 'saving'" :form="form" />
+    <SettingsOutputDefaults v-if="group === 'saving' && !desktopPaths" :form="form" />
     <SettingsCard v-if="group === 'tasks'" title="速度与并发">
       <div class="settings-inline-grid settings-download-options">
         <UiSelect v-model="settingsConcurrentTasks" label="同时下载任务数" :options="concurrentTaskOptions" tall-menu>
           <template #value>{{ settingsConcurrentTasks }}</template>
         </UiSelect>
-        <UiSelect v-model="settingsSegmentCount" label="单任务分段数" :options="segmentCountOptions" />
-      </div>
-      <div class="settings-inline-grid settings-download-options">
-        <div class="grid min-w-0 content-start gap-2">
-          <UiSelect v-model="taskIntervalPreset" label="任务间隔" :options="taskStartIntervalOptions" />
-          <UiTextField
-            v-if="taskIntervalPreset === 'custom'"
-            :model-value="taskStartInterval"
-            label="自定义间隔（秒）"
-            inputmode="numeric"
-            :error="taskStartIntervalError ?? undefined"
-            @update:model-value="updateTaskStartInterval"
-          />
-        </div>
-        <div class="settings-speed-limit grid min-w-0 content-start gap-2">
+        <div class="settings-speed-limit grid min-w-0 content-start gap-2" data-setting="speed-limit">
           <UiSelect v-model="speedLimitPreset" label="下载总限速" :options="globalSpeedLimitOptions" tall-menu />
           <UiTextField
             v-if="speedLimitPreset === 'custom'"
@@ -123,6 +88,7 @@ const speedLimitPreset = computed({
           />
         </div>
       </div>
+      <SettingsTransferDetails v-if="!desktopPaths" :form="form" />
     </SettingsCard>
     <SettingsCard v-if="group === 'tasks'" title="重试与续传">
       <div class="settings-inline-grid settings-download-options">
@@ -146,42 +112,6 @@ const speedLimitPreset = computed({
       </div>
     </SettingsCard>
     <ParseRulesEditor v-if="group === 'links'" v-model="settings.draft.parse_rules" :disabled="settings.loading || settings.saving" />
-    <SettingsCard v-if="desktopPaths && group === 'saving'" id="settings-ffmpeg" tabindex="-1" title="FFmpeg">
-      <div class="directory-row">
-        <UiTextField v-model="settingsFfmpegPath" label="FFmpeg 路径" placeholder="留空时使用系统 FFmpeg" />
-        <UiButton variant="secondary" :disabled="settings.loading || settings.saving" @click="settings.chooseFfmpegPath"
-          >选择</UiButton>
-      </div>
-      <SettingsEnvironmentSummary
-        :health="settingsEnvironmentHealth"
-        :checking="draftChecking"
-        @check="checkDraftEnvironment"
-        @choose-ffmpeg="settings.chooseFfmpegPath"
-        @use-system-ffmpeg="settings.clearFfmpegPath"
-      />
-      <p v-if="draftCheckError" class="settings-error">{{ draftCheckError }}</p>
-      <details class="text-xs leading-5 text-(--color-muted)">
-        <summary
-          class="cursor-pointer rounded-sm text-(--color-text) border border-transparent focus-visible:border-(--color-accent) focus-visible:outline-none"
-        >
-          如何配置 FFmpeg
-        </summary>
-        <div class="mt-3 grid justify-items-start gap-2">
-          <p class="m-0">FFmpeg 用于合并视频与音频、转换格式。可从月离软件站下载适合当前系统的版本。</p>
-          <FfmpegDownloadButton />
-          <ol class="m-0 grid list-decimal gap-2 pl-5">
-            <li>
-              下载后先解压到固定位置。点击“选择”，选中 bin 文件夹内的 ffmpeg.exe 文件（macOS / Linux 为
-              ffmpeg），不要选择文件夹或压缩包。
-            </li>
-            <li>
-              如果已安装 FFmpeg 并加入系统 PATH 环境变量，路径留空即可自动查找。刚修改 PATH 时，请重启 BDL 后再检查。
-            </li>
-            <li>点击下方“重新检查”，显示“就绪”后点击页面上的“保存”。保存后请保留 FFmpeg 文件及其所在目录。</li>
-          </ol>
-        </div>
-      </details>
-    </SettingsCard>
   </section>
 </template>
 

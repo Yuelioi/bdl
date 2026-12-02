@@ -73,7 +73,7 @@ onMounted(() => { void update.loadSources(); });
     </SettingsCard>
 
     <p v-if="!update.android" class="m-0 text-xs leading-5 text-(--color-muted)">
-      应用内安装会校验 BDL 更新签名，并使用「下载代理」中已保存的设置。
+      应用内安装会校验 BDL 更新签名，并使用已保存的下载代理。
     </p>
   </div>
 </template>

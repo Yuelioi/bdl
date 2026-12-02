@@ -54,7 +54,7 @@ defineExpose({
       <UiSelect v-model="selected" label="命名预设" :options="options" :disabled="disabled" />
       <slot name="actions" />
     </div>
-    <p class="m-0 text-xs leading-5 wrap-anywhere text-(--color-muted)">
+    <p class="naming-preview m-0 text-xs leading-5 wrap-anywhere text-(--color-muted)">
       文件名预览：<code>{{ previewTemplate(model, extension, version) }}</code>
     </p>
   </div>
@@ -72,4 +72,5 @@ defineExpose({
 .naming-preset-row.has-actions {
   grid-template-columns: minmax(0, 1fr) auto;
 }
+
 </style>

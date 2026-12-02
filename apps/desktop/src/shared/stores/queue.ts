@@ -399,17 +399,6 @@ export const useQueueStore = defineStore('queue', {
 
       return Math.min(99, Math.round((progress.downloadedBytes / progress.totalBytes) * 100))
     },
-    totalSpeedBytesPerSecond(): number {
-      const activeTaskIds = new Set(this.tasks.filter((task) => task.status === 'downloading').map((task) => task.id))
-
-      return Object.entries(this.progressByTask).reduce((total, [taskId, progress]) => {
-        if (!activeTaskIds.has(taskId)) {
-          return total
-        }
-
-        return total + progress.speedBytesPerSecond
-      }, 0)
-    },
     applyProgress(entry: QueueProgressEntry) {
       const task = this.tasksById.get(entry.task_id)
       if (task?.media_selection?.post && !task.resources.some(resource => resource.id === entry.resource_id)) return

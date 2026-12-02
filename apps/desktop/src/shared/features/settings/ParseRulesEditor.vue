@@ -4,7 +4,7 @@ import UiSelect from '../../ui/Select.vue';
 import SettingsCard from './SettingsCard.vue';
 
 const model = defineModel<ParseRules>({ required: true });
-defineProps<{ disabled: boolean }>();
+defineProps<{ disabled: boolean; icon?: string }>();
 const options = [1, 2, 5, 10, 20, 30, 120].map(seconds => ({
   label: `${seconds} 秒`,
   value: String(seconds),
@@ -12,7 +12,7 @@ const options = [1, 2, 5, 10, 20, 30, 120].map(seconds => ({
 </script>
 
 <template>
-  <SettingsCard title="解析节奏">
+  <SettingsCard title="解析节奏" :icon="icon">
     <label class="settings-toggle-row">
       <span>自动解析<small>打开解析结果或收藏详情时，自动继续到最后一页。</small></span>
       <USwitch

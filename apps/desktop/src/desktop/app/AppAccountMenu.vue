@@ -4,7 +4,6 @@ import { useAccountStore } from '../../shared/stores/account';
 import { useUiStore } from '../../shared/stores/ui';
 import { openExternalUrl } from '../../shared/api/tauri';
 import { bilibiliUserUrl } from '../../shared/utils/bilibiliLinks';
-const { mobile: isMobile = false } = defineProps<{ mobile?: boolean }>();
 const account = useAccountStore();
 const ui = useUiStore();
 const avatarLoadFailed = ref(false);
@@ -48,27 +47,21 @@ watch(
 );
 </script>
 <template>
-  <div class="account-menu" :class="{ 'mobile-account': isMobile }">
-    <UButton
-      variant="ghost"
-      color="neutral"
-      :ui="{ label: 'contents' }"
-      v-if="isMobile && !account.profile.logged_in"
-      class="account-button account-button-login"
-      type="button"
-      aria-label="登录 Bilibili 账号"
-      @click="openLoginDialog"
-    >
-      <UIcon name="i-tabler-user" aria-hidden="true" />
-      <span class="account-name">登录</span>
-    </UButton>
+  <div class="account-menu">
     <UDropdownMenu
-      v-else
       :items="accountMenuItems"
-      :content="{ align: 'end', sideOffset: 6, collisionPadding: 12 }"
+      :content="{ side: 'top', align: 'start', sideOffset: 6, collisionPadding: 8 }"
       :ui="{ content: 'min-w-36' }"
     >
-      <UButton variant="ghost" color="neutral" :ui="{ label: 'contents' }" class="account-button" type="button">
+      <UButton
+        variant="ghost"
+        color="neutral"
+        :ui="{ label: 'contents' }"
+        class="account-button"
+        type="button"
+        :aria-label="account.displayName"
+        :title="account.displayName"
+      >
         <span class="account-avatar" aria-hidden="true">
           <img
             referrerpolicy="no-referrer"
@@ -77,46 +70,60 @@ watch(
             alt=""
             @error="avatarLoadFailed = true"
           />
-          <span v-else>{{ account.avatarLabel }}</span>
+          <span v-else-if="account.profile.logged_in">{{ account.avatarLabel }}</span>
+          <UIcon v-else name="i-tabler-user" class="size-4" aria-hidden="true" />
         </span>
         <span class="account-name">{{ account.displayName }}</span>
-        <UIcon name="i-tabler-chevron-down" class="account-chevron" aria-hidden="true" />
+        <UIcon name="i-tabler-chevron-up" class="account-chevron" aria-hidden="true" />
       </UButton>
     </UDropdownMenu>
   </div>
 </template>
 <style scoped>
 .account-menu {
-  display: flex;
-  align-items: center;
+  flex: none;
+  margin-top: auto;
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-8);
 }
 
 .account-button {
-  height: 30px;
-  display: inline-flex;
+  width: 100%;
+  min-height: 2.625rem;
+  display: flex;
   align-items: center;
-  gap: var(--space-8);
-  border: 1px solid transparent;
-  border-radius: var(--radius-6);
-  background: var(--color-surface);
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-8);
   color: var(--color-nav-text);
-  padding: 0 var(--space-8);
   font-size: var(--font-13);
-  font-weight: 650;
+  font-weight: 500;
 }
 
-.account-button:hover {
+.account-button:hover,
+.account-button[data-state='open'] {
   background: var(--color-nav-raised);
 }
 
+.account-button:focus-visible {
+  outline: 2px solid var(--color-focus-outline);
+  outline-offset: -2px;
+}
+
+.account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .account-avatar {
-  width: 22px;
-  height: 22px;
+  width: 1.75rem;
+  height: 1.75rem;
   flex-shrink: 0;
   display: inline-grid;
   place-items: center;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 50%;
   background: var(--color-accent-soft);
   color: var(--color-accent-strong);
   font-size: var(--font-12);
@@ -130,46 +137,21 @@ watch(
 }
 
 .account-chevron {
-  width: 15px;
-  height: 15px;
-  margin-left: 2px;
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-inline-start: auto;
   color: var(--color-muted);
 }
 
-.mobile-account .account-button {
-  width: var(--height-button);
-  height: var(--height-button);
-  min-height: var(--height-button);
-  flex-shrink: 0;
-  padding: 0;
-  justify-content: center;
-}
+@container side-nav (max-width: 5rem) {
+  .account-button {
+    justify-content: center;
+    padding-inline: 0;
+  }
 
-.mobile-account .account-button-login {
-  width: auto;
-  min-width: 62px;
-  min-height: 36px;
-  height: 36px;
-  border-color: transparent;
-  background: var(--color-accent-soft);
-  color: var(--color-accent-strong);
-  padding: 0 var(--space-10);
-}
-
-.mobile-account .account-chevron {
-  display: none;
-}
-
-.mobile-account .account-name {
-  display: none;
-}
-
-.mobile-account .account-button-login .account-name {
-  display: inline;
-}
-
-@media (width <= 720px) {
-  .account-name {
+  .account-name,
+  .account-chevron {
     display: none;
   }
 }

@@ -81,8 +81,18 @@ pub struct CollectionSectionEpisode {
     pub aid: u64,
 }
 
+impl CollectionSection {
+    pub(super) fn cover_url(&self) -> Option<String> {
+        self.episodes.iter().find_map(|episode| {
+            let pic = episode.arc.as_ref()?.pic.as_deref()?.trim();
+            (!pic.is_empty()).then(|| pic.to_owned())
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct SectionCover {
+    author: Option<SectionAuthor>,
     pub stat: Option<SectionStats>,
     pub pic: Option<String>,
     pub videos: Option<u32>,
@@ -145,7 +155,7 @@ fn episode_info(
         }
     })
 }
-#[derive(serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 struct SectionAuthor {
     mid: u64,
     name: String,
@@ -300,6 +310,9 @@ impl CollectionResolver<BpiCollectionApi> {
                 item.list_structure = multipart_structure(parts);
                 item.owner_avatar_url = avatar;
                 item.collection = Some(crate::model::VideoCollection {
+                    cover_url: tree.source.cover_url.clone(),
+                    section_cover_url: group.section_cover_url.clone(),
+                    section_episode_count: group.section_count,
                     episode: display,
                     episode_count: tree.source.total_count,
                     section_count: Some(
@@ -725,6 +738,9 @@ fn collection_tree_from_page(
                 super::paged::page_item_index(page.request, offset),
             );
             item.collection = Some(crate::model::VideoCollection {
+                cover_url: page.cover_url.clone(),
+                section_cover_url: None,
+                section_episode_count: None,
                 episode: None,
                 episode_count: page.total_count,
                 section_count: (!page.sections.is_empty()).then_some(page.sections.len()),
@@ -792,18 +808,7 @@ fn collection_groups(
         .iter()
         .map(|section| NormalizedGroup {
             section_count: Some(0),
-            section_cover_url: section
-                .episodes
-                .iter()
-                .find_map(|episode| {
-                    episode
-                        .arc
-                        .as_ref()?
-                        .pic
-                        .as_deref()
-                        .filter(|pic| !pic.is_empty())
-                })
-                .map(str::to_owned),
+            section_cover_url: section.cover_url(),
             id: GroupId(format!("group:{source_key}:section:{}", section.id)),
             kind: "collection_section".into(),
             title: source_title(&section.title, || format!("分组 {}", section.id)),
@@ -833,10 +838,19 @@ fn collection_groups(
             .and_then(|part| part.aid)
             .and_then(|aid| membership.get(&aid))
         {
+            if let Some(author) = episode.arc.as_ref().and_then(|arc| arc.author.as_ref()) {
+                item.owner_mid = Some(author.mid);
+                item.owner_name = non_empty(author.name.clone());
+                item.owner_avatar_url = author.face.clone().and_then(non_empty);
+            }
             item.list_structure =
                 multipart_structure(episode.arc.as_ref().and_then(|arc| arc.videos));
             if let Some(collection) = &mut item.collection {
                 collection.section = non_empty(sections[*index].title.trim().to_owned());
+                collection
+                    .section_cover_url
+                    .clone_from(&groups[*index].section_cover_url);
+                collection.section_episode_count = groups[*index].section_count;
                 collection.index = Some(*position);
                 collection.episode = episode_info(
                     episode.title.as_deref(),

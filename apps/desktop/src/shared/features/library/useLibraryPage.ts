@@ -1,5 +1,6 @@
+import type { RunDownloadOptions } from '../parse/runDownloadOptions';
 import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue';
-import type { DocumentTreeDirectory, LibraryBrowseItem, LibraryContentSource, LibraryCategory, NormalizedSourceTree } from '../../api/dto';
+import type { LibraryBrowseItem, LibraryContentSource, LibraryCategory, NormalizedSourceTree } from '../../api/dto';
 import { useVideoNavigation } from '../parse/useVideoNavigation';
 import { mobilePickExportDirectory, parseCreateSource, type ParseCancelReason } from '../../api/tauri';
 import { useAccountStore } from '../../stores/account';
@@ -32,8 +33,29 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   };
   const listVideos = computed(() => library.activeKind === 'watch_later' ? library.watchLaterItems ?? [] :
     library.activeKind === 'history' ? library.activePage?.items ?? [] : []);
+  const runOptions = ref<RunDownloadOptions | null>(null);
+  const optionsOpen = ref(false);
+  const openDownloadSettings = async () => {
+    const settings = useSettingsStore();
+    const epoch = selectionEpoch;
+    await settings.ensureLoaded();
+    if (epoch !== selectionEpoch) return;
+    if (settings.loaded) optionsOpen.value = true;
+    else ui.pushToast('未能读取下载设置', 'danger');
+  };
+  const libraryBatch = ref<{ total: number; processed: number; paused: boolean } | null>(null);
+  let wakeBatch: (() => void) | undefined;
+  const resumeBatch = () => {
+    if (libraryBatch.value) libraryBatch.value.paused = false;
+    wakeBatch?.();
+    wakeBatch = undefined;
+  };
+  const toggleBatchPause = () => {
+    if (libraryBatch.value?.paused) resumeBatch();
+    else if (libraryBatch.value) libraryBatch.value.paused = true;
+  };
   const downloadSelectedVideos = (all = false) => downloadVideos(all ? [...listVideos.value] : [...selectedVideos.value.values()]);
-  const downloadVideos = async (items: LibraryBrowseItem[], presetId?: string, directoryOverride?: DocumentTreeDirectory | null) => {
+  const downloadVideos = async (items: LibraryBrowseItem[]) => {
     if (submitting.value || !items.length) return;
     const settings = useSettingsStore();
     const jobs = usePreparationsStore();
@@ -42,13 +64,17 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     try {
       await settings.ensureLoaded();
       const defaults = settings.saved;
-      let directory = isMobilePlatform() ? (directoryOverride ?? defaults.document_tree_output) : null;
+      const options = runOptions.value;
+      let directory = isMobilePlatform() ? (options?.documentTreeOutput ?? defaults.document_tree_output) : null;
       if (isMobilePlatform() && !directory) {
         directory = await mobilePickExportDirectory();
         if (!directory) return;
       }
       const failures: string[] = [];
+      const batchKey = jobs.startSubmission(items.length);
+      if (items.length > 1) libraryBatch.value = { total: items.length, processed: 0, paused: false };
       for (const item of items) {
+        if (libraryBatch.value?.paused && epoch === selectionEpoch) await new Promise<void>(resolve => { wakeBatch = resolve; });
         if (epoch !== selectionEpoch) return;
         try {
           const tree = await parseCreateSource({ input: item.source_url.replace(/\?p=\d+$/, ''), fetch_streams: false, expand_video_collection: false }, crypto.randomUUID());
@@ -60,21 +86,22 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
             : item.cid ? parts.find(part => part.cid === item.cid) : parts[(item.page_number ?? 1) - 1];
           if (!target) throw new Error('没有找到可下载的视频：' + item.title);
           const request = taskRequest(tree.source.id, [target.id], {
-            documentTreeOutput: directory, downloadPresetId: presetId ?? defaults.selected_download_preset,
+            ...options, documentTreeOutput: directory,
           }, defaults);
-          await jobs.submit(request, tree, 'library');
+          await jobs.submit(request, tree, 'library', batchKey);
           if (epoch === selectionEpoch) selectedVideos.value.delete(item.media_id);
         } catch (error) {
           if (epoch !== selectionEpoch) return;
           selectedVideos.value.set(item.media_id, item);
           failures.push(error instanceof Error ? error.message : String(error));
         }
+        if (libraryBatch.value) libraryBatch.value.processed++;
       }
+      if (!failures.length && selectionEpoch === epoch) runOptions.value = null;
       if (failures.length) ui.pushToast(failures.length === 1 ? failures[0]! : `有 ${failures.length} 个视频添加失败，已保留勾选。`, 'danger');
     } catch (error) { ui.pushToast(error instanceof Error ? error.message : String(error), 'danger'); }
-    finally { submitting.value = false; }
+    finally { libraryBatch.value = null; submitting.value = false; }
   };
-  const failedCoverIds = ref<string[]>([]);
   const detailFolder = ref<LibraryContentSource | null>(null);
   const parents = ref<Array<{ folder: LibraryContentSource; location: DetailLocation }>>([]);
   const detailDepth = computed(() => parents.value.length);
@@ -111,6 +138,7 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     categories.map((category) => ({
       label: category.label,
       value: category.kind,
+      icon: platform === 'desktop' ? category.icon : undefined,
       count: library.pages[category.kind]?.total ?? undefined,
     })),
   );
@@ -141,15 +169,31 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
         .some((value) => value!.toLocaleLowerCase().includes(keyword)),
     );
   });
+  const pageVideos = computed(() => visibleItems.value.filter((item) => item.video));
+  const checked = computed(() => {
+    const count = pageVideos.value.filter((item) => selectedVideos.value.has(item.media_id)).length;
+    return count > 0 && (count === pageVideos.value.length || ('indeterminate' as const));
+  });
+  function togglePage() {
+    const remove = checked.value === true;
+    for (const item of pageVideos.value) {
+      if (selectedVideos.value.has(item.media_id) === remove) toggleVideo(item);
+    }
+  }
   const load = async (kind = library.activeKind, targetPage = 1) => {
     if (!pageActive || !account.profile.logged_in) return;
     await library.load(kind, targetPage);
   };
+  watch([() => library.activeKind, () => account.profile.mid], () => {
+    optionsOpen.value = false;
+    runOptions.value = null;
+  });
   const selectCategory = async (kind: LibraryCategory) => {
     if (detailFolder.value || detailLoading.value) await clearFolder('library_folder_closed');
     invalidateLookup();
     selectedVideos.value.clear();
     selectionEpoch++;
+    resumeBatch();
     query.value = '';
     await library.selectKind(kind);
   };
@@ -216,8 +260,13 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   }
   const openLibraryVideo = (request: VideoRequest) => {
     const folder = detailFolder.value;
-    return openVideo(request, (tree, url) => {
+    return openVideo(request, (tree, url, sectionId) => {
       if (folder?.parsed_source_id === tree.source.id) return;
+      const previous = parents.value.at(-1)?.location;
+      if (previous?.sourceId === tree.source.id && previous.section?.id === sectionId) {
+        void closeFolder();
+        return;
+      }
       if (folder?.parsed_source_id) parents.value.push({ folder, location: parse.rememberDetail(folder.parsed_source_id) });
       parse.openDetail(tree);
       showDetail({ title: tree.source.title, owner_name: null, source_url: url, media_count: tree.source.loaded_count }, tree);
@@ -252,13 +301,14 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   onDeactivated(() => {
     invalidateLookup();
     selectionEpoch++;
+    resumeBatch();
     pageActive = false;
     if (detailFolder.value || detailLoading.value) void clearFolder('library_deactivated');
   });
   watch(
     () => [account.profile.logged_in, account.profile.mid] as const,
     ([loggedIn, mid], previous) => {
-      if (!loggedIn || previous?.[1] !== mid) { invalidateLookup(); selectedVideos.value.clear(); selectionEpoch++; }
+      if (!loggedIn || previous?.[1] !== mid) { invalidateLookup(); selectedVideos.value.clear(); selectionEpoch++; resumeBatch(); }
       if (!loggedIn) {
         if (detailFolder.value || detailLoading.value) void clearFolder('account_changed');
         library.clear();
@@ -276,7 +326,6 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     library,
     ui,
     query,
-    failedCoverIds,
 
     detailFolder,
     detailDepth,
@@ -286,7 +335,7 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     activeCategoryUrl,
     categoryFilter,
     categoryTabs,
-    toggleVideo, selectedVideos, downloadSelectedVideos, downloadVideos, submitting, lookupId, listVideos,
+    libraryBatch, toggleBatchPause, runOptions, optionsOpen, openDownloadSettings, checked, togglePage, toggleVideo, selectedVideos, downloadSelectedVideos, downloadVideos, submitting, lookupId, listVideos,
     page,
     visibleItems,
     viewedAtFormat,

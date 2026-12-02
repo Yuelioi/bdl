@@ -5,7 +5,6 @@ import ParseSourceInput from '../../shared/features/parse/ParseSourceInput.vue';
 import ParseDownloadPlanner from '../../shared/features/parse/ParseDownloadPlanner.vue';
 import ParseBatchWorkspace from '../components/parse/ParseBatchWorkspace.vue';
 import ParseResultWorkspace from '../components/parse/ParseResultWorkspace.vue';
-import { sourcePartCount } from '../../shared/features/parse/parseResultTree';
 import { useParsePage } from '../../shared/features/parse/useParsePage';
 import { useMobileBack } from '../app/useMobileBack';
 const {
@@ -14,25 +13,13 @@ const {
   singleInput,
   createLoading,
   activeStage,
-  submittedInput,
+  submitInput, pasteSingleInput,
   returnToInput, navigateVideo, navigationStack, lookupId,
   pasteInput,
   downloadSelected,
   runNoticeAction,
 } = useParsePage();
 
-const parseSource = async () => {
-  if (createLoading.value) return;
-  const input = parse.input;
-  if (await parse.createSource(undefined, { expandVideoCollection: false })) {
-    const source = parse.activeSource;
-    if (!parse.isBatch && source?.source.kind === 'video' && sourcePartCount(source) === 1) {
-      parse.selectAllLoaded(source.source.id);
-    }
-    submittedInput.value = input;
-    activeStage.value = 'content';
-  }
-};
 useMobileBack('parse', () => {
   if (activeStage.value !== 'content') return false;
   returnToInput();
@@ -75,7 +62,8 @@ useMobileBack('parse', () => {
         :stopping="Boolean(parse.pacedParsingStopRequestedBySource.__create__)"
         @stop="parse.stopPacedParsing('__create__')"
         mobile
-        @submit="parseSource"
+        @submit="submitInput"
+        @single-paste="pasteSingleInput"
         @paste="pasteInput"
       />
     </template>
@@ -100,6 +88,10 @@ useMobileBack('parse', () => {
   gap: var(--space-12);
   padding: var(--space-12) var(--space-16) var(--space-8);
   overflow: hidden;
+}
+
+.mobile-parse-page:has(.phone-detail) {
+  background: var(--detail-canvas);
 }
 
 .mobile-parse-page.parse-entry {

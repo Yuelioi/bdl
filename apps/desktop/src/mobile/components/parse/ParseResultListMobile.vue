@@ -21,6 +21,7 @@ const props = defineProps<{
   selectedIds: string[];
   disabled?: boolean;
   managing?: boolean;
+  separateSelection?: boolean;
   downloadDisabled?: boolean;
   canParseVideo?: boolean;
 }>();
@@ -101,13 +102,14 @@ async function playLocalFile() {
       :title="entry.title"
       :cover="entry.cover"
       :duration="entry.duration"
-      :owner="entry.index || entry.episode ? null : entry.meta"
+      :owner="separateSelection || entry.index || entry.episode ? null : entry.meta"
       :episode="entry.episode"
       :avatar="entry.avatar"
-      :note="entry.published"
+      :note="separateSelection ? null : entry.published"
       :index="entry.index"
       :downloaded="!!entry.completed"
       :selectable="managing"
+      :separate-selection="separateSelection"
       :selected="entry.selected"
       :disabled="disabled"
       :opens="!!(canParseVideo && entry.canEnter && entry.url)"
@@ -149,5 +151,4 @@ async function playLocalFile() {
   border-radius: 0;
   box-shadow: none;
 }
-
 </style>

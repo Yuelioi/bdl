@@ -5,67 +5,129 @@ export interface TabItem {
   label: string;
   value: string;
   count?: number;
+  icon?: string;
 }
 
 const model = defineModel<string>({ required: true });
-const { tabs, stretch = false } = defineProps<{
+const { tabs, stretch = false, attached = false, embedded = false } = defineProps<{
   tabs: TabItem[];
   stretch?: boolean;
+  attached?: boolean;
+  embedded?: boolean;
 }>();
-
-const items = computed(() =>
-  tabs.map((tab) => ({
-    label: tab.label,
-    value: tab.value,
-    badge: tab.count,
-  })),
-);
+const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ label, value, icon, badge: count })));
 </script>
 
 <template>
   <UTabs
     :model-value="model"
     :items="items"
-    class="ui-tabs min-w-0"
-    color="primary"
-    variant="link"
+    :content="Boolean($slots.content)"
+    class="ui-tabs"
+    :class="{ 'tabs-stretch': stretch, 'tabs-attached': attached, 'tabs-embedded': embedded }"
+    variant="pill"
     size="sm"
-    :content="false"
     :ui="{
-      root: stretch ? 'w-full overflow-hidden' : 'w-full overflow-x-auto overflow-y-hidden',
-      list: [
-        'mb-0 min-h-9 items-stretch border-(--color-border) bg-transparent p-0',
-        stretch ? 'gap-0' : 'gap-5',
-      ].join(' '),
-      trigger: [
-        'rounded-none border-0 px-1 py-0 text-[0.8125rem] focus-visible:bg-(--color-hover-surface) focus-visible:outline-none',
-        stretch ? 'min-w-0 flex-1 justify-center' : 'min-w-fit grow-0 justify-start',
-      ].join(' '),
-      trailingBadge:
-        'min-w-0 rounded-none bg-transparent px-0 text-[0.75rem] font-normal tabular-nums text-(--color-muted) ring-0',
+      list: 'tab-strip',
+      trigger: 'page-tab',
+      indicator: 'hidden',
+      leadingIcon: 'size-4 shrink-0',
+      trailingBadge: 'tab-count',
     }"
     @update:model-value="(value: string | number) => (model = String(value))"
-  />
+  >
+    <template #content="{ item }"><slot name="content" :value="item.value" /></template>
+  </UTabs>
 </template>
 
 <style scoped>
 .ui-tabs {
   width: 100%;
+  min-width: 0;
+  gap: 0;
 }
 
-.ui-tabs :deep([data-slot='trigger']) {
-  min-height: 2.25rem;
-  color: var(--color-muted);
-  font-weight: 500;
+.ui-tabs > :deep(.tab-strip) {
+  width: 100%;
+  min-width: 0;
+  flex: none;
+  justify-content: flex-start;
+  gap: var(--space-4);
+  overflow-x: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--detail-edge);
+  border-radius: var(--radius-8);
+  background: var(--detail-surface);
 }
 
-.ui-tabs :deep([data-slot='trigger'][data-state='active']) {
-  color: var(--color-accent-strong);
-  font-weight: 500;
+.tabs-attached > :deep(.tab-strip) {
+  border-top: 0;
+  border-radius: 0 0 var(--radius-8) var(--radius-8);
 }
 
-.ui-tabs :deep([data-slot='trigger'][data-state='inactive']:hover:not(:disabled)) {
+.tabs-embedded > :deep(.tab-strip) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.ui-tabs :deep(.page-tab) {
+  min-height: var(--height-button);
+  flex: 0 0 auto;
+  gap: var(--space-6);
+  justify-content: center;
+  padding: var(--space-4) var(--space-10);
+  border: 1px solid transparent;
+  border-radius: var(--radius-6);
+  background: transparent;
   color: var(--color-text);
+  font-size: var(--font-13);
+  font-weight: 500;
+  cursor: pointer;
 }
 
+.tabs-stretch :deep(.page-tab) {
+  flex: 1 0 auto;
+  min-height: 2.75rem;
+}
+
+.ui-tabs :deep(.page-tab:hover) {
+  background: var(--color-hover-surface);
+}
+
+.ui-tabs :deep(.page-tab[data-state='active']) {
+  border-color: var(--color-accent-soft);
+  background: var(--color-selected-surface);
+  color: var(--color-accent-strong);
+  font-weight: 600;
+}
+
+.ui-tabs :deep(.page-tab:focus-visible) {
+  outline: 2px solid var(--color-focus-outline);
+  outline-offset: -2px;
+}
+
+.ui-tabs :deep(.tab-count) {
+  min-width: 1.25rem;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-4);
+  background: var(--color-inset);
+  color: var(--color-muted);
+  box-shadow: none;
+  font-size: var(--font-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-tabs :deep(.page-tab[data-state='active'] .tab-count) {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+@media (width <= 640px) {
+  .ui-tabs :deep(.page-tab) {
+    gap: var(--space-4);
+    padding-inline: var(--space-6);
+  }
+}
 </style>

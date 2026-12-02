@@ -5,7 +5,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
-  grid-template-rows: 42px minmax(0, 1fr);
+  grid-template-rows: 52.5px minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -74,13 +74,6 @@
   object-fit: contain;
 }
 
-.titlebar-navigation {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  margin-inline: var(--space-16) auto;
-}
-
 .titlebar-actions {
   height: 100%;
   display: flex;
@@ -116,7 +109,7 @@
 
 .window-controls button.close:hover {
   background: var(--color-danger);
-  color: var(--color-on-accent);
+  color: var(--color-on-danger);
 }
 
 .window-controls svg {
@@ -125,13 +118,14 @@
 }
 
 .side-nav {
+  container: side-nav / inline-size;
   grid-column: 1;
   grid-row: 2;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
-  padding: var(--space-sm) 0;
+  padding: var(--space-sm) var(--space-xs);
   border-right: 1px solid var(--color-border);
   background: var(--color-nav);
   overflow: hidden;
@@ -139,6 +133,9 @@
 
 .nav-list {
   display: grid;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   gap: var(--space-xs);
 }
 
@@ -150,10 +147,10 @@
   align-items: center;
   gap: var(--space-sm);
   border: 1px solid transparent;
-  border-radius: 0;
+  border-radius: var(--radius-8);
   background: transparent;
   color: var(--color-nav-muted);
-  padding: var(--space-xs) 20px;
+  padding: var(--space-xs) var(--space-sm);
   text-align: left;
   transition:
     background-color var(--duration-fast) var(--ease-out),
@@ -178,9 +175,7 @@
 }
 
 .nav-copy strong,
-.nav-copy small,
-.nav-status strong,
-.nav-status small {
+.nav-copy small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -198,12 +193,24 @@
 }
 
 .nav-item.active {
-  background: var(--color-accent-faint);
-  color: var(--color-accent-strong);
+  background: var(--color-selected-surface);
+  color: var(--color-text-strong);
+}
+
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -1px;
+  top: 50%;
+  width: 3px;
+  height: 1.125rem;
+  transform: translateY(-50%);
+  border-radius: 0 var(--radius-4) var(--radius-4) 0;
+  background: var(--color-accent);
 }
 
 .nav-item.active .nav-icon {
-  color: var(--color-accent-strong);
+  color: var(--color-accent);
 }
 
 .nav-badge {
@@ -220,74 +227,13 @@
   line-height: 1;
 }
 
-.nav-status {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-xs);
-  margin-top: auto;
-  padding: var(--space-sm) var(--space-xs);
-  border-top: 1px solid var(--color-border);
-}
-
-.status-beacon {
-  width: 16px;
-  height: 16px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--color-success-soft);
-  background: color-mix(in oklab, var(--color-success) 16%, transparent);
-}
-
-.status-beacon::after {
-  width: 7px;
-  height: 7px;
-  border-radius: inherit;
-  background: var(--color-success);
-  content: '';
-}
-
-.status-beacon.attention {
-  background: var(--color-warning-soft);
-  background: color-mix(in oklab, var(--color-warning) 16%, transparent);
-}
-
-.status-beacon.attention::after {
-  background: var(--color-warning);
-}
-
-.nav-status > span:last-child {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.nav-status strong {
-  color: var(--color-nav-text);
-  font-size: var(--font-11);
-}
-
-.nav-status small {
-  color: var(--color-nav-muted);
-  font-size: 10px;
-}
-
 @media (max-width: 760px) {
   .app-shell {
     grid-template-columns: 72px minmax(0, 1fr);
   }
+}
 
-  .side-nav {
-    align-items: stretch;
-    padding-inline: var(--space-xs);
-  }
-
-  .nav-status > span:last-child {
-    display: none;
-  }
-
+@container side-nav (max-width: 5rem) {
   .nav-item {
     grid-template-columns: 1fr;
     justify-items: center;
@@ -307,14 +253,6 @@
     height: 16px;
     padding-inline: 4px;
     font-size: 9px;
-  }
-
-  .nav-status {
-    min-height: 54px;
-    grid-template-columns: minmax(0, 1fr);
-    place-items: center;
-    gap: 0;
-    padding: 0;
   }
 }
 

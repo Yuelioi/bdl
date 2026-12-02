@@ -1,7 +1,5 @@
 import { ref, onUnmounted } from 'vue';
 import { computed } from 'vue';
-import { visibleSettingsSections } from './settingsCatalog';
-import type { SettingsSectionId } from './settingsSections';
 import { useSettingsForm } from './useSettingsForm';
 import { useUpdateStore } from '../../stores/update';
 import { isMobilePlatform } from '../../platform/environment';
@@ -53,16 +51,6 @@ export function useSettingsPage() {
     updater.setAutoCheck(false);
     updater.setSource('github', '');
   };
-  const activeSettingsSection = computed<SettingsSectionId>({
-    get: () => ui.settingsSection,
-    set: (value) => { ui.settingsSection = value; },
-  });
-  const availableSettingsSections = computed(() => visibleSettingsSections(updater.supported));
-  const currentSettingsSection = computed(
-    () =>
-      availableSettingsSections.value.find((section) => section.id === activeSettingsSection.value) ??
-      availableSettingsSections.value[0],
-  );
   return {
     settingsLeaveOpen,
     requestSettingsLeave,
@@ -78,8 +66,5 @@ export function useSettingsPage() {
     resetSettingsDraft,
     saveSettings,
     restoreAllDefaults,
-    activeSettingsSection,
-    availableSettingsSections,
-    currentSettingsSection,
   };
 }

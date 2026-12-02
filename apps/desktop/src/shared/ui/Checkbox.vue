@@ -22,6 +22,7 @@ const {
     size="sm"
     icon="i-tabler-check"
     :label
+    :aria-label="label"
     :disabled
     :ui="{
       root: compact ? 'items-center gap-0' : 'items-center gap-2',

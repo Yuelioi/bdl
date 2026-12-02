@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SourceDetailLayout from '../../../shared/features/parse/SourceDetailLayout.vue';
+import UiCheckbox from '../../../shared/ui/Checkbox.vue';
 import SingleVideoDetail from '../../../shared/features/parse/SingleVideoDetail.vue';
 import VideoCollectionButton from '../../../shared/features/parse/VideoCollectionButton.vue';
 import ContentTypeBadge from '../../../shared/ui/ContentTypeBadge.vue';
@@ -18,6 +20,7 @@ import { resultCountLabel, sourcePartCount, selectsWholePosts } from '../../../s
 import { useParseResultWorkspace } from '../../../shared/features/parse/useParseResultWorkspace';
 import { useResultPages } from '../../../shared/features/parse/useResultPages';
 import SourceParseControls from '../../../shared/features/parse/SourceParseControls.vue';
+import DetailToolbar from '../../../shared/features/parse/DetailToolbar.vue';
 import CollectionSections from '../../../shared/ui/CollectionSections.vue';
 import UiButton from '../../../shared/ui/Button.vue';
 import UiDialog from '../../../shared/ui/Dialog.vue';
@@ -92,6 +95,7 @@ function toggleSelection() {
   if (selectionState.value === true) parse.clearSelection(source.value.source.id);
   else parse.selectAllLoaded(source.value.source.id);
 }
+const detailType = computed(() => contentType(source.value));
 const single = computed(() => isSingleVideo(source.value));
 const planner = ref<InstanceType<typeof ParseDownloadPlanner>>();
 const directory = ref<InstanceType<typeof CollectionSections>>();
@@ -133,11 +137,12 @@ defineExpose({ openDialog: () => planner.value?.openDialog(), downloadSaved: () 
 
 <template>
   <section class="mobile-result-workspace" :aria-busy="busy">
-    <header v-if="single" class="result-heading single-header">
-      <UiButton size="compact" variant="ghost" :aria-label="backLabel" @click="emit('back')"
-        ><UIcon name="i-tabler-arrow-left" />{{ backLabel }}</UiButton
-      >
-    </header>
+    <DetailToolbar v-if="detailType" class="mobile-result-toolbar" :back-label="section ? '返回系列' : backLabel" status-label="解析进度与操作" @back="emit('back')">
+      <template v-if="!section && (hasMore || pacedParsing || sourceRequestLoading)" #default>
+        <span class="mobile-load-count" role="status">已解析 {{ loaded }}<template v-if="source?.source.total_count != null"> / {{ totalCount }}</template></span>
+        <SourceParseControls :source-id="source?.source.id" :has-more="hasMore" :loading="sourceRequestLoading" :parsing-all="pacedParsing" :stopping="pacedStopping" @parse-all="parseAll" @stop="stopParsing" />
+      </template>
+    </DetailToolbar>
     <template v-else>
       <MediaListHeading
         :title="section?.title ?? (title || '解析结果')"
@@ -176,103 +181,111 @@ defineExpose({ openDialog: () => planner.value?.openDialog(), downloadSaved: () 
         />
       </div>
     </template>
-    <VideoCollectionButton
-      v-if="!single"
-      :source="source"
-      :url="folder?.source_url"
-      :disabled="busy"
-      class="result-parent"
-      @open="emit('parseVideo', $event)"
-    />
-    <progress
-      v-if="
-        source &&
-        !hasMultipleCollectionSections(source) &&
-        (hasMore || pacedParsing) &&
-        totalCount > 0 &&
-        source.source.total_count != null
-      "
-      class="result-progress"
-      :value="loaded"
-      :max="totalCount"
-      aria-label="解析进度"
-    />
-    <UiDialog v-model="details" title="来源详情"
-      ><p>{{ title }}</p>
-      <p class="break-all">{{ source?.source.input }}</p></UiDialog
-    >
-    <slot name="notice" />
-    <UiInlineNotice v-if="activeError" tone="danger" :detail="activeErrorDetail ?? undefined">{{
-      activeError
-    }}</UiInlineNotice>
-    <UiButton v-if="!source && !loadingInitial" variant="secondary" class="self-start" @click="emit('retry')"
-      >重新加载</UiButton
-    >
-    <template v-if="source">
-      <SingleVideoDetail
-        v-if="single"
+    <SourceDetailLayout :source="source" :folder="folder" mobile>
+      <VideoCollectionButton
+        v-if="!single"
         :source="source"
         :url="folder?.source_url"
         :disabled="busy"
-        mobile
+        class="result-parent"
         @open="emit('parseVideo', $event)"
       />
-      <CollectionSections
-        v-else-if="hasMultipleCollectionSections(source)"
-        ref="directory"
-        mobile
-        :managing="managing"
-        :pagination="MobilePagination"
-        :source="source"
-        :folder="folder"
-        :back-label="backLabel"
-        :can-open-video="canOpenVideo"
-        :disabled="busy"
-        @back="emit('back')"
+      <progress
+        v-if="
+          source &&
+          !hasMultipleCollectionSections(source) &&
+          (hasMore || pacedParsing) &&
+          totalCount > 0 &&
+          source.source.total_count != null
+        "
+        class="result-progress"
+        :value="loaded"
+        :max="totalCount"
+        aria-label="解析进度"
+      />
+      <UiDialog v-model="details" title="来源详情"
+        ><p>{{ title }}</p>
+        <p class="break-all">{{ source?.source.input }}</p></UiDialog
       >
-        <template #videos="{ rows, toggle, page }">
+      <slot name="notice" />
+      <UiInlineNotice v-if="activeError" tone="danger" :detail="activeErrorDetail ?? undefined">{{
+        activeError
+      }}</UiInlineNotice>
+      <UiButton v-if="!source && !loadingInitial" variant="secondary" class="self-start" @click="emit('retry')"
+        >重新加载</UiButton
+      >
+      <template v-if="source">
+        <SingleVideoDetail
+          v-if="single"
+          :source="source"
+          :url="folder?.source_url"
+          :disabled="busy"
+          mobile
+          @open="emit('parseVideo', $event)"
+        />
+        <CollectionSections
+          v-else-if="hasMultipleCollectionSections(source)"
+          ref="directory"
+          mobile
+          :pagination="MobilePagination"
+          :source="source"
+          :folder="folder"
+          :can-open-video="canOpenVideo"
+          :disabled="busy"
+        >
+          <template #videos="{ rows, toggle, page }">
+            <ParseResultListMobile
+              :key="page"
+              :managing="true"
+              separate-selection
+              :download-disabled="planner?.sourceBusy || planner?.downloadBusy"
+          @download="downloadRow"
+              :source="source"
+              :rows="rows"
+              :selected-ids="selectedIds"
+              :disabled="busy"
+              :can-parse-video="canOpenVideo"
+              @toggle="toggle"
+              @parse-video="emit('parseVideo', $event)"
+            />
+          </template>
+        </CollectionSections>
+        <div v-else :class="detailType ? 'mobile-detail-list' : 'generic-result-list'">
+          <div v-if="detailType" class="detail-list-heading">
+            <h3><UIcon name="i-tabler-list-details" aria-hidden="true" />视频列表</h3>
+            <UiCheckbox :label="selectPageOnly ? '全选本页' : '全选'" :model-value="selectionState" :disabled="busy" @update:model-value="toggleSelection" />
+          </div>
           <ParseResultListMobile
-            :key="page"
-            :managing="managing"
+            v-if="tableRows.length"
+            :key="currentPage"
+            :managing="!!detailType || managing"
+            :separate-selection="!!detailType"
             :download-disabled="planner?.sourceBusy || planner?.downloadBusy"
-        @download="downloadRow"
+            @download="downloadRow"
             :source="source"
-            :rows="rows"
+            :rows="tableRows"
             :selected-ids="selectedIds"
             :disabled="busy"
             :can-parse-video="canOpenVideo"
-            @toggle="toggle"
+            @toggle="toggleNode"
             @parse-video="emit('parseVideo', $event)"
           />
-        </template>
-      </CollectionSections>
-      <ParseResultListMobile
-        v-else-if="tableRows.length"
-        :key="currentPage"
-        :managing="managing"
-        :download-disabled="planner?.sourceBusy || planner?.downloadBusy"
-        @download="downloadRow"
-        :source="source"
-        :rows="tableRows"
-        :selected-ids="selectedIds"
-        :disabled="busy"
-        :can-parse-video="canOpenVideo"
-        @toggle="toggleNode"
-        @parse-video="emit('parseVideo', $event)"
-      />
-      <UiEmptyState v-else-if="!activeError" title="没有可选择内容" icon="i-tabler-folder-open" compact embedded />
-      <MobilePagination
-        v-if="!hasMultipleCollectionSections(source) && totalPages > 1"
-        :page="currentPage"
-        :total="totalCount"
-        :items-per-page="pageSize"
-        :disabled="
-          loadingInitial || !!parse.browsingPageBySource[source.source.id] || (sourceRequestLoading && !pacedParsing)
-        "
-        :label="folder ? '集合内容分页' : '解析结果分页'"
-        @update:page="goToPage"
-      />
-    </template>
+          <UiEmptyState v-else-if="!activeError" title="没有可选择内容" icon="i-tabler-folder-open" compact embedded />
+          <footer v-if="totalPages > 1" class="media-list-footer">
+            <MobilePagination
+              :page="currentPage"
+              :total="totalCount"
+              :items-per-page="pageSize"
+              :disabled="
+                loadingInitial || !!parse.browsingPageBySource[source.source.id] || (sourceRequestLoading && !pacedParsing)
+              "
+              :label="folder ? '集合内容分页' : '解析结果分页'"
+              @update:page="goToPage"
+            />
+          </footer>
+        </div>
+      </template>
+    </SourceDetailLayout>
     <MediaSelectionBar
       v-if="managing"
       settings
@@ -286,7 +299,7 @@ defineExpose({ openDialog: () => planner.value?.openDialog(), downloadSaved: () 
       @settings="planner?.openDialog()"
     />
     <MediaDownloadBar
-      v-else-if="source && !single"
+      v-else-if="source && !detailType"
       settings
       :settings-disabled="planner?.downloadBusy"
       :label="planner?.addingAll || planner?.preparing === 'all' ? '正在添加…' : planner?.canDownloadAll ? '全部下载' : undefined"
@@ -294,7 +307,7 @@ defineExpose({ openDialog: () => planner.value?.openDialog(), downloadSaved: () 
       @settings="planner?.openDialog()"
       @download="planner?.downloadSaved(true)"
     />
-    <ParseDownloadPlanner ref="planner" :inline="single" :pending="!source" :ensure-first-page="ensureFirstPage" />
+    <ParseDownloadPlanner ref="planner" :inline="!!detailType" :pending="!source" :ensure-first-page="ensureFirstPage" />
   </section>
 </template>
 
@@ -309,7 +322,14 @@ defineExpose({ openDialog: () => planner.value?.openDialog(), downloadSaved: () 
   overflow: hidden;
 }
 
-.result-heading,
+.mobile-result-workspace:has(.phone-detail) {
+  background: var(--detail-canvas);
+}
+
+.generic-result-list {
+  display: contents;
+}
+
 .result-tools,
 .result-info {
   display: flex;
@@ -368,7 +388,17 @@ defineExpose({ openDialog: () => planner.value?.openDialog(), downloadSaved: () 
   }
 }
 
-.single-header {
-  justify-content: space-between;
+.mobile-result-toolbar {
+  padding: var(--space-4) var(--space-8);
+}
+
+.mobile-result-toolbar :deep(.ui-button) {
+  min-height: 2.75rem;
+}
+
+.mobile-load-count {
+  color: var(--color-muted);
+  font-size: var(--font-12);
+  font-variant-numeric: tabular-nums;
 }
 </style>

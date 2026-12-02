@@ -2,14 +2,13 @@
 import { computed } from 'vue';
 import { useUiStore } from '../../stores/ui';
 import UiButton from '../../ui/Button.vue';
-import UiIconButton from '../../ui/IconButton.vue';
+import SettingsDuplicateNaming from './SettingsDuplicateNaming.vue';
 import UiSelect from '../../ui/Select.vue';
 import NamingTemplatePicker from '../../ui/NamingTemplatePicker.vue';
 import SettingsCard from './SettingsCard.vue';
-import { duplicateNamingOptions } from './settingsCatalog';
 import type { SettingsForm } from './useSettingsForm';
 const { form } = defineProps<{ form: SettingsForm }>();
-const { settings, settingsNamingTemplate, settingsDuplicateNamingStrategy, settingsDuplicateDescription } = form;
+const { settings, settingsNamingTemplate } = form;
 const ui = useUiStore();
 const disabled = computed(() => settings.loading || settings.saving);
 </script>
@@ -48,20 +47,7 @@ const disabled = computed(() => settings.loading || settings.saving);
         >
       </template>
     </NamingTemplatePicker>
-    <div class="output-default-row">
-      <UiSelect
-        v-model="settingsDuplicateNamingStrategy"
-        label="重名处理"
-        :options="duplicateNamingOptions"
-        :disabled="disabled"
-      />
-      <UPopover>
-        <UiIconButton icon="?" label="重名处理说明" />
-        <template #content
-          ><p class="max-w-72 m-0 p-3 text-xs text-(--color-muted)">{{ settingsDuplicateDescription }}</p></template
-        >
-      </UPopover>
-    </div>
+    <SettingsDuplicateNaming :form="form" />
   </SettingsCard>
 </template>
 

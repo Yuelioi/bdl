@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { preparationCancel, preparationConfirm, preparationDismiss, preparationList, selectionSubmitTasks, type SelectionCreateTasksRequest } from '../api/tauri'
+import { preparationSetPaused, preparationCancel, preparationConfirm, preparationDismiss, preparationList, selectionSubmitTasks, type SelectionCreateTasksRequest } from '../api/tauri'
 import type { DuplicateTaskPolicy, NormalizedSourceTree, PreparationJob } from '../api/dto'
 import { commandDiagnostic } from '../utils/commandDiagnostic'
 import { useQueueStore } from './queue'
@@ -8,6 +8,7 @@ export const usePreparationsStore = defineStore('preparations', {
   state: () => ({
     jobs: [] as PreparationJob[],
     lastCompletedId: null as string | null,
+    videoBatch: null as { key: string; jobIds: Set<string>; taskIds: Set<string> } | null,
     submitting: 0,
     busyIds: [] as string[],
     error: null as string | null,
@@ -17,18 +18,34 @@ export const usePreparationsStore = defineStore('preparations', {
     watching: false,
   }),
   getters: {
-    pending: state => state.jobs.filter(job => ['queued', 'preparing', 'awaiting_confirmation'].includes(job.status)),
+    pending: state => state.jobs.filter(job => ['queued', 'preparing', 'paused', 'awaiting_confirmation'].includes(job.status)),
   },
   actions: {
+    startSubmission(count: number) {
+      const batch = count > 1 ? { key: crypto.randomUUID(), jobIds: new Set<string>(), taskIds: new Set<string>() } : null
+      this.videoBatch = batch
+      return batch?.key
+    },
+    trackCreatedTasks(jobs: PreparationJob[]) {
+      const batch = this.videoBatch
+      if (!batch) return
+      for (const job of jobs) {
+        if (batch.jobIds.has(job.id)) for (const id of job.created_task_ids ?? []) batch.taskIds.add(id)
+      }
+    },
     upsert(job: PreparationJob) {
       // A list requested before this acknowledgement cannot replace it.
       this.generation++
       this.jobs = [job, ...this.jobs.filter(value => value.id !== job.id)]
     },
-    async submit(request: SelectionCreateTasksRequest, snapshot: NormalizedSourceTree, origin: string) {
+    async submit(request: SelectionCreateTasksRequest, snapshot: NormalizedSourceTree, origin: string, batchKey?: string) {
       this.submitting++
       try {
         const job = await selectionSubmitTasks(request, snapshot, origin)
+        if (this.videoBatch && this.videoBatch.key === batchKey) {
+          this.videoBatch.jobIds.add(job.id)
+          this.trackCreatedTasks([job])
+        }
         this.lastCompletedId = job.status === 'completed' ? job.id : null
         this.upsert(job)
         if (job.status === 'completed') void useQueueStore().list()
@@ -56,6 +73,7 @@ export const usePreparationsStore = defineStore('preparations', {
         const finished = jobs.filter(job => job.status === 'completed' && this.jobs.find(previous => previous.id === job.id)?.status !== 'completed')
         const observed = finished.find(job => this.jobs.some(previous => previous.id === job.id))
         if (observed) this.lastCompletedId = observed.id
+        this.trackCreatedTasks(jobs)
         this.jobs = jobs
         this.error = null
         this.detail = null
@@ -66,12 +84,13 @@ export const usePreparationsStore = defineStore('preparations', {
         this.detail = commandDiagnostic(error, '操作: 读取任务准备状态')
       } finally { if (generation === this.generation) this.schedule() }
     },
-    async act(id: string, action: 'cancel' | 'dismiss' | DuplicateTaskPolicy) {
+    async act(id: string, action: 'pause' | 'resume' | 'cancel' | 'dismiss' | DuplicateTaskPolicy) {
       if (this.busyIds.includes(id)) return
       this.busyIds.push(id)
       try {
         this.generation++
-        if (action === 'cancel') await preparationCancel(id)
+        if (action === 'pause' || action === 'resume') await preparationSetPaused(id, action === 'pause')
+        else if (action === 'cancel') await preparationCancel(id)
         else if (action === 'dismiss') await preparationDismiss(id)
         else await preparationConfirm(id, action)
         await this.load()

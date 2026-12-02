@@ -45,3 +45,27 @@
     --feedback-border: var(--color-danger);
   }
 }
+
+.batch-progress {
+  appearance: none;
+  display: block;
+  width: min(100%, 22rem);
+  height: 0.25rem;
+  margin-top: var(--space-4);
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--color-inset);
+}
+
+.batch-progress::-webkit-progress-bar {
+  background: var(--color-inset);
+}
+
+.batch-progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+
+.batch-progress::-moz-progress-bar {
+  background: var(--color-accent);
+}

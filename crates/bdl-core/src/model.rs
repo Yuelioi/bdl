@@ -81,6 +81,12 @@ pub struct CollectionEpisodeInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoCollection {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section_cover_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section_episode_count: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub episode: Option<CollectionEpisodeInfo>,
     #[serde(default)]
@@ -102,6 +108,19 @@ impl VideoCollection {
             if existing.season_id == details.season_id {
                 if existing.section.is_none() {
                     existing.section.clone_from(&details.section);
+                }
+                if details.cover_url.is_some() {
+                    existing.cover_url.clone_from(&details.cover_url);
+                }
+                if existing.section == details.section {
+                    if details.section_cover_url.is_some() {
+                        existing
+                            .section_cover_url
+                            .clone_from(&details.section_cover_url);
+                    }
+                    existing.section_episode_count = details
+                        .section_episode_count
+                        .or(existing.section_episode_count);
                 }
                 if existing.title.is_empty() {
                     existing.title.clone_from(&details.title);

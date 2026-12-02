@@ -189,6 +189,8 @@ export const selectionEnqueueBatch = (request: SelectionCreateTasksRequest, snap
 export const selectionSubmitTasks = (request: SelectionCreateTasksRequest, snapshot: NormalizedSourceTree, origin: string) =>
   invokeCommand<PreparationJob>('selection_submit_tasks', { request, snapshot, origin })
 export const preparationList = () => invokeCommand<PreparationJob[]>('preparation_list')
+export const preparationSetPaused = (jobId: string, paused: boolean) =>
+  invokeCommand<void>('preparation_set_paused', { jobId, paused })
 export const preparationCancel = (jobId: string) => invokeCommand<void>('preparation_cancel', { jobId })
 export const preparationConfirm = (jobId: string, policy: DuplicateTaskPolicy) => invokeCommand<void>('preparation_confirm', { jobId, policy })
 export const preparationDismiss = (jobId: string) => invokeCommand<void>('preparation_dismiss', { jobId })

@@ -3,6 +3,8 @@ use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 #[cfg(desktop)]
 mod mcp;
+#[cfg(desktop)]
+mod tray;
 mod updates;
 
 #[tauri::command]
@@ -121,6 +123,16 @@ pub fn run() {
                 Err(error) => return Err(error.into()),
             };
 
+            #[cfg(desktop)]
+            if state.settings()?.tray_enabled
+                && let Err(error) = tray::create(app.handle())
+            {
+                app.dialog()
+                    .message(format!("系统托盘启动失败，关闭窗口将退出 BDL。\n{error}"))
+                    .title("BDL")
+                    .kind(MessageDialogKind::Warning)
+                    .show(|_| {});
+            }
             app.manage(state);
             #[cfg(desktop)]
             app.manage(mcp::McpService::new(
@@ -156,6 +168,7 @@ pub fn run() {
             bdl_tauri::preparation::selection_submit_tasks,
             bdl_tauri::preparation::preparation_list,
             bdl_tauri::preparation::preparation_cancel,
+            bdl_tauri::preparation::preparation_set_paused,
             bdl_tauri::preparation::preparation_confirm,
             bdl_tauri::preparation::preparation_dismiss,
             bdl_tauri::commands::selection_estimate_size,
@@ -194,6 +207,9 @@ pub fn run() {
             bdl_tauri::commands::queue_open_dir,
             bdl_tauri::commands::open_external_url,
             bdl_tauri::commands::settings_get,
+            #[cfg(desktop)]
+            tray::settings_update,
+            #[cfg(mobile)]
             bdl_tauri::commands::settings_update,
             bdl_tauri::commands::environment_health,
             bdl_tauri::commands::environment_create_download_directory,
@@ -222,6 +238,9 @@ pub fn run() {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
+        .on_window_event(tray::window_event)
+        .on_menu_event(tray::menu_event)
+        .on_tray_icon_event(tray::tray_event)
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(

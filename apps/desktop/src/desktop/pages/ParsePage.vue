@@ -24,11 +24,7 @@ const {
 const ui = useUiStore();
 const inputHeading = ref<HTMLElement>();
 const resultNavigation = ref<HTMLElement>();
-const result = computed(() => parse.isBatch ? undefined : parse.activeSource);
-const sourceBusy = computed(() => {
-  const id = result.value?.source.id;
-  return Boolean(id && (parse.loadingBySource[id] || parse.pacedParsingBySource[id]));
-});
+const backLabel = computed(() => parse.activeCollectionSection ? '返回系列' : navigationStack.value.length ? '返回上一级' : '返回解析');
 watch(activeStage, (stage) => {
   if (ui.activeTab !== 'parse') return;
   const destination = stage === 'content' ? resultNavigation.value : inputHeading.value;
@@ -39,22 +35,10 @@ watch(activeStage, (stage) => {
 <template>
   <section class="page-grid grid-cols-1">
     <section
-      class="panel parse-panel min-h-0 overflow-hidden bg-(--color-surface)"
+      class="panel parse-panel min-h-0 overflow-hidden"
       :class="{ 'parse-panel-entry': activeStage !== 'content' }"
     >
       <small v-if="lookupId" role="status">正在解析…</small>
-      <Teleport v-if="ui.activeTab === 'parse' && activeStage === 'content'" to="#desktop-detail-navigation">
-        <header ref="resultNavigation" class="parse-result-navigation" tabindex="-1" aria-label="解析结果">
-          <UiButton variant="ghost" size="compact" @click="returnToInput">
-            <UIcon name="i-tabler-arrow-left" class="size-4" aria-hidden="true" />
-            {{ parse.activeCollectionSection ? '返回系列' : navigationStack.length ? '返回上一级' : '返回解析' }}
-          </UiButton>
-          <UiButton v-if="result" variant="ghost" size="compact" :disabled="sourceBusy" @click="parse.clearWorkspace()">
-            <UIcon name="i-tabler-x" class="size-4" aria-hidden="true" />
-            清除结果
-          </UiButton>
-        </header>
-      </Teleport>
       <template v-if="activeStage !== 'content'">
         <header class="parse-entry-heading">
           <div class="parse-entry-heading-row">
@@ -92,10 +76,10 @@ watch(activeStage, (stage) => {
         @action="runNoticeAction"
         >{{ parse.notice.message }}</UiInlineNotice
       >
-      <template v-if="activeStage === 'content'">
-        <ParseBatchWorkspace v-if="parse.isBatch" embedded inline-download @download="downloadSelected" />
-        <ParseResultWorkspace @parse-video="navigateVideo" v-else />
-      </template>
+      <section v-if="activeStage === 'content'" ref="resultNavigation" tabindex="-1" aria-label="解析结果" class="parse-content-stage">
+        <ParseBatchWorkspace v-if="parse.isBatch" embedded inline-download :back-label="backLabel" @back="returnToInput" @download="downloadSelected" />
+        <ParseResultWorkspace v-else :back-label="backLabel" @back="returnToInput" @parse-video="navigateVideo" />
+      </section>
       <ParseDownloadPlanner ref="download-planner" :inline="activeStage === 'content'" />
     </section>
   </section>
@@ -105,6 +89,11 @@ watch(activeStage, (stage) => {
 .parse-panel {
   gap: 1rem;
   padding: 0;
+}
+
+.page-grid:has(.source-detail-layout),
+.parse-panel:has(.source-detail-layout) {
+  background: var(--detail-canvas);
 }
 
 .parse-panel-entry {
@@ -127,10 +116,11 @@ watch(activeStage, (stage) => {
   gap: var(--space-8);
 }
 
-.parse-result-navigation {
+.parse-content-stage {
   display: flex;
-  justify-content: space-between;
-  flex-shrink: 0;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .parse-entry-heading h2,
@@ -138,7 +128,7 @@ watch(activeStage, (stage) => {
   margin: 0;
 }
 
-.parse-result-navigation:focus,
+.parse-content-stage:focus,
 .parse-entry-heading h2:focus {
   outline: none;
 }

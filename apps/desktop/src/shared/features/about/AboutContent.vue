@@ -13,16 +13,18 @@ const emit = defineEmits<{ checkUpdates: [] }>();
       <div>
         <h1>BDL</h1>
         <p>Bilibili Download Lab</p>
+        <p class="about-description">解析、选择和下载 Bilibili 内容。</p>
       </div>
     </header>
-    <p class="about-description">解析、选择和下载 Bilibili 内容。</p>
-    <div class="about-version">
-      <span><span class="about-version-label">当前版本</span> v{{ version }}</span>
-      <UiButton v-if="canCheckUpdates" size="compact" variant="secondary" @click="emit('checkUpdates')">
-        <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
-        检查更新
-      </UiButton>
-    </div>
+    <slot name="version">
+      <div class="about-version">
+        <span><span class="about-version-label">当前版本</span> v{{ version }}</span>
+        <UiButton v-if="canCheckUpdates" size="compact" variant="secondary" @click="emit('checkUpdates')">
+          <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
+          检查更新
+        </UiButton>
+      </div>
+    </slot>
     <div class="about-links">
       <UButton
         v-if="!compact"
@@ -62,9 +64,28 @@ const emit = defineEmits<{ checkUpdates: [] }>();
 }
 
 .about-identity {
+  position: relative;
+  overflow: hidden;
+  min-height: 6.25rem;
+  padding: var(--space-16) clamp(4.25rem, 20%, 8rem) var(--space-16) var(--space-16);
+  border: 1px solid var(--detail-edge);
+  border-radius: var(--radius-12);
+  background: var(--detail-surface);
   display: flex;
   align-items: center;
   gap: 0.875rem;
+}
+
+.about-identity::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(26%, 8rem);
+  aspect-ratio: 416 / 262;
+  background: url('../../../assets/2233-sleeve.webp') right bottom / contain no-repeat;
+  clip-path: polygon(0 100%, 100% 14%, 100% 100%);
+  pointer-events: none;
 }
 
 .about-identity img {
@@ -86,7 +107,7 @@ const emit = defineEmits<{ checkUpdates: [] }>();
 }
 
 .about-description {
-  margin-top: 0.875rem;
+  margin-top: var(--space-6);
 }
 
 .about-version {

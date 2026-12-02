@@ -5,6 +5,7 @@ import { useUiStore } from '../stores/ui'
 import { usePreparationsStore } from '../stores/preparations'
 import { commandDiagnostic } from '../utils/commandDiagnostic'
 import type { PreparationJob } from '../api/dto'
+import BatchTransferStatus from './BatchTransferStatus.vue'
 import UiButton from './Button.vue'
 import UiDialog from './Dialog.vue'
 import ErrorDetails from './ErrorDetails.vue'
@@ -17,7 +18,7 @@ const { showActive = false } = defineProps<{ showActive?: boolean }>()
 const open = ref(false)
 const mobile = isMobilePlatform()
 const labels = {
-  queued: '等待添加', preparing: '正在添加', awaiting_confirmation: '等待确认重复项',
+  queued: '等待添加', preparing: '正在添加', paused: '已暂停添加', awaiting_confirmation: '等待确认重复项',
   completed: '添加完成', failed: '添加失败', cancelled: '已停止添加', interrupted: '添加已中断',
 } as const
 const attentionJobs = computed(() => preparations.jobs.filter(job => ['awaiting_confirmation', 'failed', 'interrupted'].includes(job.status)))
@@ -26,8 +27,21 @@ const completed = computed(() => preparations.jobs.find(job => job.id === prepar
 const visibleJobs = computed(() => showActive
   ? [...activeJobs.value, ...attentionJobs.value, ...(completed.value ? [completed.value] : [])]
   : attentionJobs.value)
-const current = computed(() => visibleJobs.value.find(job => job.status === 'awaiting_confirmation')
+const selectedId = ref('');
+const current = computed(() => visibleJobs.value.find(job => job.id === selectedId.value) ?? visibleJobs.value.find(job => job.status === 'awaiting_confirmation')
   ?? visibleJobs.value.find(job => job.status === 'preparing') ?? visibleJobs.value[0])
+const transfer = computed(() => {
+  const job = current.value
+  if (job?.status !== 'completed') return null
+  const batch = preparations.videoBatch
+  if (batch?.jobIds.has(job.id) && batch.taskIds.size) return { ids: [...batch.taskIds], title: `本批下载 · ${batch.jobIds.size} 个视频` }
+  return job.created_task_ids?.length ? { ids: job.created_task_ids, title: job.title } : null
+})
+const canPause = (job: PreparationJob) => ['queued', 'preparing', 'paused'].includes(job.status)
+function togglePause(job: PreparationJob) {
+  selectedId.value = job.id;
+  void preparations.act(job.id, job.status === 'paused' ? 'resume' : 'pause');
+}
 const diagnostic = (job: PreparationJob) => job.error ? commandDiagnostic(job.error, `操作: 准备下载任务\n提交入口: ${job.origin}\n任务: ${job.id}\n来源: ${job.title}\n链接: ${job.input}\n进度: ${job.processed}/${job.total}`, job.created_at) : ''
 onMounted(() => preparations.start())
 onUnmounted(() => preparations.stop())
@@ -35,24 +49,38 @@ onUnmounted(() => preparations.stop())
 
 <template>
   <section v-if="current || preparations.error" class="preparation-status" :class="{ 'preparation-mobile': mobile }" aria-label="下载任务准备">
-    <div class="min-w-0 flex-1">
+    <BatchTransferStatus v-if="transfer" v-bind="transfer" />
+    <div v-else class="min-w-0 flex-1">
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2" role="status">
         <strong class="text-xs font-semibold">{{ current ? labels[current.status] : preparations.error }}</strong>
         <span v-if="current" class="truncate text-xs text-(--color-muted)" :title="current.title">{{ current.title }}</span>
       </div>
       <p v-if="current" class="m-0 text-xs tabular-nums">
-        <template v-if="current.status === 'queued'">待准备 {{ current.total }} 项</template>
-        <template v-else-if="current.status === 'preparing'">已准备 {{ current.processed }} / {{ current.total }} 项</template>
+        <template v-if="canPause(current)">已准备 {{ current.processed }} / {{ current.total }} 项</template>
         <template v-else-if="current.status === 'completed'">已加入队列 {{ current.created }} 项<template v-if="current.skipped_existing"> · 已跳过 {{ current.skipped_existing }} 项</template></template>
         <template v-else-if="current.status === 'awaiting_confirmation'">{{ current.duplicates.length }} 项重复，等待处理</template>
         <template v-else-if="current.error">{{ problemMessage(current.error) }}</template>
       </p>
       <p v-if="current && preparations.error" class="m-0 text-xs text-(--color-danger)">{{ preparations.error }}</p>
-      <progress v-if="current?.status === 'preparing' && current.total > 0" class="preparation-progress" aria-label="任务准备进度" :value="current.processed" :max="current.total" />
+      <progress v-if="current && canPause(current) && current.total > 0" class="batch-progress" aria-label="任务准备进度" :value="current.processed" :max="current.total" />
     </div>
+    <select
+      v-if="visibleJobs.length > 1" class="batch-switch" aria-label="选择准备批次" :value="current?.id"
+      @change="selectedId = ($event.target as HTMLSelectElement).value">
+      <option v-for="job in visibleJobs" :key="job.id" :value="job.id">{{ labels[job.status] }} · {{ job.title }}</option>
+    </select>
+    <UiButton
+      v-if="current && canPause(current)" size="compact" variant="secondary" :disabled="preparations.busyIds.includes(current.id)"
+      @click="togglePause(current)">
+      <UIcon :name="current.status === 'paused' ? 'i-tabler-player-play' : 'i-tabler-player-pause'" aria-hidden="true" />
+      {{ current.status === 'paused' ? '继续添加' : '暂停添加' }}
+    </UiButton>
+    <UiButton
+      v-if="current && canPause(current)" size="compact" variant="ghost" :disabled="preparations.busyIds.includes(current.id)"
+      @click="preparations.act(current.id, 'cancel')">停止添加</UiButton>
     <UiButton v-if="current?.status === 'completed' && ui.activeTab !== 'transfer'" size="compact" variant="secondary" @click="ui.setTab('transfer')">查看队列</UiButton>
     <UiButton v-if="current?.status === 'completed' && visibleJobs.length === 1" size="compact" variant="ghost" @click="preparations.lastCompletedId = null">关闭</UiButton>
-    <UiButton v-else size="compact" variant="secondary" @click="open = true">查看详情</UiButton>
+    <UiButton v-if="preparations.error || (current && attentionJobs.some(job => job.id === current.id))" size="compact" variant="secondary" @click="open = true">查看详情</UiButton>
   </section>
   <UiDialog v-model="open" title="添加下载任务">
     <UiInlineNotice v-if="preparations.error" tone="danger">
@@ -84,7 +112,7 @@ onUnmounted(() => preparations.stop())
             <UiButton size="compact" variant="secondary" :disabled="preparations.busyIds.includes(job.id)" @click="preparations.act(job.id, 'skip')">跳过重复项</UiButton>
             <UiButton size="compact" :disabled="preparations.busyIds.includes(job.id)" @click="preparations.act(job.id, 'create')">再下载一份</UiButton>
           </template>
-          <UiButton v-if="['queued', 'preparing', 'awaiting_confirmation'].includes(job.status)" size="compact" variant="ghost" :disabled="preparations.busyIds.includes(job.id)" @click="preparations.act(job.id, 'cancel')">停止添加</UiButton>
+          <UiButton v-if="job.status === 'awaiting_confirmation' || canPause(job)" size="compact" variant="ghost" :disabled="preparations.busyIds.includes(job.id)" @click="preparations.act(job.id, 'cancel')">停止添加</UiButton>
           <UiButton v-else size="compact" variant="ghost" :disabled="preparations.busyIds.includes(job.id)" @click="preparations.act(job.id, 'dismiss')">关闭记录</UiButton>
         </div>
       </article>
@@ -104,28 +132,19 @@ onUnmounted(() => preparations.stop())
   background: var(--color-surface);
 }
 
-.preparation-progress {
-  appearance: none;
-  display: block;
-  width: min(100%, 22rem);
-  height: 0.25rem;
-  margin-top: var(--space-4);
-  overflow: hidden;
-  border: 0;
-  border-radius: 1rem;
-  background: var(--color-inset);
+.batch-switch {
+  max-width: min(12rem, 35%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-6);
+  font-size: var(--font-12);
+  color: var(--color-text);
+  background: var(--detail-surface);
 }
+.preparation-mobile { flex-wrap: wrap; }
 
-.preparation-progress::-webkit-progress-bar {
-  background: var(--color-inset);
-}
-
-.preparation-progress::-webkit-progress-value {
-  background: var(--color-accent);
-}
-
-.preparation-progress::-moz-progress-bar {
-  background: var(--color-accent);
+@media (width <= 640px) {
+  .preparation-status { flex-wrap: wrap; }
+  .preparation-status > :first-child { flex-basis: 100%; }
 }
 
 .preparation-entry {

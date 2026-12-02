@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import { FEEDBACK_AUTO_DISMISS_MS } from './feedback'
-import type { SettingsDetailPage, SettingsSectionId } from '../features/settings/settingsSections'
-import { settingsSections } from '../features/settings/settingsCatalog'
+import type { DesktopSettingsSection, SettingsDetailPage, SettingsTarget } from '../features/settings/settingsSections'
 
 export type AppTab = 'parse' | 'library' | 'transfer' | 'settings' | 'about'
 type NavigationGuard = (leave: () => void) => void
@@ -32,13 +31,14 @@ export const useUiStore = defineStore('ui', {
     loginDialogOpen: false,
     environmentDialogOpen: false,
     settingsNavigationGuard: null as NavigationGuard | null,
-    settingsSection: 'settings-download' as SettingsSectionId,
-    settingsFocusFfmpeg: false,
+    settingsSection: 'general' as DesktopSettingsSection,
+    settingsFocus: null as SettingsTarget | null,
     settingsPresetKind: 'download' as 'download' | 'naming',
   }),
   actions: {
     openPresetSettings(kind: 'download' | 'naming') {
-      this.settingsSection = 'settings-presets'
+      this.settingsSection = 'presets'
+      this.settingsFocus = null
       this.settingsPresetKind = kind
       if (this.activeTab === 'settings' && this.mobilePersonalPage === 'settings') {
         if (this.mobileSettingsPath.at(-1) !== 'presets') this.mobileSettingsPath.push('presets')
@@ -53,14 +53,17 @@ export const useUiStore = defineStore('ui', {
       this.mobileSettingsReturnTab = null
       this.mobilePersonalPage = 'settings'
     },
-    openSettingsSection(id: SettingsSectionId, focusFfmpeg = false) {
-      const section = settingsSections.find((section) => section.id === id)
-      if (!section) return
+    openSettingsSection(target: SettingsTarget) {
+      const destinations = {
+        ffmpeg: { desktop: 'advanced', mobile: 'saving' },
+        parse: { desktop: 'general', mobile: 'links' },
+        tasks: { desktop: 'transfer', mobile: 'tasks' },
+      } as const
       const leave = () => {
         const from = this.activeTab
-        this.settingsSection = id
-        this.settingsFocusFfmpeg = focusFfmpeg
-        this.openMobileSettings(section.mobilePage)
+        this.settingsSection = destinations[target].desktop
+        this.settingsFocus = target
+        this.openMobileSettings(destinations[target].mobile)
         if (from === 'parse' || from === 'library') this.mobileSettingsReturnTab = from
         this.activeTab = 'settings'
       }

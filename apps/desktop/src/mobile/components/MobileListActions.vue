@@ -1,11 +1,10 @@
 <script setup lang="ts">
 const searchOpen = defineModel<boolean>('searchOpen', { default: false });
-withDefaults(defineProps<{ searchLabel: string; showSearch?: boolean }>(), { showSearch: true });
+defineProps<{ searchLabel: string }>();
 </script>
 
 <template>
   <UButton
-    v-if="showSearch"
     variant="ghost"
     color="neutral"
     :ui="{ label: 'contents' }"

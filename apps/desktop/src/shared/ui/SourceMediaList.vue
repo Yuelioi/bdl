@@ -9,7 +9,7 @@ import { useQueueStore } from '../stores/queue';
 import { useUiStore } from '../stores/ui';
 import { formatBytes } from '../stores/transferView';
 import { openExternalUrl } from '../api/tauri';
-import { sourceMediaByPart, completedTaskForMedia } from '../utils/sourceMedia';
+import { contentType, sourceMediaByPart, completedTaskForMedia } from '../utils/sourceMedia';
 import type { ParseResultRow } from '../features/parse/parseResultTree';
 import { selectsWholePosts } from '../features/parse/parseResultTree';
 
@@ -41,8 +41,9 @@ const selection = computed<boolean | 'indeterminate'>(() => {
   return count === 0 ? false : count === allIds.value.length ? true : 'indeterminate';
 });
 const media = computed(() => sourceMediaByPart(props.source, props.fallbackOwner));
+const catalog = computed(() => ['collection', 'series'].includes(props.source.source.kind) && !props.compact);
 
-const rowStride = 56;
+const rowStride = 70;
 const scrollElement = ref<HTMLElement | null>(null);
 const scrollOffset = ref(0);
 const viewportSize = ref(600);
@@ -125,8 +126,9 @@ async function play(entry: (typeof entries.value)[number]) {
 </script>
 
 <template>
-  <section class="source-media-list" :style="{ '--media-row-stride': rowStride + 'px' }" :aria-label="label || '解析结果'">
-    <div class="source-list-toolbar">
+  <section class="source-media-list" :class="{ 'catalog-panel': catalog }" :style="{ '--media-row-stride': rowStride + 'px' }" :aria-label="label || '解析结果'">
+    <div class="source-list-toolbar" :class="{ 'detail-list-heading': contentType(source) }">
+      <h3 v-if="contentType(source)"><UIcon name="i-tabler-list-details" aria-hidden="true" />视频列表</h3>
       <UiCheckbox
         :model-value="selection"
         :label="selectionLabel || '全选已加载'"
@@ -134,6 +136,11 @@ async function play(entry: (typeof entries.value)[number]) {
         @update:model-value="emit('toggleAll')"
       />
       <span v-if="!hideSelectionCount && selectedIds.length" class="selected-count">已选 {{ selectedIds.length }} 项</span>
+    </div>
+    <div v-if="catalog && rows.length" class="catalog-labels" aria-hidden="true">
+      <span class="catalog-name">视频 / 作者</span>
+      <span><UIcon name="i-tabler-calendar-event" aria-hidden="true" />发布日期</span>
+      <span class="catalog-quantity"><UIcon name="i-tabler-clock" aria-hidden="true" />时长</span>
     </div>
     <div
       ref="scrollElement"
@@ -162,6 +169,7 @@ async function play(entry: (typeof entries.value)[number]) {
         :secondary="entry.details?.secondary || entry.meta"
         :owner-avatar="entry.details?.item.owner_avatar_url"
         :published="entry.details?.published"
+        :catalog="catalog ? 'video' : undefined"
         :duration="entry.details?.duration"
         :size-label="compact ? null : entry.size"
         :selected="entry.selected"
@@ -231,5 +239,4 @@ async function play(entry: (typeof entries.value)[number]) {
 .source-list-spacer {
   flex-shrink: 0;
 }
-
 </style>

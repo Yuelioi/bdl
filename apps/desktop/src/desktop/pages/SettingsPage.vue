@@ -8,12 +8,12 @@ import SettingsDownloadSection from '../../shared/features/settings/SettingsDown
 import SettingsMaintenanceSection from '../../shared/features/settings/SettingsMaintenanceSection.vue';
 import SettingsMediaSection from '../../shared/features/settings/SettingsMediaSection.vue';
 import PresetManager from '../../shared/features/settings/PresetManager.vue';
-import SettingsUpdateSection from '../../shared/features/settings/SettingsUpdateSection.vue';
+import SettingsFfmpeg from '../components/settings/SettingsFfmpeg.vue';
+import SettingsDisclosure from '../components/settings/SettingsDisclosure.vue';
+import SettingsTransferDetails from '../../shared/features/settings/SettingsTransferDetails.vue';
 import SettingsSectionNav from '../components/settings/SettingsSectionNav.vue';
+import SettingsGeneralSection from '../components/settings/SettingsGeneralSection.vue';
 import SettingsMcpSection from '../components/settings/SettingsMcpSection.vue';
-import SettingsCard from '../../shared/features/settings/SettingsCard.vue';
-import type { SettingsSection } from '../../shared/features/settings/settingsSections';
-import ClipboardPreference from '../../shared/ui/ClipboardPreference.vue';
 import { useUiStore } from '../../shared/stores/ui';
 import { useSettingsPage } from '../../shared/features/settings/useSettingsPage';
 const ui = useUiStore();
@@ -22,7 +22,6 @@ const {
   saveAndLeave,
   discardAndLeave,
   settingsForm,
-  supportsDesktopPaths,
   settings,
   settingsGlobalSpeedLimitError,
   taskStartIntervalError,
@@ -31,54 +30,62 @@ const {
   resetSettingsDraft,
   saveSettings,
   restoreAllDefaults,
-  activeSettingsSection,
-  availableSettingsSections,
-  currentSettingsSection,
 } = useSettingsPage();
 
-const aiSection = { id: 'settings-ai', label: 'AI 接入', group: '应用', icon: 'i-tabler-plug-connected' } as const satisfies Omit<SettingsSection, 'mobilePage'>;
-const desktopSections = computed(() => [...availableSettingsSections.value, aiSection]);
-const sectionLabel = computed(() => activeSettingsSection.value === aiSection.id ? aiSection.label : currentSettingsSection.value.label);
-
+const transferDetailsOpen = ref(false);
 const hiddenFieldError = computed(() => {
-  if (taskStartIntervalError.value && activeSettingsSection.value !== 'settings-tasks') {
-    return { section: 'settings-tasks' as const, label: '调整间隔', message: taskStartIntervalError.value };
+  const outsideTransfer = ui.settingsSection !== 'transfer';
+  if (outsideTransfer || !transferDetailsOpen.value) {
+    if (taskStartIntervalError.value) return { label: '调整间隔', message: taskStartIntervalError.value, field: 'task-interval' };
+    if (settings.proxySettingsError) return { label: '修改代理', message: settings.proxySettingsError, field: 'proxy-address' };
   }
-  if (settingsGlobalSpeedLimitError.value && activeSettingsSection.value !== 'settings-tasks') {
-    return { section: 'settings-tasks' as const, label: '调整限速', message: settingsGlobalSpeedLimitError.value };
-  }
-  if (settings.proxySettingsError && activeSettingsSection.value !== 'settings-network') {
-    return { section: 'settings-network' as const, label: '修改代理', message: settings.proxySettingsError };
+  if (settingsGlobalSpeedLimitError.value && outsideTransfer) {
+    return { label: '调整限速', message: settingsGlobalSpeedLimitError.value, field: 'speed-limit' };
   }
   return null;
 });
+const requestedField = ref<string>();
+function showTransferError() {
+  requestedField.value = hiddenFieldError.value?.field;
+  ui.settingsSection = 'transfer';
+}
+function trackTransferDisclosure(event: Event) {
+  transferDetailsOpen.value = (event.currentTarget as HTMLDetailsElement).open;
+}
 const content = ref<HTMLElement>();
-const sectionHeading = ref<HTMLElement>();
 const restoreOpen = ref(false);
 const confirmRestore = () => {
   restoreOpen.value = false;
   restoreAllDefaults();
 };
-const hasDraftActions = computed(
-  () => settingsFormChanged.value || !['settings-presets', 'settings-update', aiSection.id].includes(activeSettingsSection.value),
-);
-watch(activeSettingsSection, () => {
-  content.value?.scrollTo({ top: 0 });
-  if (ui.activeTab === 'settings') sectionHeading.value?.focus({ preventScroll: true });
+const hasDraftActions = computed(() => settingsFormChanged.value || ui.settingsSection !== 'presets');
+watch(() => ui.settingsSection, () => {
+  transferDetailsOpen.value = false;
 }, { flush: 'post' });
-const focusRequestedFfmpeg = () => {
-  if (ui.activeTab !== 'settings' || !ui.settingsFocusFfmpeg) return;
-  const ffmpeg = content.value?.querySelector<HTMLElement>('#settings-ffmpeg');
-  if (!ffmpeg?.isConnected) return;
-  ui.settingsFocusFfmpeg = false;
-  ffmpeg.scrollIntoView({ block: 'start' });
-  ffmpeg.focus({ preventScroll: true });
+const focusRequestedSetting = () => {
+  if (ui.activeTab !== 'settings' || !content.value?.isConnected) return;
+  if (requestedField.value && ui.settingsSection === 'transfer') {
+    const input = content.value.querySelector<HTMLInputElement>(`[data-setting="${requestedField.value}"] input`);
+    if (!input) return;
+    const details = input.closest('details');
+    if (details) details.open = true;
+    input.focus();
+    requestedField.value = undefined;
+    return;
+  }
+  if (!ui.settingsFocus) return;
+  const target = content.value.querySelector<HTMLElement>(`#settings-${ui.settingsFocus}`);
+  if (!target?.isConnected) return;
+  if (target instanceof HTMLDetailsElement) target.open = true;
+  ui.settingsFocus = null;
+  target.scrollIntoView({ block: 'start' });
+  (target.querySelector('summary') ?? target).focus({ preventScroll: true });
 };
-watchPostEffect(focusRequestedFfmpeg);
-onActivated(focusRequestedFfmpeg);
+watchPostEffect(focusRequestedSetting);
+onActivated(focusRequestedSetting);
 </script>
 <template>
-  <section class="page-grid settings-grid" aria-label="设置">
+  <section class="desktop-settings" aria-label="设置">
     <SettingsLeaveDialog
       v-model="settingsLeaveOpen"
       :saving="settings.saving"
@@ -89,7 +96,7 @@ onActivated(focusRequestedFfmpeg);
       @save="saveAndLeave"
       @discard="discardAndLeave"
     />
-    <section class="panel settings-panel">
+    <div class="settings-workspace">
       <UiDialog v-model="restoreOpen" title="恢复默认设置" size="compact">
         <p>这会替换未保存的修改。保存后，自定义下载和命名预设也会被默认预设替换。更新来源和自动检测会立即恢复默认。</p>
         <template #footer>
@@ -97,90 +104,74 @@ onActivated(focusRequestedFfmpeg);
           <UiButton @click="confirmRestore">恢复默认</UiButton>
         </template>
       </UiDialog>
-      <div class="settings-workspace">
-        <SettingsSectionNav v-model="activeSettingsSection" :sections="desktopSections" />
-
-        <div class="settings-main">
-          <header class="settings-section-header">
-            <h2 ref="sectionHeading" class="settings-section-heading" tabindex="-1">{{ sectionLabel }}</h2>
-          </header>
-          <div ref="content" class="settings-content">
-            <div class="settings-section-body">
-              <SettingsDownloadSection
-                v-if="activeSettingsSection === 'settings-download'"
-                :form="settingsForm"
-                :desktop-paths="supportsDesktopPaths"
-                group="saving"
-              />
-
-              <SettingsDownloadSection
-                v-else-if="activeSettingsSection === 'settings-tasks'"
-                :form="settingsForm"
-                group="tasks"
-              />
-
-              <SettingsMediaSection v-else-if="activeSettingsSection === 'settings-media'" :form="settingsForm" />
-
-              <PresetManager
-                v-else-if="activeSettingsSection === 'settings-presets'"
-                v-model:kind="ui.settingsPresetKind"
-              />
-
-              <SettingsUpdateSection v-else-if="activeSettingsSection === 'settings-update'" />
-
-              <SettingsMcpSection v-else-if="activeSettingsSection === aiSection.id" />
-
-              <div v-else-if="activeSettingsSection === 'settings-links'" class="settings-block">
-                <SettingsCard title="剪贴板识别"><ClipboardPreference show-save-status /></SettingsCard>
-                <SettingsDownloadSection :form="settingsForm" group="links" />
-              </div>
-
-              <SettingsMaintenanceSection
-                v-else
-                :form="settingsForm"
-                :desktop-paths="supportsDesktopPaths"
-                :group="activeSettingsSection === 'settings-network' ? 'network' : 'storage'"
-              />
-            </div>
+      <header class="settings-heading">
+        <span class="settings-heading-icon"><UIcon name="i-tabler-settings" class="size-5" aria-hidden="true" /></span>
+        <h2>设置</h2>
+      </header>
+      <SettingsSectionNav v-slot="{ section }" v-model="ui.settingsSection">
+        <div ref="content" class="settings-section-body">
+          <SettingsGeneralSection v-if="section === 'general'" />
+          <div v-else-if="section === 'download'" class="settings-block">
+            <SettingsDownloadSection :form="settingsForm" group="saving" />
+            <SettingsMediaSection :form="settingsForm" />
           </div>
-          <div v-if="settings.notice || hiddenFieldError || settings.error" class="settings-feedback">
-            <UiInlineNotice v-if="hiddenFieldError" tone="danger" :action-label="hiddenFieldError.label" @action="activeSettingsSection = hiddenFieldError.section">
-              {{ hiddenFieldError.message }}
-            </UiInlineNotice>
-            <UiInlineNotice v-if="settings.error" tone="danger">{{ settings.error }}</UiInlineNotice>
-            <UiInlineNotice v-else-if="settings.notice" :tone="settings.notice.tone">{{ settings.notice.message }}</UiInlineNotice>
+          <div v-else-if="section === 'transfer'" class="settings-block">
+            <SettingsDownloadSection :form="settingsForm" group="tasks" />
+            <SettingsDisclosure id="settings-tasks" title="详细设置" icon="i-tabler-adjustments-horizontal" @toggle="trackTransferDisclosure">
+              <SettingsTransferDetails :form="settingsForm" />
+              <SettingsMaintenanceSection :form="settingsForm" group="network" />
+            </SettingsDisclosure>
           </div>
-          <footer v-if="hasDraftActions" class="settings-footer">
-            <UiButton variant="secondary" :disabled="settings.loading || settings.saving" @click="restoreOpen = true">
-              <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
-              恢复默认
-            </UiButton>
-            <div class="settings-actions">
-              <span v-if="settingsFormChanged" class="dirty-indicator" role="status">有未保存的修改</span>
-              <UiButton
-                v-if="settingsFormChanged"
-                variant="secondary"
-                :disabled="settings.loading || settings.saving"
-                @click="resetSettingsDraft"
-              >撤销</UiButton>
-              <UiButton
-                :variant="settingsFormChanged ? 'primary' : 'secondary'"
-                :disabled="settings.loading || settings.saving || !settingsFormChanged || Boolean(settings.namingTemplateError || settings.proxySettingsError || settingsGlobalSpeedLimitError || taskStartIntervalError || settingsEmbeddingFormatError)"
-                @click="saveSettings"
-              >
-                <UIcon
-                  :name="settings.saving ? 'i-tabler-loader-2' : 'i-tabler-device-floppy'"
-                  class="size-4"
-                  :class="{ 'animate-spin': settings.saving }"
-                  aria-hidden="true"
-                />
-                {{ settings.saving ? '保存中' : '保存' }}
-              </UiButton>
-            </div>
-          </footer>
+          <PresetManager v-else-if="section === 'presets'" v-model:kind="ui.settingsPresetKind" />
+          <div v-else-if="section === 'advanced'" class="settings-block">
+            <SettingsDisclosure id="settings-ffmpeg" title="FFmpeg" icon="i-tabler-movie">
+              <SettingsFfmpeg :form="settingsForm" />
+            </SettingsDisclosure>
+            <SettingsDisclosure title="存储与诊断" icon="i-tabler-database">
+              <SettingsMaintenanceSection :form="settingsForm" group="storage" />
+            </SettingsDisclosure>
+            <SettingsDisclosure title="AI 接入" icon="i-tabler-plug-connected">
+              <SettingsMcpSection />
+            </SettingsDisclosure>
+          </div>
         </div>
+      </SettingsSectionNav>
+      <div v-if="settings.notice || hiddenFieldError || settings.error" class="settings-feedback">
+        <UiInlineNotice v-if="hiddenFieldError" tone="danger" :action-label="hiddenFieldError.label" @action="showTransferError">
+          {{ hiddenFieldError.message }}
+        </UiInlineNotice>
+        <UiInlineNotice v-if="settings.error" tone="danger">{{ settings.error }}</UiInlineNotice>
+        <UiInlineNotice v-else-if="settings.notice" :tone="settings.notice.tone">{{ settings.notice.message }}</UiInlineNotice>
       </div>
-    </section>
+      <footer v-if="hasDraftActions" class="settings-footer">
+        <UiButton variant="secondary" :disabled="settings.loading || settings.saving" @click="restoreOpen = true">
+          <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
+          恢复默认
+        </UiButton>
+        <div class="settings-actions">
+          <span v-if="settingsFormChanged" class="dirty-indicator" role="status">有未保存的修改</span>
+          <UiButton
+            v-if="settingsFormChanged"
+            variant="secondary"
+            :disabled="settings.loading || settings.saving"
+            @click="resetSettingsDraft"
+          >撤销</UiButton>
+          <UiButton
+            :variant="settingsFormChanged ? 'primary' : 'secondary'"
+            :disabled="settings.loading || settings.saving || !settingsFormChanged || Boolean(settings.namingTemplateError || settings.proxySettingsError || settingsGlobalSpeedLimitError || taskStartIntervalError || settingsEmbeddingFormatError)"
+            @click="saveSettings"
+          >
+            <UIcon
+              :name="settings.saving ? 'i-tabler-loader-2' : 'i-tabler-device-floppy'"
+              class="size-4"
+              :class="{ 'animate-spin': settings.saving }"
+              aria-hidden="true"
+            />
+            {{ settings.saving ? '保存中' : '保存' }}
+          </UiButton>
+        </div>
+      </footer>
+    </div>
   </section>
 </template>
 

@@ -741,8 +741,7 @@ pub async fn selection_create_tasks(
         .task_execution()
         .set_preparation_active(&operation_id, true)?;
     let result = async {
-        let (tasks, skipped, input) =
-            crate::preparation::plan_input(&state, input, |_, _| Ok(())).await?;
+        let (tasks, skipped, input) = crate::preparation::plan_input(&state, input, None).await?;
         state.check_account_revision(input.context.account_revision)?;
         let result = crate::preparation::commit(
             &state,
@@ -843,7 +842,7 @@ pub async fn selection_prepare(
             &options,
             &context,
             crate::download_resolution::SelectionPreparation::MissingStreams,
-            |_, _| Ok(()),
+            None,
         )
         .await?;
     for id in &prepared.part_ids {

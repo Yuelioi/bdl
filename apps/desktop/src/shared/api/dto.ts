@@ -45,7 +45,18 @@ export interface CollectionEpisodeInfo {
 export interface NormalizedItem {
   list_structure?: { kind: 'collection' } | { kind: 'multi_part'; count: number } | null;
   id: string;
-  collection?: { episode?: CollectionEpisodeInfo | null; episode_count?: number | null; section_count?: number | null; season_id: number; title: string; section: string | null; index: number | null } | null;
+  collection?: {
+    cover_url?: string | null;
+    section_cover_url?: string | null;
+    section_episode_count?: number | null;
+    episode?: CollectionEpisodeInfo | null;
+    episode_count?: number | null;
+    section_count?: number | null;
+    season_id: number;
+    title: string;
+    section: string | null;
+    index: number | null;
+  } | null;
   episode_number?: number | null;
   statistics?: { view?: number | null; danmaku?: number | null; favorite?: number | null } | null;
   nfo_metadata?: { index: number; description?: string };
@@ -149,7 +160,7 @@ export interface SelectionCreateTasksResult {
   requires_confirmation: boolean;
 }
 
-export type PreparationStatus = 'queued' | 'preparing' | 'awaiting_confirmation' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+export type PreparationStatus = 'queued' | 'preparing' | 'paused' | 'awaiting_confirmation' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 export interface PreparationJob {
   id: string;
   title: string;
@@ -160,6 +171,7 @@ export interface PreparationJob {
   processed: number;
   total: number;
   created: number;
+  created_task_ids?: string[] | null;
   skipped_existing: number;
   duplicates: DuplicateTaskMatch[];
   error: { problem?: PublicError | null; code: string; message: string; detail?: string } | null;
@@ -295,6 +307,8 @@ export interface SettingsSnapshot {
   usage_notice_acknowledged: boolean;
   auto_check_updates: boolean;
   theme_preference: 'system' | 'light' | 'dark';
+  tray_enabled: boolean;
+  close_to_tray: boolean;
   parse_rules: ParseRules;
   download_dir: string | null;
   document_tree_output: DocumentTreeDirectory | null;
@@ -487,6 +501,7 @@ export interface AccountLibraryFolder {
   owner_mid: string | null;
   owner_avatar_url?: string | null;
   media_count: number;
+  expired: boolean;
   source_url: string;
 }
 

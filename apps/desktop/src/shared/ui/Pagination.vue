@@ -17,9 +17,10 @@ const { pageCount, targetPage, validTarget, jump } = usePagination(props, (page)
       show-edges
       size="xs"
       color="neutral"
-      variant="outline"
+      variant="ghost"
       active-color="primary"
-      active-variant="solid"
+      active-variant="soft"
+      :ui="{ item: 'page-number', ellipsis: 'page-gap' }"
       @update:page="emit('update:page', $event)"
     />
     <form class="page-jump" @submit.prevent="jump">
@@ -73,7 +74,8 @@ const { pageCount, targetPage, validTarget, jump } = usePagination(props, (page)
   min-width: 1.75rem;
   height: 1.75rem;
   justify-content: center;
-  background: var(--ui-bg);
+  border-radius: var(--radius-6);
+  background: transparent;
 }
 
 .page-buttons :deep(button:hover:not(:disabled, [aria-current='page'])) {
@@ -81,7 +83,15 @@ const { pageCount, targetPage, validTarget, jump } = usePagination(props, (page)
 }
 
 .ui-pagination :deep([aria-current='page']) {
-  color: var(--color-on-accent);
-  background: var(--color-accent);
+  color: var(--color-accent-strong);
+  background: var(--color-accent-soft);
+  font-weight: 650;
+}
+
+@container media-results (max-width: 30rem) {
+  .page-buttons :deep(.page-number:not([aria-current='page'])),
+  .page-buttons :deep(.page-gap) {
+    display: none;
+  }
 }
 </style>

@@ -113,7 +113,7 @@ impl AppState {
         options: &DownloadOptions,
         context: &PreparationContext,
         mode: SelectionPreparation,
-        progress: impl Fn(usize, usize) -> BdlResult<()>,
+        mut progress: Option<&mut crate::preparation::PreparationTurn<'_>>,
     ) -> BdlResult<PreparedSelection> {
         let mut part_ids = normalize_selected_part_ids(&tree, selected);
         let resolution = DownloadResolution::for_selection(mode, options);
@@ -121,7 +121,9 @@ impl AppState {
         let mut prepared_for_enqueue = std::collections::HashSet::new();
         let updated = !requests.is_empty();
         let total = requests.len();
-        progress(0, total)?;
+        if let Some(turn) = &mut progress {
+            turn.progress(self, 0, total).await?;
+        }
         let operation = self
             .parse_control
             .begin(&context.operation_id, "prepare_selection");
@@ -171,7 +173,9 @@ impl AppState {
                 prepared_for_enqueue.extend(hydrated_ids.iter().cloned());
             }
             remap_selected_part_ids(&mut part_ids, &request.part_id, &hydrated_ids);
-            progress(index + 1, total)?;
+            if let Some(turn) = &mut progress {
+                turn.progress(self, index + 1, total).await?;
+            }
         }
         self.check_account_revision(context.account_revision)?;
         Ok(PreparedSelection {

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import MediaArtwork from '../../../shared/ui/MediaArtwork.vue';
+import { sourceMediaByPart } from '../../../shared/utils/sourceMedia';
 import UiButton from '../../../shared/ui/Button.vue';
 import UiCheckbox from '../../../shared/ui/Checkbox.vue';
 
@@ -15,50 +18,55 @@ const {
   toggleAll,
 
 } = useParseBatchWorkspace();
+const mediaBySource = computed(() => new Map(parse.sourceOrder.map(id => [id, sourceMediaByPart(parse.sources[id])])));
 </script>
 <template>
   <section class="mobile-batch" :class="{ embedded }">
-    <div class="mobile-selection-bar">
-      <UiCheckbox
-        :model-value="allSelected"
-        label="全选全部"
-        :disabled="loading"
-        @update:model-value="toggleAll"
-      /><span>{{ parse.batchEntries.length }} 个链接</span>
-    </div>
-    <div class="batch-list" role="list" aria-label="批量解析结果">
-      <div v-for="entry in entries" :key="entry.id" class="batch-row" role="listitem">
+    <div class="batch-panel">
+      <div class="mobile-selection-bar">
         <UiCheckbox
-          :model-value="selectedSet.has(entry.id)"
-          :label="`选择 ${entry.title}`"
-          compact
+          :model-value="allSelected"
+          label="全选全部"
           :disabled="loading"
-          @update:model-value="parse.toggleBatchEntry(entry.id)"
-        /><UButton
-          variant="ghost"
-          color="neutral"
-          :ui="{ base: 'p-0', label: 'contents' }"
-          class="batch-copy"
-          type="button"
-          :disabled="loading"
-          @click="parse.toggleBatchEntry(entry.id)"
-        >
-          <strong>{{ entry.title }}</strong
-          ><span>{{ entry.input }}</span></UButton
-        ><UButton
-          variant="ghost"
-          color="neutral"
-          :ui="{ base: 'p-0', label: 'contents' }"
-          class="mobile-icon-button"
-          type="button"
-          aria-label="移除这个链接"
-          :disabled="loading"
-          @click="parse.removeBatchEntry(entry.id)"
-        >
-          <UIcon name="i-tabler-x" />
-        </UButton>
+          @update:model-value="toggleAll"
+        /><span>{{ parse.batchEntries.length }} 个链接</span>
       </div>
-      <p v-if="!entries.length">暂无解析结果</p>
+      <div class="batch-list" role="list" aria-label="批量解析结果">
+        <div v-for="entry in entries" :key="entry.id" class="batch-row" :class="{ selected: selectedSet.has(entry.id) }" role="listitem">
+          <UiCheckbox
+            :model-value="selectedSet.has(entry.id)"
+            :label="`选择 ${entry.title}`"
+            compact
+            :disabled="loading"
+            @update:model-value="parse.toggleBatchEntry(entry.id)"
+          />
+          <MediaArtwork class="batch-cover" :src="mediaBySource.get(entry.sourceId)?.get(entry.partId)?.cover" :duration="mediaBySource.get(entry.sourceId)?.get(entry.partId)?.duration" />
+          <UButton
+            variant="ghost"
+            color="neutral"
+            :ui="{ base: 'p-0', label: 'contents' }"
+            class="batch-copy"
+            type="button"
+            :disabled="loading"
+            @click="parse.toggleBatchEntry(entry.id)"
+          >
+            <strong>{{ entry.title }}</strong
+            ><span>{{ entry.input }}</span></UButton
+          ><UButton
+            variant="ghost"
+            color="neutral"
+            :ui="{ base: 'p-0', label: 'contents' }"
+            class="mobile-icon-button"
+            type="button"
+            aria-label="移除这个链接"
+            :disabled="loading"
+            @click="parse.removeBatchEntry(entry.id)"
+          >
+            <UIcon name="i-tabler-x" />
+          </UButton>
+        </div>
+        <p v-if="!entries.length">暂无解析结果</p>
+      </div>
     </div>
     <footer v-if="!inlineDownload" class="mobile-download-footer">
       <span
@@ -75,12 +83,20 @@ const {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.5rem;
+}
+
+.batch-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  background: var(--color-surface);
 }
 
 .batch-list {
   min-height: 0;
-  flex: 1;
   overflow-y: auto;
 }
 
@@ -88,8 +104,8 @@ const {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 3.5rem;
-  padding: 0.375rem 0;
+  min-height: 4.375rem;
+  padding: 0.375rem var(--space-8);
   border-bottom: 0.0625rem solid var(--color-border);
 }
 
@@ -120,5 +136,19 @@ const {
   white-space: nowrap;
   font-size: var(--mobile-font-body);
   color: var(--color-muted);
+}
+
+.mobile-selection-bar {
+  padding: var(--space-8);
+  background: var(--color-inset);
+}
+
+.batch-cover {
+  width: 4.25rem;
+  aspect-ratio: 16 / 9;
+}
+
+.batch-row.selected {
+  background: var(--color-selected-surface);
 }
 </style>

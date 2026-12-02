@@ -22,11 +22,15 @@ const props = defineProps<{
   playable?: boolean;
   playbackLabel?: string;
 
+  opens?: boolean;
+  catalog?: 'video' | 'group' | 'library';
+  selectionDisabled?: boolean;
+  note?: string;
   detailUrl?: string | null;
   downloaded?: boolean;
 
 }>();
-const emit = defineEmits<{ toggle: []; play: []; parse: [url: string] }>();
+const emit = defineEmits<{ toggle: []; open: []; play: []; parse: [url: string] }>();
 
 const failed = ref(false);
 watch(
@@ -41,13 +45,13 @@ watch(
   <MediaActionCard
     :url="detailUrl"
     :title="title"
-    :action="selected ? '取消选择' : '选择'"
+    :action="opens ? '进入' : selected ? '取消选择' : '选择'"
     :disabled="disabled"
-    @activate="emit('toggle')"
+    @activate="opens ? emit('open') : emit('toggle')"
     @parse="emit('parse', $event)"
     v-slot="{ trigger }"
     class="media-list-row"
-    :class="{ 'is-selected': selected }"
+    :class="{ 'is-selected': selected, 'catalog-row': catalog }"
     :data-selected="Boolean(selected)"
     role="listitem"
   >
@@ -55,7 +59,7 @@ watch(
       <UiCheckbox
         :model-value="indeterminate ? 'indeterminate' : Boolean(selected)"
         :label="`选择 ${title}`"
-        :disabled="disabled"
+        :disabled="disabled || selectionDisabled"
         compact
         @update:model-value="emit('toggle')"
       />
@@ -101,19 +105,25 @@ watch(
           class="media-title"
           type="button"
           v-bind="trigger"
-          :aria-pressed="detailUrl ? undefined : Boolean(selected)"
+          :aria-pressed="opens || detailUrl ? undefined : Boolean(selected)"
           :disabled="disabled"
         >
           {{ title }}
         </UButton>
       </UTooltip>
-      <div v-if="secondary || published || downloaded" class="media-metadata">
+      <div v-if="secondary || published || downloaded || note" class="media-metadata">
+        <span v-if="note">{{ note }}</span>
         <MediaBadges :downloaded="downloaded" />
         <AuthorLabel v-if="secondary" :name="secondary" :avatar="ownerAvatar" />
         <span v-if="published" class="media-date" :title="`发布于 ${published}`">{{ published }}</span>
       </div>
     </div>
+    <span v-if="catalog === 'video'" class="catalog-date">
+      <time v-if="published" :datetime="published" :aria-label="`发布于 ${published}`">{{ published }}</time>
+      <template v-else>—</template>
+    </span>
     <div class="media-facts">
+      <span v-if="catalog === 'group'" class="catalog-total">{{ note }}</span>
       <span v-if="duration && duration > 0" class="media-duration" aria-label="时长"
         ><UIcon name="i-tabler-clock" aria-hidden="true" />{{ formatDuration(duration) }}</span
       >
@@ -123,16 +133,18 @@ watch(
       <slot name="detail" />
       <slot name="facts" />
     </div>
-    <UIcon v-if="detailUrl" name="i-tabler-chevron-right" class="media-actions size-4 text-(--color-muted)" aria-hidden="true" />
+    <UIcon v-if="detailUrl || opens" name="i-tabler-chevron-right" class="media-actions size-4 text-(--color-muted)" aria-hidden="true" />
     <div v-else-if="$slots.actions" class="media-actions" @click.stop @keydown.stop><slot name="actions" /></div>
   </MediaActionCard>
 </template>
 
 <style scoped>
 .media-list-row {
+  --media-row-columns: 1.25rem 4.75rem minmax(0, 1fr) auto;
+
   min-width: 0;
   display: grid;
-  grid-template-columns: 1.25rem 4.75rem minmax(0, 1fr) auto;
+  grid-template-columns: var(--catalog-row-columns, var(--media-row-columns));
   align-items: center;
   column-gap: var(--space-10);
   padding: 0.25rem 0.5rem;
@@ -141,7 +153,7 @@ watch(
 }
 
 .media-list-row:has(.media-actions) {
-  grid-template-columns: 1.25rem 4.75rem minmax(0, 1fr) auto auto;
+  --media-row-columns: 1.25rem 4.75rem minmax(0, 1fr) auto auto;
 }
 
 .media-list-row:hover,
@@ -223,7 +235,7 @@ watch(
   background: transparent;
   color: var(--color-text-strong);
   font-size: var(--font-13);
-  font-weight: 400;
+  font-weight: 500;
   line-height: 1.25rem;
   text-align: left;
   text-overflow: ellipsis;
@@ -284,11 +296,11 @@ watch(
 }
 
 .media-list-row:has(.media-index) {
-  grid-template-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto;
+  --media-row-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto;
 }
 
 .media-list-row:has(.media-index):has(.media-actions) {
-  grid-template-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto auto;
+  --media-row-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto auto;
 }
 
 @media (width <= 700px) {

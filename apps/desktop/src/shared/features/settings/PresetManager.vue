@@ -6,7 +6,7 @@ import { workflowOutputs } from '../../utils/downloadWorkflow';
 import UiButton from '../../ui/Button.vue';
 import UiIconButton from '../../ui/IconButton.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
-import UiTabs from '../../ui/Tabs.vue';
+import FilterTabs from '../../ui/FilterTabs.vue';
 import DownloadPresetDialog from './DownloadPresetDialog.vue';
 import NamingPresetDialog from './NamingPresetDialog.vue';
 
@@ -105,23 +105,22 @@ const remove = async (id: string) => {
 
 <template>
   <section class="preset-manager" aria-label="预设管理">
-    <UiTabs v-model="activeKind" :tabs="tabs" />
-    <div class="preset-manager-toolbar">
+    <FilterTabs v-model="activeKind" :tabs="tabs">
       <UInput
         v-model="query"
         icon="i-tabler-search"
         placeholder="搜索预设"
         aria-label="搜索预设"
         color="neutral"
-        variant="outline"
+        variant="soft"
         size="sm"
-        class="preset-search min-w-0 w-full"
-        :ui="{ base: 'h-(--height-input) text-(length:--font-13)' }"
+        class="filter-search"
+        type="search"
       />
       <UiButton :disabled="Boolean(deleting) || atLimit" @click="begin('create')"
         >新增预设</UiButton
       >
-    </div>
+    </FilterTabs>
     <UiInlineNotice v-if="error" tone="danger">{{ error }}</UiInlineNotice>
     <ul class="preset-manager-list" :aria-label="activeKind === 'download' ? '下载预设列表' : '命名预设列表'">
       <li v-for="row in rows" :key="row.id" role="listitem" :aria-label="row.name" class="preset-manager-row">
@@ -194,13 +193,6 @@ const remove = async (id: string) => {
   gap: var(--space-16);
 }
 
-.preset-manager-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-8);
-}
-
 .preset-manager-list {
   min-width: 0;
   margin: 0;
@@ -208,12 +200,9 @@ const remove = async (id: string) => {
   list-style: none;
 }
 
-.settings-section-body .preset-search {
-  max-width: 20rem;
-}
-
 .settings-section-body .preset-manager-list {
-  border: 1px solid var(--color-border);
+  background: var(--detail-surface);
+  border: 1px solid var(--detail-edge);
   border-radius: var(--radius-8);
   padding-inline: var(--space-16);
 }

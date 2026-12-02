@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDuration } from '../utils/duration';
 import AuthorLabel from './AuthorLabel.vue';
 import UiCheckbox from './Checkbox.vue';
 import MediaActionCard from './MediaActionCard.vue';
@@ -9,7 +10,9 @@ const countFormat = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximu
 
 defineProps<{
   title: string;
+  sleeve?: boolean;
   cover?: string | null;
+  expired?: boolean;
   duration?: number | null;
   fallbackIcon?: string;
   owner?: string | null;
@@ -20,6 +23,7 @@ defineProps<{
   downloaded?: boolean;
   opens?: boolean;
   selectable?: boolean;
+  separateSelection?: boolean;
   selected?: boolean | 'indeterminate';
   disabled?: boolean;
   selectionDisabled?: boolean;
@@ -32,11 +36,11 @@ const emit = defineEmits<{ activate: []; toggle: []; download: [] }>();
 
 <template>
   <MediaActionCard
-    class="compact-media-row" :class="{ 'episode-row': !!episode }"
+    class="compact-media-row" :class="{ 'episode-row': !!episode, 'detail-row': separateSelection, 'detail-selected': separateSelection && selected }"
     :title="title"
-    :action="selectable ? (selected ? '取消选择' : '选择') : opens ? '进入' : '查看'"
-    :disabled="disabled || (selectable && selectionDisabled)"
-    @activate="selectable ? emit('toggle') : emit('activate')"
+    :action="selectable && !separateSelection ? (selected ? '取消选择' : '选择') : opens ? '进入' : '查看'"
+    :disabled="disabled || (selectable && !separateSelection && selectionDisabled)"
+    @activate="selectable && !separateSelection ? emit('toggle') : emit('activate')"
     v-slot="{ trigger }"
   >
     <UiCheckbox
@@ -52,17 +56,18 @@ const emit = defineEmits<{ activate: []; toggle: []; download: [] }>();
       class="media-entry"
       :class="triggerClass"
       type="button"
-      :disabled="disabled || (selectable && selectionDisabled)"
-      :aria-pressed="selectable ? selected === true : undefined"
+      :disabled="disabled || (selectable && !separateSelection && selectionDisabled)"
+      :aria-pressed="selectable && !separateSelection ? selected === true : undefined"
     >
-      <MediaArtwork show-fallback-icon class="row-artwork" :src="cover" :duration="duration" :fallback-icon="fallbackIcon">
+      <MediaArtwork show-fallback-icon class="row-artwork" :src="cover" :sleeve="sleeve ? 'corner' : undefined" :duration="separateSelection ? null : duration" :fallback-icon="fallbackIcon" :expired="expired">
         <span v-if="downloaded" class="downloaded-mark">已下载</span>
       </MediaArtwork>
       <span class="row-copy">
         <strong :title="title"
           ><span v-if="index" class="row-index">{{ index }} </span>{{ title }}</strong
         >
-        <span v-if="owner || note || episode" class="row-meta">
+        <span v-if="owner || note || episode || (separateSelection && duration)" class="row-meta">
+          <small v-if="separateSelection && duration" class="counter"><UIcon name="i-tabler-clock" aria-hidden="true" />{{ formatDuration(duration) }}</small>
           <AuthorLabel v-if="owner" :name="owner" :avatar="avatar" />
           <small v-if="note" class="row-note">{{ note }}</small>
           <span v-if="episode?.play_count != null" class="counter" :aria-label="episode.play_count + ' 次播放'">
@@ -74,7 +79,7 @@ const emit = defineEmits<{ activate: []; toggle: []; download: [] }>();
         </span>
       </span>
       <UIcon
-        v-if="opens && !selectable && !downloadLabel"
+        v-if="separateSelection || (opens && !selectable && !downloadLabel)"
         name="i-tabler-chevron-right"
         class="row-chevron"
         aria-hidden="true"
@@ -245,5 +250,36 @@ const emit = defineEmits<{ activate: []; toggle: []; download: [] }>();
     font-size: var(--media-list-title-size, var(--font-13));
     line-height: 1.2;
   }
+}
+
+.detail-row {
+  min-height: 4.375rem;
+  border-bottom: 1px solid var(--detail-rule);
+  padding: 0.5rem 0.625rem;
+}
+
+.detail-row:last-child {
+  border-bottom: 0;
+}
+
+.detail-row :deep(.ui-checkbox-box) {
+  border-radius: 4px;
+}
+
+.detail-row > .ui-checkbox {
+  flex-basis: 2rem;
+}
+
+.detail-selected {
+  background: var(--color-selected-surface);
+  box-shadow: inset 2px 0 var(--color-accent);
+}
+
+.detail-row .row-artwork {
+  width: clamp(4.5rem, 21vw, 6rem);
+}
+
+.detail-row .row-copy strong {
+  font-weight: 550;
 }
 </style>

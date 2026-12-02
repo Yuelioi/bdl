@@ -115,6 +115,8 @@ pub struct AppSettings {
     pub usage_notice_acknowledged: bool,
     pub auto_check_updates: bool,
     pub theme_preference: String,
+    pub tray_enabled: bool,
+    pub close_to_tray: bool,
     pub download_dir: Option<String>,
     pub document_tree_output: Option<DocumentTreeDirectory>,
     pub parse_rules: ParseRules,
@@ -161,6 +163,8 @@ impl Default for AppSettings {
             usage_notice_acknowledged: false,
             auto_check_updates: false,
             theme_preference: "system".to_owned(),
+            tray_enabled: false,
+            close_to_tray: false,
             download_dir: None,
             document_tree_output: None,
             parse_rules: ParseRules::default(),
@@ -236,6 +240,7 @@ impl AppSettings {
     }
 
     pub fn normalized(mut self) -> Self {
+        self.close_to_tray &= self.tray_enabled;
         // Missing nested fields retain defaults. The v1 proxy setting is migrated
         // below because an empty custom address never meant explicit direct mode.
         if self.naming_template.trim().is_empty() {

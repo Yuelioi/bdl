@@ -68,7 +68,7 @@ const followGuidance = () => {
   const { section } = guidance.value
   if (section) {
     emit('openSettings')
-    ui.openSettingsSection(section, section === 'settings-download')
+    ui.openSettingsSection(section)
   } else ui.openLoginDialog()
 }
 const recover = () => {

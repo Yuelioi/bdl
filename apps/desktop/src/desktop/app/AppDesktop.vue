@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { useAccountStore } from '../../shared/stores/account';
 import { useUiStore, type AppTab } from '../../shared/stores/ui';
 import { useUpdateStore } from '../../shared/stores/update';
 import { isMacPlatform } from '../../shared/platform/environment';
-import AppearanceMenu from '../../shared/ui/AppearanceMenu.vue';
 import AppAccountMenu from './AppAccountMenu.vue';
 import { navItems, useNavigationStatus } from '../../shared/features/navigation';
 import appIcon from '../../../src-tauri/icons/128x128.png';
@@ -13,7 +11,6 @@ function selectTab(tab: AppTab) {
   if (tab === 'library' && ui.activeTab === tab) ui.libraryHomeRequest++;
   else ui.setTab(tab);
 }
-const account = useAccountStore();
 const updater = useUpdateStore();
 const isMacOs = isMacPlatform();
 const appWindow = getCurrentWindow();
@@ -26,7 +23,7 @@ const toggleMaximizeWindow = () => {
 const closeWindow = () => {
   void appWindow.close();
 };
-const { transferBadgeCount, attentionCount, queueHealthLabel, aggregateSpeedLabel } = useNavigationStatus();
+const { transferBadgeCount } = useNavigationStatus();
 </script>
 <template>
   <main class="app-shell" :class="{ 'platform-macos': isMacOs }">
@@ -36,7 +33,6 @@ const { transferBadgeCount, attentionCount, queueHealthLabel, aggregateSpeedLabe
         <strong data-tauri-drag-region>BDL</strong>
         <span class="titlebar-version tabular-nums" data-tauri-drag-region>v{{ updater.currentVersion }}</span>
       </div>
-      <div id="desktop-detail-navigation" class="titlebar-navigation" @dblclick.stop></div>
       <div class="titlebar-actions">
         <UButton
           variant="ghost"
@@ -45,13 +41,11 @@ const { transferBadgeCount, attentionCount, queueHealthLabel, aggregateSpeedLabe
           v-if="updater.hasUpdate"
           class="titlebar-update"
           type="button"
-          @click="ui.setTab('settings')"
+          @click="ui.setTab('about')"
         >
           <UIcon name="i-tabler-arrow-up-circle" aria-hidden="true" />
           可更新至 v{{ updater.availableVersion }}
         </UButton>
-        <AppearanceMenu />
-        <AppAccountMenu />
         <div v-if="!isMacOs" class="window-controls" aria-label="窗口控制">
           <UButton
             variant="ghost"
@@ -114,14 +108,7 @@ const { transferBadgeCount, attentionCount, queueHealthLabel, aggregateSpeedLabe
           </span>
         </UButton>
       </nav>
-
-      <div class="nav-status">
-        <span class="status-beacon" :class="{ attention: attentionCount > 0 }" aria-hidden="true"></span>
-        <span>
-          <strong>{{ queueHealthLabel }}</strong>
-          <small class="tabular-nums">{{ aggregateSpeedLabel }} · {{ account.statusLabel }}</small>
-        </span>
-      </div>
+      <AppAccountMenu />
     </aside>
 
     <slot />

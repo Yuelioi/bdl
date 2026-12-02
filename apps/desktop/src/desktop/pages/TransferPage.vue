@@ -3,7 +3,7 @@ import UiButton from '../../shared/ui/Button.vue';
 import UiDialog from '../../shared/ui/Dialog.vue';
 import UiEmptyState from '../../shared/ui/EmptyState.vue';
 import UiInlineNotice from '../../shared/ui/InlineNotice.vue';
-import UiTabs from '../../shared/ui/Tabs.vue';
+import FilterTabs from '../../shared/ui/FilterTabs.vue';
 import BulkActionBar from '../../shared/ui/BulkActionBar.vue';
 import TaskInspector from '../../shared/ui/TaskInspector.vue';
 import TransferTaskTable from '../components/transfer/TransferTaskTable.vue';
@@ -51,34 +51,31 @@ const recoverTask = (taskId: string, action: 'retry' | 'refresh_retry') => {
         {{ queue.notice.message }}
       </UiInlineNotice>
 
-      <div class="transfer-toolbar">
-        <UiTabs v-model="queueFilter" :tabs="tabs" />
-        <div class="transfer-list-tools">
-          <UInput
-            v-if="queue.activeFilter === 'completed'"
-            v-model="completedSearch"
-            class="transfer-search"
-            type="search"
-            aria-label="搜索已完成"
-            icon="i-tabler-search"
-            placeholder="搜索标题、来源或保存路径"
-            :disabled="queue.loading"
-            color="neutral"
-            variant="outline"
-            size="sm"
-          />
-          <USelect
-            v-model="transferSort"
-            :items="transferSortOptions"
-            value-key="value"
-            label-key="label"
-            aria-label="列表排序"
-            class="transfer-sort"
-            size="sm"
-            :disabled="queue.loading"
-          />
-        </div>
-      </div>
+      <FilterTabs v-model="queueFilter" :tabs="tabs">
+        <UInput
+          v-if="queue.activeFilter === 'completed'"
+          v-model="completedSearch"
+          class="filter-search"
+          type="search"
+          aria-label="搜索已完成"
+          icon="i-tabler-search"
+          placeholder="搜索标题、来源或保存路径"
+          :disabled="queue.loading"
+          color="neutral"
+          variant="soft"
+          size="sm"
+        />
+        <USelect
+          v-model="transferSort"
+          :items="transferSortOptions"
+          value-key="value"
+          label-key="label"
+          aria-label="列表排序"
+          class="transfer-sort"
+          size="sm"
+          :disabled="queue.loading"
+        />
+      </FilterTabs>
 
       <div v-if="taskRows.length" class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
         <TransferTaskTable

@@ -48,11 +48,11 @@ export function useTransferPage() {
       queue.setFilter(value);
     },
   });
-  const tabs = computed<Array<{ label: string; value: QueueFilter; count: number }>>(() => [
-    { label: '活动', value: 'active', count: queue.countByFilter('active') },
-    { label: '失败', value: 'failed', count: queue.countByFilter('failed') },
-    { label: '已完成', value: 'completed', count: queue.countByFilter('completed') },
-    { label: '全部', value: 'all', count: queue.tasks.length },
+  const tabs = computed<Array<{ label: string; icon: string; value: QueueFilter; count: number }>>(() => [
+    { label: '活动', icon: 'i-tabler-activity', value: 'active', count: queue.countByFilter('active') },
+    { label: '失败', icon: 'i-tabler-alert-circle', value: 'failed', count: queue.countByFilter('failed') },
+    { label: '已完成', icon: 'i-tabler-circle-check', value: 'completed', count: queue.countByFilter('completed') },
+    { label: '全部', icon: 'i-tabler-list', value: 'all', count: queue.tasks.length },
   ]);
   const transferSortOptions = computed(() => [
     ...(queue.activeFilter === 'completed' ? [{ label: '最新完成在前', value: 'completed_desc' }] : []),

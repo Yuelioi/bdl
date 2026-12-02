@@ -20,17 +20,17 @@
   --ui-success: var(--color-success);
   --ui-warning: var(--color-warning);
   --ui-error: var(--color-danger);
-  --ui-color-primary-50: oklch(0.97 0.02 8);
-  --ui-color-primary-100: oklch(0.94 0.045 8);
-  --ui-color-primary-200: oklch(0.88 0.08 8);
-  --ui-color-primary-300: oklch(0.8 0.125 8);
-  --ui-color-primary-400: oklch(0.72 0.16 8);
-  --ui-color-primary-500: oklch(0.65 0.18 8);
-  --ui-color-primary-600: oklch(0.56 0.19 8);
-  --ui-color-primary-700: oklch(0.47 0.16 8);
-  --ui-color-primary-800: oklch(0.38 0.12 8);
-  --ui-color-primary-900: oklch(0.3 0.085 8);
-  --ui-color-primary-950: oklch(0.21 0.055 8);
+  --ui-color-primary-50: #fff1f5;
+  --ui-color-primary-100: #ffdee8;
+  --ui-color-primary-200: #ffc6d7;
+  --ui-color-primary-300: #ffa4bf;
+  --ui-color-primary-400: #ff8aac;
+  --ui-color-primary-500: var(--brand-pink);
+  --ui-color-primary-600: #d24e75;
+  --ui-color-primary-700: #a93456;
+  --ui-color-primary-800: #832b48;
+  --ui-color-primary-900: #602338;
+  --ui-color-primary-950: #321520;
   --ui-color-neutral-50: oklch(0.985 0.003 260);
   --ui-color-neutral-100: oklch(0.955 0.004 260);
   --ui-color-neutral-200: oklch(0.9 0.005 260);
@@ -46,17 +46,6 @@
 
 @supports not (color: oklch(0.5 0.1 0)) {
   :root {
-    --ui-color-primary-50: #fff0f2;
-    --ui-color-primary-100: #ffdfe5;
-    --ui-color-primary-200: #ffc2cd;
-    --ui-color-primary-300: #ff9bae;
-    --ui-color-primary-400: #f67591;
-    --ui-color-primary-500: #e5557a;
-    --ui-color-primary-600: #c9305f;
-    --ui-color-primary-700: #9f2349;
-    --ui-color-primary-800: #731e36;
-    --ui-color-primary-900: #4f1726;
-    --ui-color-primary-950: #2c0b13;
     --ui-color-neutral-50: #f9fafc;
     --ui-color-neutral-100: #eef0f3;
     --ui-color-neutral-200: #dcdee1;

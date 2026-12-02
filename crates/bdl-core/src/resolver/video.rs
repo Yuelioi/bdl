@@ -533,6 +533,7 @@ struct VideoViewPage {
 
 #[derive(Debug, Deserialize)]
 struct VideoCollectionHintSeason {
+    cover: Option<String>,
     ep_count: Option<usize>,
     id: u64,
     mid: u64,
@@ -556,6 +557,9 @@ impl VideoCollectionHintSeason {
             .enumerate()
             .find(|(_, (_, episode_aid))| *episode_aid == aid && aid > 0);
         crate::model::VideoCollection {
+            cover_url: self.cover.clone().and_then(non_empty),
+            section_cover_url: position.and_then(|(_, (section, _))| section.cover_url()),
+            section_episode_count: position.map(|(_, (section, _))| section.episodes.len()),
             episode: None,
             episode_count: self.ep_count.or_else(|| {
                 let count = self.sections.iter().map(|s| s.episodes.len()).sum();
@@ -945,6 +949,7 @@ mod tests {
                         "id": 8122710,
                         "mid": 592988861,
                         "title": "云端镜像",
+                        "cover": "https://example.test/season.jpg",
                         "sections": [{"id": 21, "title": "前言", "episodes": [{"aid": 8}]}, {"id": 22, "title": "正篇", "episodes": [{"aid": 1,"arc":{"pic":"https://example.test/cover.jpg"}}]}]
                     }
                 }
@@ -978,6 +983,15 @@ mod tests {
         assert_eq!(snapshot.video.nfo_metadata.genre, "知识");
         let collection = snapshot.video.collection.unwrap();
         assert_eq!(collection.title, "云端镜像");
+        assert_eq!(
+            collection.cover_url.as_deref(),
+            Some("https://example.test/season.jpg")
+        );
+        assert_eq!(
+            collection.section_cover_url.as_deref(),
+            Some("https://example.test/cover.jpg")
+        );
+        assert_eq!(collection.section_episode_count, Some(1));
         assert_eq!(collection.section.as_deref(), Some("正篇"));
         assert_eq!(collection.index, Some(2));
     }

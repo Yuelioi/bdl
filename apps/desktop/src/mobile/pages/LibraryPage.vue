@@ -11,11 +11,14 @@ import UiEmptyState from '../../shared/ui/EmptyState.vue';
 import MobileListActions from '../components/MobileListActions.vue';
 import MobileListSearch from '../components/MobileListSearch.vue';
 import UiPagination from '../components/MobilePagination.vue';
-import UiTabs from '../components/MobileTabs.vue';
+import FilterTabs from '../../shared/ui/FilterTabs.vue';
 import LibraryFolderDetail from '../components/library/LibraryFolderDetail.vue';
+import LibraryBatchProgress from '../../shared/features/library/LibraryBatchProgress.vue';
+import LibraryDownloadSettings from '../../shared/features/library/LibraryDownloadSettings.vue';
 import { useLibraryPage } from '../../shared/features/library/useLibraryPage';
 import { useMobileBack } from '../app/useMobileBack';
 const {
+  libraryBatch, toggleBatchPause, runOptions, optionsOpen, openDownloadSettings,
   account,
   library,
   ui,
@@ -32,6 +35,8 @@ const {
   visibleItems,
   selectedVideos,
   toggleVideo,
+  checked,
+  togglePage,
   submitting,
   downloadSelectedVideos,
   downloadVideos,
@@ -81,17 +86,6 @@ const searchOpen = computed({
 });
 const batchRequested = ref(false);
 const batchOpen = batchRequested;
-const pageVideos = computed(() => visibleItems.value.filter((item) => item.video));
-const checked = computed(() => {
-  const count = pageVideos.value.filter((item) => selectedVideos.value.has(item.media_id)).length;
-  return count > 0 && (count === pageVideos.value.length || ('indeterminate' as const));
-});
-function togglePage() {
-  const remove = checked.value === true;
-  for (const item of pageVideos.value) {
-    if (selectedVideos.value.has(item.media_id) === remove) toggleVideo(item);
-  }
-}
 const pageTitle = computed(
   () =>
     ({ watch_later: '稍后再看', history: '播放历史', created_favorite: '我的收藏', collected_favorite: '订阅合集' })[
@@ -140,17 +134,15 @@ useMobileBack('library', () => {
           :can-manage="!!listVideos.length"
           :disabled="submitting"
           @manage="batchOpen ? leaveBatch() : (batchRequested = true)"
-        >
-          <template #leading
-            ><MobileListActions
-              v-if="account.profile.logged_in && !batchOpen"
-              v-model:search-open="searchOpen"
-              search-label="搜索当前分类"
-          /></template>
-        </MediaListHeading>
-        <div v-if="account.profile.logged_in" class="library-toolbar">
-          <UiTabs v-model="categoryFilter" class="library-tabs" :tabs="categoryTabs" />
-        </div>
+        />
+        <FilterTabs v-if="account.profile.logged_in" v-model="categoryFilter" class="library-tabs" :tabs="categoryTabs" mobile>
+          <template v-if="!batchOpen" #default>
+            <MobileListActions v-model:search-open="searchOpen" search-label="搜索当前分类" />
+          </template>
+          <template v-if="searchOpen" #expanded>
+            <MobileListSearch v-model="query" v-model:open="searchOpen" label="搜索当前分类" placeholder="搜索标题或创建者" />
+          </template>
+        </FilterTabs>
       </template>
       <small v-if="detailFolder && lookupId" role="status">正在解析…</small>
       <KeepAlive v-if="detailFolder">
@@ -171,13 +163,6 @@ useMobileBack('library', () => {
       <section v-else class="library-content" aria-labelledby="library-heading" :aria-busy="library.loading">
         <h1 id="library-heading" class="sr-only">{{ activeCategory.label }}</h1>
 
-        <MobileListSearch
-          v-if="account.profile.logged_in"
-          v-model="query"
-          v-model:open="searchOpen"
-          label="搜索当前分类"
-          placeholder="搜索标题或创建者"
-        />
 
         <div class="library-scroll">
           <UiEmptyState
@@ -229,6 +214,8 @@ useMobileBack('library', () => {
                 opens
                 :title="item.title"
                 :cover="item.cover_url"
+                :expired="item.expired"
+                :sleeve="!item.video"
                 :duration="item.duration_seconds"
                 :owner="item.video ? item.owner_name : null"
                 :avatar="item.owner_avatar_url"
@@ -283,8 +270,10 @@ useMobileBack('library', () => {
             @update:page="load(library.activeKind, $event)"
           />
         </footer>
+        <LibraryBatchProgress v-if="libraryBatch" :batch="libraryBatch" @toggle="toggleBatchPause" />
         <MediaSelectionBar
-          v-if="batchOpen"
+          settings :settings-disabled="submitting" @settings="openDownloadSettings"
+          v-else-if="batchOpen"
           :checked="checked"
           :count="selectedVideos.size"
           :submitting="submitting"
@@ -293,6 +282,7 @@ useMobileBack('library', () => {
           @download="downloadSelectedVideos()"
         />
         <MediaDownloadBar
+          settings :settings-disabled="submitting" @settings="openDownloadSettings"
           v-else-if="listVideos.length && !query.trim()"
           :label="submitting ? '正在添加…' : library.activeKind === 'history' && page?.has_more ? '下载已加载' : '全部下载'"
           :disabled="submitting || !!lookupId"
@@ -301,6 +291,7 @@ useMobileBack('library', () => {
         <small v-if="lookupId" role="status">正在解析…</small>
       </section>
     </section>
+    <LibraryDownloadSettings v-if="optionsOpen" v-model:open="optionsOpen" v-model:options="runOptions" />
   </section>
 </template>
 

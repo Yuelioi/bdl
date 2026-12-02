@@ -66,6 +66,7 @@ pub struct AccountLibraryFolder {
     pub owner_mid: Option<String>,
     pub owner_avatar_url: Option<String>,
     pub media_count: u32,
+    pub expired: bool,
     pub source_url: String,
 }
 
@@ -138,6 +139,7 @@ impl AccountLibraryFolder {
             owner_avatar_url: None,
             owner_mid: Some(folder.mid.to_string()),
             media_count: folder.media_count,
+            expired: false,
             source_url: favorite_source_url(
                 folder.mid,
                 folder.id,
@@ -157,6 +159,8 @@ impl AccountLibraryFolder {
             owner_avatar_url: normalize_remote_url(folder.upper.face),
             owner_mid: Some(folder.mid.to_string()),
             media_count: folder.media_count,
+            // A removed subscription can still have a cover and a nonzero item count.
+            expired: folder.state == 1,
             source_url: favorite_source_url(
                 folder.mid,
                 folder.id,

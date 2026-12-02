@@ -328,6 +328,9 @@ async fn video_resolver_maps_dash_streams_when_requested() -> Result<(), BdlErro
 
     let mut tree = tree;
     tree.groups[0].items[0].collection = Some(bdl_core::model::VideoCollection {
+        cover_url: None,
+        section_cover_url: None,
+        section_episode_count: None,
         episode: None,
         episode_count: None,
         section_count: None,

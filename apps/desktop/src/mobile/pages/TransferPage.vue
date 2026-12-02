@@ -6,7 +6,7 @@ import UiDialog from '../../shared/ui/Dialog.vue';
 import UiEmptyState from '../../shared/ui/EmptyState.vue';
 import UiInlineNotice from '../../shared/ui/InlineNotice.vue';
 import UiSelect from '../../shared/ui/Select.vue';
-import UiTabs from '../components/MobileTabs.vue';
+import FilterTabs from '../../shared/ui/FilterTabs.vue';
 import TaskInspector from '../../shared/ui/TaskInspector.vue';
 import MobileTransferList from '../components/MobileTransferList.vue';
 import MobileListActions from '../components/MobileListActions.vue';
@@ -81,12 +81,6 @@ const beginManaging = (taskId: string) => {
         <h2 class="mobile-transfer-title">传输</h2>
         <template #actions>
           <div class="transfer-toolbar-actions">
-            <MobileListActions
-              v-if="!managing"
-              v-model:search-open="searchOpen"
-              search-label="搜索已完成任务"
-              :show-search="queue.activeFilter === 'completed'"
-            />
             <UiButton v-if="!managing" variant="ghost" class="transfer-sort-button" @click="toolsOpen = true">
               <UIcon name="i-tabler-arrows-sort" class="size-4" aria-hidden="true" />
               排序
@@ -100,15 +94,14 @@ const beginManaging = (taskId: string) => {
           </div>
         </template>
       </MobileListHeader>
-      <UiTabs v-model="queueFilter" :tabs="tabs" :stack-counts="false" />
-      <MobileListSearch
-        v-if="queue.activeFilter === 'completed'"
-        v-model="completedSearch"
-        v-model:open="searchOpen"
-        label="搜索已完成"
-        placeholder="搜索标题或保存位置"
-        :disabled="queue.loading"
-      />
+      <FilterTabs v-model="queueFilter" :tabs="tabs" mobile>
+        <template v-if="queue.activeFilter === 'completed' && !managing" #default>
+          <MobileListActions v-model:search-open="searchOpen" search-label="搜索已完成任务" />
+        </template>
+        <template v-if="queue.activeFilter === 'completed' && searchOpen" #expanded>
+          <MobileListSearch v-model="completedSearch" v-model:open="searchOpen" label="搜索已完成" placeholder="搜索标题或保存位置" :disabled="queue.loading" />
+        </template>
+      </FilterTabs>
       <MobileTransferList
         v-if="taskRows.length"
         :rows="taskRows"

@@ -49,3 +49,12 @@ _Avoid_: Resume, update
 **Extend name**:
 A name-collision policy that preserves the existing final output and chooses a numbered destination path for the new task.
 _Avoid_: Rename existing
+
+## Download selection
+
+Each submission uses exactly one of two scopes.
+
+- **One source tree.** Select one or more parts under the same root. The selection may span items or chapters within that tree.
+- **Multiple single videos.** Each accepted video link contributes one selectable part. Show a flat list with one entry per link. Two links that explicitly point to different parts of the same video remain two entries.
+
+Submit each tree selection separately from any other tree selection or batch of single videos.
