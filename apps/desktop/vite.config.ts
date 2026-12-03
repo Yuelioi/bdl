@@ -148,6 +148,8 @@ const localIconBundle = (): Plugin => ({
   },
 });
 
+const menuSlots = { content: 'bdl-menu', item: 'bdl-menu-item items-center' };
+
 export default defineConfig({
   plugins: [
     localIconBundle(),
@@ -155,8 +157,8 @@ export default defineConfig({
     ui({
       ui: {
         icons: nuxtUiIcons,
-        dropdownMenu: { slots: { item: 'items-center' } },
-        contextMenu: { slots: { item: 'items-center' } },
+        dropdownMenu: { slots: menuSlots },
+        contextMenu: { slots: menuSlots },
         input: {
           slots: { base: 'bdl-field' },
           variants: { variant: { outline: 'border border-(--color-border) ring-0' } },

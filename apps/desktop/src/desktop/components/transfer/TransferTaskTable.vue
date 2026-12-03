@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import type { TaskActionKind, TransferTaskView } from '../../../shared/stores/transferView';
-import { coverUrl } from '../../../shared/utils/coverUrl';
+import MediaArtwork from '../../../shared/ui/MediaArtwork.vue';
+import MediaFactBadge from '../../../shared/ui/MediaFactBadge.vue';
+import { formatDuration } from '../../../shared/utils/duration';
+import MediaListHeading from '../../../shared/ui/MediaListHeading.vue';
 import UiCheckbox from '../../../shared/ui/Checkbox.vue';
+import SelectionMark from '../../../shared/ui/SelectionMark.vue';
 import UiIconButton from '../../../shared/ui/IconButton.vue';
 import UiProgressBar from '../../../shared/ui/ProgressBar.vue';
 import UiStatusBadge from '../../../shared/ui/StatusBadge.vue';
-import TaskActionMenu from '../../../shared/ui/TaskActionMenu.vue';
+import CardEnterIcon from '../../../shared/ui/CardEnterIcon.vue';
 import { calculateVirtualWindow } from '../../../shared/utils/virtualWindow';
 import type { TransferTaskRow } from '../../../shared/features/transfer/useTransferPage';
 
-const ROW_STRIDE = 64;
 const props = withDefaults(
   defineProps<{
     rows: TransferTaskRow[];
-    selectedTaskId: string | null;
     selectedTaskIds: string[];
     loading?: boolean;
     mode?: 'transfer' | 'completed';
@@ -37,18 +39,23 @@ const selection = computed<boolean | 'indeterminate'>(() => {
 });
 const scrollOffset = ref(0);
 const viewportSize = ref(600);
+const compact = ref(false);
+const rowStride = computed(() => compact.value ? 138 : 116);
 const scrollElement = ref<HTMLElement | null>(null);
 let resizeObserver: ResizeObserver | undefined;
 onMounted(() => {
   if (!scrollElement.value || typeof ResizeObserver === 'undefined') return;
   resizeObserver = new ResizeObserver(() => {
-    if (scrollElement.value) viewportSize.value = scrollElement.value.clientHeight;
+    if (scrollElement.value?.clientWidth) {
+      viewportSize.value = scrollElement.value.clientHeight;
+      compact.value = scrollElement.value.clientWidth <= 448;
+    }
   });
   resizeObserver.observe(scrollElement.value);
 });
 onBeforeUnmount(() => resizeObserver?.disconnect());
 const taskWindow = computed(() =>
-  calculateVirtualWindow(props.rows.length, scrollOffset.value, viewportSize.value, ROW_STRIDE),
+  calculateVirtualWindow(props.rows.length, scrollOffset.value, viewportSize.value, rowStride.value),
 );
 const renderedViews = computed(() =>
   props.rows.slice(taskWindow.value.start, taskWindow.value.end).map((row, offset) => ({
@@ -70,103 +77,66 @@ watch(
     ),
   { immediate: true },
 );
-const canPlay = (view: TransferTaskView) =>
-  view.primaryAction === 'open_file' || (!view.isCompleted && Boolean(view.sourceUrl));
-const play = (view: TransferTaskView) => emit('taskAction', view.id, view.isCompleted ? 'open_file' : 'open_source');
 const hasProgress = (view: TransferTaskView) =>
   ['downloading', 'paused'].includes(view.statusBadge) && view.stageProgressLabel !== '';
 </script>
 
 <template>
-  <section class="transfer-table" :class="{ 'completed-table': mode === 'completed' }" aria-label="传输任务">
-    <div class="transfer-columns transfer-selection-bar">
+  <section class="transfer-table" :class="{ 'compact-tasks': compact }" aria-label="传输任务">
+    <MediaListHeading title="传输列表">
       <UiCheckbox
+        v-if="rows.length"
+        select-all
         :model-value="selection"
-        label="选择当前筛选任务"
-        compact
-        :disabled="!rows.length || loading"
+        label="全选当前列表"
+        :disabled="loading"
         @update:model-value="emit('toggleVisibleSelection', visibleIds, selection !== true)"
       />
-      <span>文件</span>
-      <span>{{ mode === 'completed' ? '大小' : '进度' }}</span>
-      <template v-if="mode !== 'completed'">
-        <span>状态</span><span class="speed-column">速度</span>
-      </template>
-      <span class="actions-label">操作</span>
-    </div>
+    </MediaListHeading>
     <div ref="scrollElement" class="transfer-scroll" @scroll="updateViewport">
-      <div class="virtual-task-list" role="list" aria-label="传输任务" :style="{ height: `${taskWindow.totalSize}px`, '--task-stride': `${ROW_STRIDE}px` }">
+      <slot v-if="!rows.length" name="empty" />
+      <div v-else class="virtual-task-list" role="list" aria-label="传输任务" :style="{ height: `${taskWindow.totalSize}px`, '--task-stride': `${rowStride}px` }">
         <article
           v-for="row in renderedViews"
           :key="row.view.id"
-          class="transfer-columns task-table-row"
-          :class="{ inspected: selectedTaskId === row.view.id, selected: selected.has(row.view.id) }"
-          :style="{ transform: `translateY(${row.index * ROW_STRIDE}px)` }"
+          class="task-table-row catalog-tile"
+          :class="{ selected: selected.has(row.view.id) }"
+          :style="{ transform: `translateY(${row.index * rowStride}px)` }"
           :aria-posinset="row.index + 1"
           :aria-setsize="rows.length"
           role="listitem"
           @contextmenu.prevent="emit('openContextMenu', row.view.id, $event)"
         >
-          <UiCheckbox
-            :model-value="selected.has(row.view.id)"
-            :label="`选择 ${row.view.displayTitle}`"
-            compact
-            :disabled="loading"
-            @update:model-value="emit('toggleTaskSelection', row.view.id)"
-          />
-          <div class="task-file">
-            <UButton
-              class="task-cover"
-              variant="ghost"
-              color="neutral"
-              :ui="{ base: 'p-0', label: 'contents' }"
-              :aria-label="
-                row.view.isCompleted ? `${row.view.primaryActionLabel} ${row.view.displayTitle}` : `播放 ${row.view.displayTitle}`
-              "
-              :disabled="!canPlay(row.view) || loading"
-              @click="play(row.view)"
-            >
-              <img
-                v-if="row.view.coverUrl"
-                :src="coverUrl(row.view.coverUrl) ?? undefined"
-                alt=""
-                referrerpolicy="no-referrer"
-                loading="lazy"
-              /><UIcon v-else name="i-tabler-video" aria-hidden="true" />
-            </UButton>
-            <div class="task-file-copy">
-              <UButton
-                variant="link"
-                color="neutral"
-                class="task-file-title"
-                :ui="{ base: 'p-0', label: 'truncate' }"
-                :title="row.view.displayTitle"
-                :aria-label="`选择 ${row.view.displayTitle}`"
-                :aria-pressed="selected.has(row.view.id)"
-                :disabled="loading"
-                @click="emit('toggleTaskSelection', row.view.id)"
-                >{{ row.view.displayTitle }}</UButton
-              >
-              <span v-if="row.view.mediaLabel" class="task-subtitle" :title="row.view.mediaLabel">{{ row.view.mediaLabel }}</span>
+          <button
+            type="button" role="checkbox" class="task-select" :aria-checked="selected.has(row.view.id)"
+            :aria-label="'选择 ' + row.view.displayTitle" :title="row.view.displayTitle" :disabled="loading"
+            @click="emit('toggleTaskSelection', row.view.id)"
+          ></button>
+          <SelectionMark v-if="selected.has(row.view.id)" checked corner />
+          <div class="task-cover">
+            <MediaArtwork :src="row.view.coverUrl" sleeve="corner" illustration="单集" />
+            <button
+              v-if="!row.view.isCompleted && row.view.sourceUrl" type="button" class="cover-source" :disabled="loading"
+              :aria-label="'在 B 站打开 ' + row.view.displayTitle"
+              title="在 B 站打开" @click="emit('taskAction', row.view.id, 'open_source')">
+              <UIcon name="i-tabler-external-link" aria-hidden="true" />
+            </button>
+          </div>
+          <div class="task-content">
+            <h3 class="task-file-title">{{ row.view.displayTitle }}</h3>
+            <div class="task-facts">
+              <UiStatusBadge v-if="mode !== 'completed'" :status="row.view.statusBadge">{{ row.view.statusLabel }}</UiStatusBadge>
+              <MediaFactBadge v-if="row.view.qualityLabel" kind="quality" :value="row.view.qualityLabel" />
+              <MediaFactBadge v-if="row.view.durationSeconds && row.view.durationSeconds > 0" kind="duration" :value="formatDuration(row.view.durationSeconds)" />
+              <MediaFactBadge v-if="mode === 'completed' && row.view.sizeLabel !== '--'" kind="size" :value="row.view.sizeLabel" />
+              <span v-if="!['-', '任务失败', row.view.statusLabel].includes(row.view.issueLabel)" class="task-issue" :title="row.view.issueLabel">{{ row.view.issueLabel }}</span>
+            </div>
+            <div v-if="hasProgress(row.view)" class="task-progress">
+              <UiProgressBar :value="row.view.progressValue" /><span>{{ row.view.progressLabel }}</span>
+              <span v-if="row.view.speedLabel !== '--'" class="task-speed"><UIcon name="i-tabler-download" aria-hidden="true" />{{ row.view.speedLabel }}</span>
+              <span v-if="row.view.sizeLabel !== '--'">{{ row.view.sizeLabel }}</span>
             </div>
           </div>
-          <div class="task-progress">
-            <template v-if="hasProgress(row.view)"
-              ><div class="progress-value">
-                <UiProgressBar :value="row.view.progressValue" /><span>{{ row.view.progressLabel }}</span>
-              </div>
-              <small v-if="row.view.sizeLabel !== '--'">{{ row.view.sizeLabel }}</small></template
-            >
-            <span v-else>{{ row.view.isCompleted && row.view.sizeLabel !== '--' ? row.view.sizeLabel : '—' }}</span>
-          </div>
-          <div v-if="mode !== 'completed'" class="task-state">
-            <UiStatusBadge :status="row.view.statusBadge">{{ row.view.statusLabel }}</UiStatusBadge
-            ><span v-if="!['-', '任务失败', row.view.statusLabel].includes(row.view.issueLabel)" class="task-issue" :title="row.view.issueLabel">{{
-              row.view.issueLabel
-            }}</span
-            ><small class="compact-speed" v-if="row.view.speedLabel !== '--'">{{ row.view.speedLabel }}</small>
-          </div>
-          <span v-if="mode !== 'completed'" class="task-speed speed-column">{{ row.view.speedLabel === '--' ? '—' : row.view.speedLabel }}</span>
           <div class="task-actions">
             <UiIconButton
               v-if="row.view.primaryAction !== 'none'"
@@ -177,14 +147,23 @@ const hasProgress = (view: TransferTaskView) =>
               :disabled="loading"
               @click="emit('taskAction', row.view.id, row.view.primaryAction)"
             />
-            <TaskActionMenu
-              :view="row.view"
+            <UiIconButton
+              v-if="row.view.secondaryActions.some(action => action.kind === 'open_dir')"
+              icon="folder"
+              label="打开文件夹"
+              variant="ghost"
+              size="compact"
               :disabled="loading"
-              :show-primary="false"
-              show-inspect
-              @inspect="emit('inspectTask', row.view.id)"
-              @action="(action) => emit('taskAction', row.view.id, action)"
+              @click="emit('taskAction', row.view.id, 'open_dir')"
             />
+            <button
+              type="button"
+              class="task-enter"
+              :aria-label="'进入 ' + row.view.displayTitle"
+              title="任务详情"
+              :disabled="loading"
+              @click="emit('inspectTask', row.view.id)"
+            ><CardEnterIcon /></button>
           </div>
         </article>
       </div>
@@ -195,41 +174,23 @@ const hasProgress = (view: TransferTaskView) =>
 .transfer-table {
   min-width: 0;
   min-height: 0;
-  height: 100%;
+  flex: 1;
+  container: transfer-table / inline-size;
   display: flex;
   flex-direction: column;
-}
-
-.transfer-columns {
-  display: grid;
-  grid-template-columns: 1.25rem minmax(0, 2.5fr) minmax(7rem, 1.1fr) minmax(5.5rem, 0.8fr) 5.25rem 5.5rem;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.completed-table .transfer-columns {
-  grid-template-columns: 1.25rem minmax(0, 1fr) 5.5rem 5.5rem;
-}
-
-.transfer-selection-bar {
-  flex-shrink: 0;
-  min-height: 2rem;
-  padding: 0 var(--space-12);
-  overflow: hidden;
-  scrollbar-gutter: stable;
-  color: var(--color-muted);
-  font-size: var(--font-12);
-}
-
-.actions-label {
-  text-align: center;
 }
 
 .transfer-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  padding: 0 var(--space-12) var(--space-12);
   scrollbar-gutter: stable;
+}
+
+.transfer-scroll:has(> .ui-empty-state) {
+  display: grid;
+  place-items: center;
 }
 
 .virtual-task-list {
@@ -238,164 +199,215 @@ const hasProgress = (view: TransferTaskView) =>
 }
 
 .task-table-row {
-  --card-height: calc(var(--task-stride) - var(--space-4));
-
   position: absolute;
   inset: 0 0 auto;
-  height: var(--card-height);
-  grid-template-rows: minmax(0, 1fr);
-  padding: 0 var(--space-12);
-  border-radius: var(--radius-6);
-  background: var(--color-inset);
-}
-
-.task-table-row:hover,
-.task-table-row.inspected {
-  background: var(--color-control);
-}
-
-.task-table-row.selected {
-  background: var(--color-selected-surface);
-}
-
-.task-file {
-  min-width: 0;
-  height: 100%;
-  display: flex;
+  height: calc(var(--task-stride) - 0.625rem);
+  display: grid;
+  grid-template-columns: clamp(5.5rem, 15cqi, 8rem) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.625rem;
+  gap: var(--space-12);
+  padding: 0.5rem 0.875rem 0.5rem 0.5rem;
+}
+
+.task-enter {
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.task-enter:focus-visible {
+  outline: 2px solid var(--color-focus-outline);
+  outline-offset: 2px;
+}
+
+.task-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.task-select:focus-visible {
+  outline: 2px solid var(--color-focus-outline);
+  outline-offset: -1px;
 }
 
 .task-cover {
-  width: calc(var(--card-height) * 16 / 9);
-  height: var(--card-height);
-  flex-shrink: 0;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  min-width: 0;
+  border-radius: 0.625rem;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.task-cover .media-artwork {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.cover-source {
+  position: absolute;
+  left: 0.25rem;
+  bottom: 0.25rem;
   display: grid;
   place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border: 1px solid rgb(255 255 255 / 48%);
+  border-radius: 50%;
+  background: rgb(23 19 29 / 66%);
+  color: white;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.cover-source:is(:hover, :focus-visible) {
+  background: var(--color-accent-strong);
+}
+
+.task-content {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.task-file-title,
+.task-issue {
+  min-width: 0;
   overflow: hidden;
-  border-radius: var(--radius-4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-file-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  font-size: var(--font-16);
+  line-height: 1.35;
+  color: var(--color-text-strong);
+}
+
+.task-facts,
+.task-progress,
+.task-actions,
+.task-speed {
+  display: flex;
+  align-items: center;
+}
+
+.task-facts,
+.task-progress {
+  min-width: 0;
+  gap: var(--space-8);
+  color: var(--workspace-muted);
+  font-size: var(--font-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.task-facts :deep(.status-badge) {
+  flex: none;
+  height: 1.25rem;
+  padding-inline: var(--space-6);
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+.task-facts :deep(.status-paused) {
   background: var(--color-inset);
   color: var(--color-muted);
 }
 
-.task-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.task-file-copy {
-  min-width: 0;
-  display: grid;
-  gap: 0.125rem;
-}
-
-.task-file-title {
-  min-width: 0;
-  display: block;
-  overflow: hidden;
-  font-size: var(--font-13);
-  font-weight: 400;
-  line-height: 1.25rem;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text);
-}
-
-.task-subtitle {
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--font-11);
-  color: var(--color-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.task-progress {
-  min-width: 0;
-  display: grid;
-  gap: 0.125rem;
-  color: var(--color-muted);
-  font-size: var(--font-12);
-  font-variant-numeric: tabular-nums;
-}
-
-.progress-value {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-}
-
-.progress-value > span {
-  min-width: 2.25rem;
-  text-align: right;
-}
-
-.task-progress :deep(.progress-track) {
-  min-width: 1rem;
-  height: 0.3125rem;
-  flex: 1;
-}
-
-.task-progress small {
-  font-size: var(--font-11);
-}
-
-.task-state {
-  min-width: 0;
-  display: grid;
-  justify-items: start;
-  gap: 0.125rem;
-}
-
-.task-state :deep(.status-badge) {
-  padding: 0;
-  background: transparent;
-  font-weight: 400;
-}
-
 .task-issue {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: var(--font-11);
   color: var(--color-danger);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .task-speed {
-  color: var(--color-muted);
-  font-size: var(--font-12);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  gap: var(--space-4);
+  color: var(--color-text);
+}
+
+.task-progress :deep(.progress-track) {
+  flex: 0 1 10rem;
+  min-width: 1.5rem;
+  height: 0.3125rem;
 }
 
 .task-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0;
+  position: relative;
+  gap: 0.375rem;
+  align-self: end;
 }
 
-.compact-speed {
-  display: none;
+.task-actions :deep(.ui-icon-button) {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--workspace-edge);
+  border-radius: 50%;
+  color: var(--workspace-muted);
+  background: var(--detail-surface);
 }
 
-@media (width <= 920px) {
-  .transfer-columns {
-    grid-template-columns: 1.25rem minmax(0, 2fr) minmax(5rem, 1fr) 5rem 5.5rem;
-    gap: 0.5rem;
-  }
+.task-actions :deep(.ui-icon-button:is(:hover, :focus-visible)) {
+  color: var(--color-accent-strong);
+  border-color: var(--color-accent);
+}
 
-  .speed-column {
-    display: none;
-  }
+.compact-tasks .task-table-row {
+  grid-template: minmax(0, 1fr) auto / 5.625rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.25rem 0.625rem;
+  padding: 0.625rem;
+}
 
-  .compact-speed {
-    display: block;
-    color: var(--color-muted);
-    font-size: var(--font-11);
-  }
+.compact-tasks .task-cover {
+  height: auto;
+  aspect-ratio: 1.25;
+}
+
+.compact-tasks .task-file-title {
+  padding-inline-end: 1.25rem;
+  font-size: var(--font-14);
+}
+
+.compact-tasks .task-content {
+  grid-area: 1 / 2 / span 2;
+  align-self: center;
+}
+
+.compact-tasks .task-actions {
+  grid-area: 2 / 1;
+  justify-self: start;
+  gap: 0.1875rem;
+}
+
+.compact-tasks .task-actions :deep(.ui-icon-button),
+.compact-tasks .task-enter :deep(.enter-icon) {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.compact-tasks .task-facts,
+.compact-tasks .task-progress {
+  flex-wrap: wrap;
+  gap: 0.1875rem 0.375rem;
+  font-size: var(--font-11);
+}
+
+.compact-tasks .task-progress :deep(.progress-track) {
+  flex-basis: 2.5rem;
 }
 </style>

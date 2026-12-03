@@ -12,7 +12,7 @@ onMounted(() => { void update.loadSources(); });
 
 <template>
   <div class="settings-block">
-    <SettingsCard title="版本状态">
+    <SettingsCard title="版本状态" icon="i-tabler-versions">
       <div class="settings-update-heading">
         <div>
           <span>当前版本</span>
@@ -45,7 +45,7 @@ onMounted(() => { void update.loadSources(); });
         当前已是最新版本。
       </UiInlineNotice>
     </SettingsCard>
-    <SettingsCard title="更新偏好">
+    <SettingsCard title="更新偏好" icon="i-tabler-adjustments-horizontal">
       <UFormField label="下载来源">
         <USelect :model-value="update.source" :items="update.sourceOptions" class="w-full" :loading="update.loadingSources" :disabled="update.loadingSources || update.checking || update.installing" @update:model-value="(value: string) => update.setSource(value as typeof update.source)" />
       </UFormField>
@@ -72,9 +72,6 @@ onMounted(() => { void update.loadSources(); });
       </div>
     </SettingsCard>
 
-    <p v-if="!update.android" class="m-0 text-xs leading-5 text-(--color-muted)">
-      应用内安装会校验 BDL 更新签名，并使用已保存的下载代理。
-    </p>
   </div>
 </template>
 

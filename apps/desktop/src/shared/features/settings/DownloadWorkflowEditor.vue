@@ -23,8 +23,8 @@ const android = isAndroidPlatform();
 const output = computed(() => workflowOutputs(flow.value));
 const tab = ref('conversion');
 const tabs = [
-  { label: '转换', value: 'conversion' },
-  { label: '封装', value: 'packaging' },
+  { label: '转换', value: 'conversion', icon: 'i-tabler-arrows-exchange' },
+  { label: '封装', value: 'packaging', icon: 'i-tabler-package' },
 ];
 const error = computed(() => workflowError(flow.value));
 const mp3Output = computed(() => hasMp3Output(flow.value));
@@ -113,8 +113,7 @@ const subtitleFormat = computed({
 
 <template>
   <div class="workflow-editor">
-    <section class="workflow-content-selection">
-      <h3 class="workflow-section-title">下载内容</h3>
+    <SettingsCard title="下载内容" icon="i-tabler-download" framed>
       <div class="grid grid-cols-3 gap-3">
         <UiCheckbox v-model="video" label="下载视频" :disabled="disabled" />
         <UiCheckbox v-model="audio" label="下载音频" :disabled="disabled" />
@@ -123,20 +122,9 @@ const subtitleFormat = computed({
         <UiCheckbox v-model="danmaku" label="下载弹幕" :disabled="disabled" />
         <UiCheckbox v-model="flow.nfo" label="生成 NFO" :disabled="disabled" />
       </div>
-    </section>
-
-    <UiSelect
-      v-if="video && merge"
-      v-model="format"
-      label="封装格式"
-      :options="[
-        { label: 'MP4', value: 'mp4' },
-        { label: 'MKV', value: 'mkv' },
-      ]"
-      :disabled="disabled"
-    />
-    <section class="workflow-output-options" aria-label="转换与封装">
-      <UiTabs v-model="tab" :tabs="tabs" />
+    </SettingsCard>
+    <SettingsCard class="workflow-output-options" aria-label="转换与封装" framed>
+      <UiTabs v-model="tab" :tabs="tabs" embedded />
       <div class="workflow-tab-content">
         <template v-if="tab === 'conversion'">
           <SettingsCard v-if="video" title="视频">
@@ -223,6 +211,17 @@ const subtitleFormat = computed({
         <template v-else>
           <template v-if="video">
             <UiCheckbox v-model="merge" label="生成媒体成品" :disabled="disabled" />
+            <UiSelect
+              v-if="merge"
+              v-model="format"
+              class="packaging-format"
+              label="封装格式"
+              :options="[
+                { label: 'MP4', value: 'mp4' },
+                { label: 'MKV', value: 'mkv' },
+              ]"
+              :disabled="disabled"
+            />
 
             <UiCheckbox
               v-if="subtitles"
@@ -236,41 +235,44 @@ const subtitleFormat = computed({
               label="嵌入封面"
               :disabled="disabled || (android && !flow.cover.embed)"
             />
-            <p class="settings-note">视频嵌入字幕或封面时使用 MKV。</p>
+            <p v-if="!android && (subtitles || (cover && !mp3Output))" class="settings-note">视频嵌入字幕或封面时使用 MKV。</p>
             <UiInlineNotice v-if="android && ((cover && (!mp3Output || (merge && format === 'mkv'))) || subtitles)" tone="warning"
               >Android 仅支持在 MP3 中嵌入封面，视频附件请保存独立文件。</UiInlineNotice
             >
           </template>
           <p v-else class="settings-note">没有视频时，按转换设置保存独立文件。</p>
-          <div class="rounded-lg border border-(--color-border) p-3" aria-label="预设输出预览">
+          <div class="workflow-preview" aria-label="预设输出预览">
             <strong class="text-sm">最终输出</strong>
-            <p class="m-0 mt-2 text-sm text-(--color-muted)">{{ output.join('、') || '尚未选择输出内容' }}</p>
+            <p class="m-0 text-sm text-(--color-muted)">{{ output.join('、') || '尚未选择输出内容' }}</p>
           </div>
         </template>
       </div>
-    </section>
+    </SettingsCard>
     <UiInlineNotice v-if="error" tone="danger">{{ error }}</UiInlineNotice>
   </div>
 </template>
 
 <style scoped>
-.workflow-content-selection {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.workflow-section-title {
-  margin: 0;
-  font-size: var(--font-14);
-  font-weight: 500;
-}
-
 .workflow-editor,
-.workflow-output-options,
 .workflow-tab-content {
   min-width: 0;
   display: grid;
   align-content: start;
   gap: var(--space-16);
+}
+
+.workflow-tab-content {
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--detail-edge);
+}
+
+.workflow-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-12);
+  background: var(--workspace-highlight);
+  border-radius: var(--radius-12);
 }
 </style>

@@ -1,98 +1,52 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed } from 'vue';
+import type { TransferTaskView } from '../stores/transferView';
+import type { TransferTaskAction } from '../features/transfer/useTransferTaskActions';
+import { contextIcon } from '../features/transfer/useTransferContextMenu';
+import UiButton from './Button.vue';
 
-import type { TaskActionDescriptor, TaskActionKind, TransferTaskView } from '../stores/transferView'
-import UiIconButton from './IconButton.vue'
-
-const { view, disabled = false, showPrimary = true, showInspect = false, excludeActions = [] } = defineProps<{
-  view: TransferTaskView
-  disabled?: boolean
-  showPrimary?: boolean
-  showInspect?: boolean
-  excludeActions?: TaskActionKind[]
-}>()
-
-const emit = defineEmits<{
-  action: [action: Exclude<TaskActionKind, 'none'>]
-  inspect: []
-}>()
-
-const hasPrimaryAction = computed(() => view.primaryAction !== 'none')
-const visibleSecondaryActions = computed(() =>
-  view.secondaryActions.filter((action) => !excludeActions.includes(action.kind)),
-)
-const dropdownItems = computed(() => [
-  ...(showInspect
-    ? [{ label: '详情和诊断', icon: 'i-tabler-info-circle', color: 'neutral', onSelect: () => emit('inspect') }]
-    : []),
-  ...visibleSecondaryActions.value.map((action) => ({
-    label: action.label,
-    icon: tablerIcon(action.icon),
-    color: action.tone === 'danger' ? 'error' : 'neutral',
-    onSelect: () => runSecondary(action),
-  })),
-])
-
-const runPrimary = () => {
-  if (view.primaryAction === 'none') {
-    return
-  }
-
-  emit('action', view.primaryAction)
-}
-
-const runSecondary = (action: TaskActionDescriptor) => {
-  emit('action', action.kind)
-}
-
-const tablerIcon = (icon: string): string => {
-  const aliases: Record<string, string> = {
-    pause: 'player-pause',
-    play: 'player-play',
-    refresh: 'refresh',
-    x: 'x',
-    trash: 'trash',
-    file: 'file',
-    folder: 'folder',
-    copy: 'copy',
-    more: 'dots',
-  }
-
-  return `i-tabler-${aliases[icon] ?? icon}`
-}
+const props = defineProps<{ view: TransferTaskView; disabled?: boolean }>();
+const emit = defineEmits<{ action: [action: TransferTaskAction] }>();
+const actions = computed(() => props.view.secondaryActions.filter(
+  ({ kind }) => kind !== 'remove' && kind !== 'delete_files' && kind !== 'open_source',
+));
+const deletionOptions = computed(() => props.view.secondaryActions
+  .filter(({ kind }) => kind === 'remove' || kind === 'delete_files')
+  .map(({ kind, label }) => ({
+    label,
+    icon: kind === 'remove' ? 'i-tabler-file-minus' : 'i-tabler-trash',
+    color: kind === 'delete_files' ? 'error' as const : 'neutral' as const,
+    onSelect: () => emit('action', kind),
+  })));
 </script>
 
 <template>
   <div class="task-action-menu">
-    <UiIconButton
-      v-if="showPrimary && hasPrimaryAction"
-      class="primary-action"
-      :icon="view.primaryActionIcon"
-      :label="view.primaryActionLabel"
-      variant="ghost"
-      size="compact"
-      :disabled
-      @click.stop="runPrimary"
-    />
-    <UDropdownMenu
-      v-if="dropdownItems.length"
-      :items="dropdownItems"
-      :disabled
-      :content="{ align: 'end', sideOffset: 4, collisionPadding: 12 }"
-      :ui="{ content: 'min-w-32' }"
+    <UiButton
+      v-if="view.primaryAction !== 'none'"
+      :disabled="disabled"
+      @click="emit('action', view.primaryAction)"
     >
-      <UiIconButton icon="more" label="更多操作" variant="ghost" size="compact" :disabled />
+      <UIcon :name="contextIcon(view.primaryActionIcon)" aria-hidden="true" />{{ view.primaryActionLabel }}
+    </UiButton>
+    <UiButton
+      v-for="action in actions" :key="action.kind" variant="secondary"
+      :disabled="disabled" @click="emit('action', action.kind)"
+    >
+      <UIcon :name="contextIcon(action.icon)" aria-hidden="true" />{{ action.kind === 'cancel' ? '取消任务' : action.label }}
+    </UiButton>
+    <UDropdownMenu v-if="deletionOptions.length" :items="deletionOptions" :content="{ align: 'end' }">
+      <UiButton variant="secondary" :disabled="disabled">
+        <UIcon name="i-tabler-trash" aria-hidden="true" />删除任务<UIcon name="i-tabler-chevron-down" aria-hidden="true" />
+      </UiButton>
     </UDropdownMenu>
   </div>
 </template>
 
 <style scoped>
 .task-action-menu {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.125rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
 }
-
 </style>

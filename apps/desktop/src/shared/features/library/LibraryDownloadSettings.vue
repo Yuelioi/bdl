@@ -11,6 +11,8 @@ import DownloadOptionsFields from '../parse/DownloadOptionsFields.vue';
 import { defaultRunOptions, type RunDownloadOptions } from '../parse/runDownloadOptions';
 
 const open = defineModel<boolean>('open', { required: true });
+defineProps<{ downloadLabel?: string; disabled?: boolean }>();
+const emit = defineEmits<{ download: [] }>();
 const options = defineModel<RunDownloadOptions | null>('options', { required: true });
 const settings = useSettingsStore();
 const draft = ref({ ...(options.value ?? defaultRunOptions(settings.saved)) });
@@ -34,10 +36,11 @@ async function chooseDirectory() {
 function apply() {
   options.value = { ...draft.value, downloadDir: draft.value.downloadDir.trim() || 'downloads' };
   open.value = false;
+  if (!mobile) emit('download');
 }
 </script>
 <template>
-  <UiDialog v-model="open" title="下载设置">
+  <UiDialog v-model="open" title="下载设置" workspace-icon="i-tabler-adjustments-horizontal">
     <div class="grid gap-4">
       <DownloadOptionsFields
         v-model:download-dir="draft.downloadDir"
@@ -65,7 +68,7 @@ function apply() {
     </div>
     <template #footer>
       <UiButton variant="secondary" @click="open = false">取消</UiButton>
-      <UiButton :disabled="Boolean(validation) || (mobile && !draft.documentTreeOutput)" @click="apply">应用到本次下载</UiButton>
+      <UiButton :disabled="disabled || Boolean(validation) || (mobile && !draft.documentTreeOutput)" @click="apply">{{ mobile ? '应用到本次下载' : downloadLabel }}</UiButton>
     </template>
   </UiDialog>
 </template>

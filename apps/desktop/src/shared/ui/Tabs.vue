@@ -9,10 +9,10 @@ export interface TabItem {
 }
 
 const model = defineModel<string>({ required: true });
-const { tabs, stretch = false, attached = false, embedded = false } = defineProps<{
+const { tabs, stretch = false, rounded = false, embedded = false } = defineProps<{
   tabs: TabItem[];
   stretch?: boolean;
-  attached?: boolean;
+  rounded?: boolean;
   embedded?: boolean;
 }>();
 const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ label, value, icon, badge: count })));
@@ -24,11 +24,11 @@ const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ labe
     :items="items"
     :content="Boolean($slots.content)"
     class="ui-tabs"
-    :class="{ 'tabs-stretch': stretch, 'tabs-attached': attached, 'tabs-embedded': embedded }"
+    :class="{ 'tabs-stretch': stretch, 'tabs-embedded': embedded }"
     variant="pill"
     size="sm"
     :ui="{
-      list: 'tab-strip',
+      list: rounded ? 'tab-strip workspace-surface workspace-tabs' : 'tab-strip',
       trigger: 'page-tab',
       indicator: 'hidden',
       leadingIcon: 'size-4 shrink-0',
@@ -54,15 +54,13 @@ const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ labe
   justify-content: flex-start;
   gap: var(--space-4);
   overflow-x: auto;
+}
+
+.ui-tabs:not(.tabs-embedded) > :deep(.tab-strip:not(.workspace-surface)) {
   padding: var(--space-4);
   border: 1px solid var(--detail-edge);
   border-radius: var(--radius-8);
   background: var(--detail-surface);
-}
-
-.tabs-attached > :deep(.tab-strip) {
-  border-top: 0;
-  border-radius: 0 0 var(--radius-8) var(--radius-8);
 }
 
 .tabs-embedded > :deep(.tab-strip) {
@@ -78,7 +76,7 @@ const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ labe
   justify-content: center;
   padding: var(--space-4) var(--space-10);
   border: 1px solid transparent;
-  border-radius: var(--radius-6);
+  border-radius: var(--tab-radius, var(--radius-6));
   background: transparent;
   color: var(--color-text);
   font-size: var(--font-13);
@@ -98,8 +96,12 @@ const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ labe
 .ui-tabs :deep(.page-tab[data-state='active']) {
   border-color: var(--color-accent-soft);
   background: var(--color-selected-surface);
-  color: var(--color-accent-strong);
+  color: var(--color-text-strong);
   font-weight: 600;
+}
+
+.ui-tabs :deep(.page-tab[data-state='active'] [data-slot='leadingIcon']) {
+  color: var(--color-accent);
 }
 
 .ui-tabs :deep(.page-tab:focus-visible) {
@@ -121,7 +123,7 @@ const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ labe
 
 .ui-tabs :deep(.page-tab[data-state='active'] .tab-count) {
   background: var(--color-accent-soft);
-  color: var(--color-accent-strong);
+  color: var(--color-text);
 }
 
 @media (width <= 640px) {

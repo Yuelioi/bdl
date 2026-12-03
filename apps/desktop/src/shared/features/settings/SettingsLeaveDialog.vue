@@ -7,7 +7,7 @@ const emit = defineEmits<{ save: []; discard: [] }>();
 </script>
 
 <template>
-  <UiDialog v-model="open" title="设置尚未保存" :dismissible="!saving" :show-close="!saving">
+  <UiDialog v-model="open" title="设置尚未保存" workspace-icon="i-tabler-device-floppy" :dismissible="!saving" :show-close="!saving">
     <p>保存更改后再离开？</p>
     <p v-if="error" class="settings-error">{{ error }}</p>
     <template #footer>

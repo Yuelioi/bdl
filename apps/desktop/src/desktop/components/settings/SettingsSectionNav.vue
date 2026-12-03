@@ -7,7 +7,7 @@ const tabs = Object.entries(desktopSettingsSections).map(([value, section]) => (
 </script>
 
 <template>
-  <UiTabs v-model="activeSection" :tabs="tabs" attached class="settings-tabs">
+  <UiTabs v-model="activeSection" :tabs="tabs" rounded class="settings-tabs">
     <template #content="{ value }"><slot :section="value" /></template>
   </UiTabs>
 </template>
@@ -23,9 +23,9 @@ const tabs = Object.entries(desktopSettingsSections).map(([value, section]) => (
   align-self: stretch;
   width: auto;
   min-height: 0;
-  margin: 0 calc(-1 * var(--settings-gutter)) 0 0;
+  margin: 0 calc(-1 * var(--settings-gutter));
+  padding-inline: var(--settings-gutter);
   overflow: auto;
-  scrollbar-gutter: stable;
 }
 
 .settings-tabs > :deep([data-slot='content']:focus-visible) {

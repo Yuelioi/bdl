@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { coverUrl } from '../utils/coverUrl';
 
-defineProps<{ name: string; avatar?: string | null }>();
+defineProps<{ name: string; avatar?: string | null; large?: boolean }>();
 </script>
 
 <template>
@@ -12,8 +12,9 @@ defineProps<{ name: string; avatar?: string | null }>();
       :src="coverUrl(avatar) ?? undefined"
       alt=""
       icon="i-tabler-user"
-      size="3xs"
-      class="size-[1.125rem] shrink-0 rounded-full"
+      :size="large ? 'xs' : '3xs'"
+      class="shrink-0 rounded-full"
+      :class="large ? 'size-6' : 'size-[1.125rem]'"
       aria-hidden="true"
     />
     <span class="truncate">{{ name }}</span>

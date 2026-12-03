@@ -330,7 +330,7 @@ describe('parse store', () => {
     parse.input = 'BV1xx411c7mD\nBV1xx411c7mE'
     api.parseCreateSource.mockResolvedValue(sourceTree('video:one', '单个视频'))
     expect(await parse.createSource('BV1xx411c7mD', { singleVideo: true })).toBe(true)
-    expect(api.parseCreateSource).toHaveBeenCalledWith({ input: 'BV1xx411c7mD', fetch_streams: false, expand_video_collection: false }, expect.any(String))
+    expect(api.parseCreateSource).toHaveBeenCalledWith({ input: 'BV1xx411c7mD', fetch_streams: true, expand_video_collection: false }, expect.any(String))
     expect(parse.input).toBe('BV1xx411c7mD\nBV1xx411c7mE')
     expect(parse.isBatch).toBe(false)
   })
@@ -607,7 +607,7 @@ describe('parse store', () => {
     const result = await parse.createTasksForSelection('source:skip-existing')
 
     expect(result?.skipped_existing).toBe(1)
-    expect(parse.notice?.message).toBe('已跳过 1 个已有文件')
+    expect(useUiStore().toasts).toContainEqual(expect.objectContaining({ message: '已跳过 1 个已有文件' }))
   })
 
   it('returns task-creation failures without polluting parse-page feedback', async () => {
@@ -698,7 +698,9 @@ describe('background parse and download', () => {
     })
     api.parseLoadMore.mockImplementation(async () => { order.push('page'); return next })
     await parse.startBackgroundDownload(first.source.id)
-    const batches = [initialIds.slice(0, pageSize), initialIds.slice(pageSize)]
+    const batches = kind === 'collection' || kind === 'series'
+      ? initialIds.map(id => [id])
+      : [initialIds.slice(0, pageSize), initialIds.slice(pageSize)]
     const expectedOrder = batches.map(() => 'download')
     if (first.source.has_more) expectedOrder.push('page', 'download')
     expect(order).toEqual(expectedOrder)

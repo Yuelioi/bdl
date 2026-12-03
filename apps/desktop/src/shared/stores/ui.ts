@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { FEEDBACK_AUTO_DISMISS_MS } from './feedback'
+import { FEEDBACK_AUTO_DISMISS_MS, type NoticeTone } from './feedback'
 import type { DesktopSettingsSection, SettingsDetailPage, SettingsTarget } from '../features/settings/settingsSections'
 
 export type AppTab = 'parse' | 'library' | 'transfer' | 'settings' | 'about'
@@ -7,7 +7,8 @@ type NavigationGuard = (leave: () => void) => void
 
 export interface ToastMessage {
   id: number
-  tone: 'info' | 'success' | 'warning' | 'danger'
+  key: number
+  tone: NoticeTone
   message: string
   action?: ToastAction
 }
@@ -86,19 +87,26 @@ export const useUiStore = defineStore('ui', {
     openEnvironmentDialog() {
       this.environmentDialogOpen = true
     },
-    pushToast(message: string, tone: ToastMessage['tone'] = 'info', action?: ToastAction) {
-      const id = this.nextToastId
-      this.toasts.push({ id, message, tone, action })
-      this.nextToastId += 1
-
-      if (tone !== 'danger' && typeof window !== 'undefined') {
-        window.setTimeout(() => {
-          this.removeToast(id)
-        }, FEEDBACK_AUTO_DISMISS_MS)
+    pushToast(message: string, tone: NoticeTone = 'info', action?: ToastAction, duration = FEEDBACK_AUTO_DISMISS_MS) {
+      const id = this.nextToastId++
+      const brief = !action && (tone === 'info' || tone === 'success')
+      const index = this.toasts.findIndex(toast => {
+        if (brief) return !toast.action && (toast.tone === 'info' || toast.tone === 'success')
+        return toast.message === message && toast.tone === tone &&
+          toast.action?.tab === action?.tab && toast.action?.label === action?.label
+      })
+      // Reuse the visible card, but give each update its own expiry.
+      const next = { id, key: this.toasts[index]?.key ?? id, message, tone, action }
+      if (index < 0) this.toasts.unshift(next)
+      else this.toasts[index] = next
+      if (tone !== 'danger' && duration > 0 && typeof window !== 'undefined') {
+        window.setTimeout(() => this.removeToast(id), duration)
       }
+      return id
     },
     removeToast(id: number) {
-      this.toasts = this.toasts.filter((toast) => toast.id !== id)
+      const index = this.toasts.findIndex(toast => toast.id === id)
+      if (index >= 0) this.toasts.splice(index, 1)
     },
   },
 })

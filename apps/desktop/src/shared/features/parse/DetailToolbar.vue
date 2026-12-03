@@ -6,7 +6,7 @@ const emit = defineEmits<{ back: []; clear: [] }>();
 </script>
 <template>
   <header class="detail-toolbar">
-    <UiButton size="compact" variant="secondary" @click="emit('back')">
+    <UiButton class="toolbar-back" size="compact" variant="secondary" @click="emit('back')">
       <UIcon name="i-tabler-arrow-left" class="size-4" aria-hidden="true" />{{ backLabel }}
     </UiButton>
     <div v-if="$slots.default" class="toolbar-status" :role="statusLabel ? 'group' : undefined" :aria-label="statusLabel"><slot /></div>
@@ -40,5 +40,20 @@ const emit = defineEmits<{ back: []; clear: [] }>();
 
 .toolbar-clear {
   margin-inline-start: auto;
+}
+
+.workspace-canvas .detail-toolbar {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.workspace-canvas .toolbar-back {
+  min-height: var(--height-button);
+  padding-inline: var(--space-12);
+  border-radius: 999px;
+  border-color: var(--workspace-edge);
+  box-shadow: 0 2px 7px var(--workspace-shadow);
+  font-size: var(--font-13);
 }
 </style>

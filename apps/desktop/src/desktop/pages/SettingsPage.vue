@@ -9,7 +9,7 @@ import SettingsMaintenanceSection from '../../shared/features/settings/SettingsM
 import SettingsMediaSection from '../../shared/features/settings/SettingsMediaSection.vue';
 import PresetManager from '../../shared/features/settings/PresetManager.vue';
 import SettingsFfmpeg from '../components/settings/SettingsFfmpeg.vue';
-import SettingsDisclosure from '../components/settings/SettingsDisclosure.vue';
+import DisclosureCard from '../../shared/ui/DisclosureCard.vue';
 import SettingsTransferDetails from '../../shared/features/settings/SettingsTransferDetails.vue';
 import SettingsSectionNav from '../components/settings/SettingsSectionNav.vue';
 import SettingsGeneralSection from '../components/settings/SettingsGeneralSection.vue';
@@ -97,17 +97,14 @@ onActivated(focusRequestedSetting);
       @discard="discardAndLeave"
     />
     <div class="settings-workspace">
-      <UiDialog v-model="restoreOpen" title="恢复默认设置" size="compact">
+      <UiDialog v-model="restoreOpen" title="恢复默认设置" workspace-icon="i-tabler-restore" size="compact">
         <p>这会替换未保存的修改。保存后，自定义下载和命名预设也会被默认预设替换。更新来源和自动检测会立即恢复默认。</p>
         <template #footer>
           <UiButton variant="secondary" @click="restoreOpen = false">取消</UiButton>
           <UiButton @click="confirmRestore">恢复默认</UiButton>
         </template>
       </UiDialog>
-      <header class="settings-heading">
-        <span class="settings-heading-icon"><UIcon name="i-tabler-settings" class="size-5" aria-hidden="true" /></span>
-        <h2>设置</h2>
-      </header>
+      <h2 class="sr-only">设置</h2>
       <SettingsSectionNav v-slot="{ section }" v-model="ui.settingsSection">
         <div ref="content" class="settings-section-body">
           <SettingsGeneralSection v-if="section === 'general'" />
@@ -117,22 +114,22 @@ onActivated(focusRequestedSetting);
           </div>
           <div v-else-if="section === 'transfer'" class="settings-block">
             <SettingsDownloadSection :form="settingsForm" group="tasks" />
-            <SettingsDisclosure id="settings-tasks" title="详细设置" icon="i-tabler-adjustments-horizontal" @toggle="trackTransferDisclosure">
+            <DisclosureCard id="settings-tasks" title="详细设置" icon="i-tabler-adjustments-horizontal" @toggle="trackTransferDisclosure">
               <SettingsTransferDetails :form="settingsForm" />
               <SettingsMaintenanceSection :form="settingsForm" group="network" />
-            </SettingsDisclosure>
+            </DisclosureCard>
           </div>
-          <PresetManager v-else-if="section === 'presets'" v-model:kind="ui.settingsPresetKind" />
+          <PresetManager v-else-if="section === 'presets'" v-model:kind="ui.settingsPresetKind" rounded />
           <div v-else-if="section === 'advanced'" class="settings-block">
-            <SettingsDisclosure id="settings-ffmpeg" title="FFmpeg" icon="i-tabler-movie">
+            <DisclosureCard id="settings-ffmpeg" title="FFmpeg" icon="i-tabler-movie">
               <SettingsFfmpeg :form="settingsForm" />
-            </SettingsDisclosure>
-            <SettingsDisclosure title="存储与诊断" icon="i-tabler-database">
+            </DisclosureCard>
+            <DisclosureCard title="存储与诊断" icon="i-tabler-database">
               <SettingsMaintenanceSection :form="settingsForm" group="storage" />
-            </SettingsDisclosure>
-            <SettingsDisclosure title="AI 接入" icon="i-tabler-plug-connected">
+            </DisclosureCard>
+            <DisclosureCard title="AI 接入" icon="i-tabler-plug-connected">
               <SettingsMcpSection />
-            </SettingsDisclosure>
+            </DisclosureCard>
           </div>
         </div>
       </SettingsSectionNav>
@@ -143,7 +140,7 @@ onActivated(focusRequestedSetting);
         <UiInlineNotice v-if="settings.error" tone="danger">{{ settings.error }}</UiInlineNotice>
         <UiInlineNotice v-else-if="settings.notice" :tone="settings.notice.tone">{{ settings.notice.message }}</UiInlineNotice>
       </div>
-      <footer v-if="hasDraftActions" class="settings-footer">
+      <footer v-if="hasDraftActions" class="settings-footer workspace-surface">
         <UiButton variant="secondary" :disabled="settings.loading || settings.saving" @click="restoreOpen = true">
           <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
           恢复默认

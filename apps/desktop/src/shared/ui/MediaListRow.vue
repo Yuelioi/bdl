@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
-import MediaActionCard from './MediaActionCard.vue';
+import type { LibraryCategory } from '../api/dto';
+import type { ContentType } from '../utils/sourceMedia';
+import MediaArtwork from './MediaArtwork.vue';
+import MediaFactBadge from './MediaFactBadge.vue';
+import CardEnterIcon from './CardEnterIcon.vue';
+import SelectionMark from './SelectionMark.vue';
 import MediaBadges from './MediaBadges.vue';
 import AuthorLabel from './AuthorLabel.vue';
-import UiCheckbox from './Checkbox.vue';
-import { coverUrl } from '../utils/coverUrl';
-import { formatDuration } from '../utils/duration';
 
 const props = defineProps<{
   title: string;
@@ -15,297 +16,258 @@ const props = defineProps<{
   published?: string | null;
   duration?: number | null;
   sizeLabel?: string | null;
-  selected?: boolean;
-  indeterminate?: boolean;
+  selected?: boolean | 'indeterminate';
   index?: string;
   disabled?: boolean;
   playable?: boolean;
   playbackLabel?: string;
 
-  opens?: boolean;
-  catalog?: 'video' | 'group' | 'library';
+  illustration?: LibraryCategory | ContentType;
+  expired?: boolean;
+  folder?: boolean;
+  enter?: boolean;
   selectionDisabled?: boolean;
   note?: string;
-  detailUrl?: string | null;
   downloaded?: boolean;
-
+  playCount?: number | null;
 }>();
-const emit = defineEmits<{ toggle: []; open: []; play: []; parse: [url: string] }>();
-
-const failed = ref(false);
-watch(
-  () => props.cover,
-  () => {
-    failed.value = false;
-  },
-);
+const emit = defineEmits<{ toggle: []; open: []; play: [] }>();
+const plays = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
+function activate() {
+  if (props.disabled || props.selectionDisabled) return;
+  if (props.folder) emit('open');
+  else emit('toggle');
+}
 </script>
 
 <template>
-  <MediaActionCard
-    :url="detailUrl"
-    :title="title"
-    :action="opens ? '进入' : selected ? '取消选择' : '选择'"
-    :disabled="disabled"
-    @activate="opens ? emit('open') : emit('toggle')"
-    @parse="emit('parse', $event)"
-    v-slot="{ trigger }"
-    class="media-list-row"
-    :class="{ 'is-selected': selected, 'catalog-row': catalog }"
-    :data-selected="Boolean(selected)"
+  <article
+    class="media-list-row catalog-tile"
     role="listitem"
+    :class="{ selected }"
+    :data-selected="Boolean(selected)"
+    @click.self="activate"
   >
-    <div class="media-selection">
-      <UiCheckbox
-        :model-value="indeterminate ? 'indeterminate' : Boolean(selected)"
-        :label="`选择 ${title}`"
-        :disabled="disabled || selectionDisabled"
-        compact
-        @update:model-value="emit('toggle')"
-      />
-    </div>
-    <div class="media-cover">
-      <img
-        v-if="cover && !failed"
-        :src="coverUrl(cover) ?? undefined"
-        referrerpolicy="no-referrer"
-        alt=""
-        loading="lazy"
-        @error="failed = true"
-      />
-      <UIcon v-else name="i-tabler-video" class="cover-placeholder" aria-hidden="true" />
-      <UButton
-        variant="ghost"
-        color="neutral"
-        :ui="{ base: 'p-0', label: 'contents' }"
-        v-if="playable && !detailUrl"
-        class="media-play"
+    <UTooltip
+      :text="title"
+      :delay-duration="350"
+      :ui="{
+        content: 'h-auto max-w-xl whitespace-normal break-words text-left leading-5',
+        text: 'whitespace-normal overflow-visible',
+      }"
+    >
+      <button
         type="button"
-        :aria-label="playbackLabel || `播放 ${title}`"
-        :title="playbackLabel || `播放 ${title}`"
-        @click.stop="emit('play')"
+        class="library-card"
+        :role="folder ? undefined : 'checkbox'"
+        :aria-checked="folder ? undefined : selected === 'indeterminate' ? 'mixed' : !!selected"
+        :aria-label="(folder ? '进入 ' : '选择 ') + title"
+        :disabled="disabled || selectionDisabled"
+        @click="activate"
       >
-        <UIcon name="i-tabler-player-play" class="media-play-icon" aria-hidden="true" />
-      </UButton>
-    </div>
-    <span v-if="index" class="media-index">{{ index }}</span>
-    <div class="media-copy">
-      <UTooltip
-        :text="title"
-        :delay-duration="350"
-        :ui="{
-          content: 'h-auto max-w-xl whitespace-normal break-words text-left leading-5',
-          text: 'whitespace-normal overflow-visible',
-        }"
-      >
-        <UButton
-          variant="ghost"
-          color="neutral"
-          :ui="{ base: 'p-0', label: 'contents' }"
-          class="media-title"
-          type="button"
-          v-bind="trigger"
-          :aria-pressed="opens || detailUrl ? undefined : Boolean(selected)"
-          :disabled="disabled"
+        <MediaArtwork
+          class="library-cover"
+          :src="cover"
+          :duration="duration"
+          :expired="expired"
+          :illustration="illustration ?? '单集'"
+          sleeve="corner"
         >
-          {{ title }}
-        </UButton>
-      </UTooltip>
-      <div v-if="secondary || published || downloaded || note" class="media-metadata">
-        <span v-if="note">{{ note }}</span>
-        <MediaBadges :downloaded="downloaded" />
-        <AuthorLabel v-if="secondary" :name="secondary" :avatar="ownerAvatar" />
-        <span v-if="published" class="media-date" :title="`发布于 ${published}`">{{ published }}</span>
-      </div>
-    </div>
-    <span v-if="catalog === 'video'" class="catalog-date">
-      <time v-if="published" :datetime="published" :aria-label="`发布于 ${published}`">{{ published }}</time>
-      <template v-else>—</template>
-    </span>
-    <div class="media-facts">
-      <span v-if="catalog === 'group'" class="catalog-total">{{ note }}</span>
-      <span v-if="duration && duration > 0" class="media-duration" aria-label="时长"
-        ><UIcon name="i-tabler-clock" aria-hidden="true" />{{ formatDuration(duration) }}</span
+          <MediaBadges v-if="downloaded" class="cover-downloaded" downloaded />
+        </MediaArtwork>
+        <span class="library-card-copy">
+          <span class="media-title"
+            ><span v-if="index" class="media-index">{{ index }} · </span>{{ title }}</span
+          >
+          <span v-if="secondary || note || playCount != null" class="library-card-meta">
+            <AuthorLabel v-if="secondary" :name="secondary" :avatar="ownerAvatar" />
+            <MediaFactBadge v-if="note" kind="count" :value="note" />
+            <span v-if="playCount != null" class="library-plays" :title="'播放量 ' + playCount.toLocaleString('zh-CN')">
+              <UIcon name="i-tabler-player-play" aria-hidden="true" /><span class="sr-only">播放量 </span
+              >{{ plays.format(playCount) }}
+            </span>
+          </span>
+          <span v-if="published || (sizeLabel && sizeLabel !== '--')" class="library-card-meta">
+            <time v-if="published" :datetime="published" :title="'发布于 ' + published">{{ published }}</time>
+            <span v-if="sizeLabel && sizeLabel !== '--'">{{ sizeLabel }}</span>
+          </span>
+          <slot />
+        </span>
+        <CardEnterIcon v-if="folder" class="card-enter" />
+        <SelectionMark v-else-if="selected" :checked="selected" corner />
+      </button>
+    </UTooltip>
+    <button
+      v-if="enter"
+      class="card-enter"
+      type="button"
+      :aria-label="'进入 ' + title"
+      title="进入解析"
+      :disabled="disabled"
+      @click="emit('open')"
+    >
+      <CardEnterIcon />
+    </button>
+    <div v-if="playable || $slots.actions" class="media-actions">
+      <button
+        v-if="playable"
+        type="button"
+        class="media-play"
+        :aria-label="playbackLabel || '播放 ' + title"
+        :title="playbackLabel || '播放 ' + title"
+        :disabled="disabled"
+        @click="emit('play')"
       >
-      <span v-if="sizeLabel && sizeLabel !== '--'" class="media-size" aria-label="大小"
-        ><UIcon name="i-tabler-file" aria-hidden="true" />{{ sizeLabel }}</span
-      >
-      <slot name="detail" />
-      <slot name="facts" />
+        <UIcon name="i-tabler-player-play" aria-hidden="true" />
+      </button>
+      <slot name="actions" />
     </div>
-    <UIcon v-if="detailUrl || opens" name="i-tabler-chevron-right" class="media-actions size-4 text-(--color-muted)" aria-hidden="true" />
-    <div v-else-if="$slots.actions" class="media-actions" @click.stop @keydown.stop><slot name="actions" /></div>
-  </MediaActionCard>
+  </article>
 </template>
-
 <style scoped>
 .media-list-row {
-  --media-row-columns: 1.25rem 4.75rem minmax(0, 1fr) auto;
-
-  min-width: 0;
-  display: grid;
-  grid-template-columns: var(--catalog-row-columns, var(--media-row-columns));
-  align-items: center;
-  column-gap: var(--space-10);
-  padding: 0.25rem 0.5rem;
-  border-radius: var(--radius-6);
-  background: var(--color-inset);
-}
-
-.media-list-row:has(.media-actions) {
-  --media-row-columns: 1.25rem 4.75rem minmax(0, 1fr) auto auto;
-}
-
-.media-list-row:hover,
-.media-list-row:focus-within {
-  background: var(--color-control);
-}
-
-.media-selection {
-  display: grid;
-  place-items: center;
-}
-
-.media-cover {
   position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
+  container: media-list-row / inline-size;
+  display: flex;
+}
+
+.library-card {
+  position: relative;
+  flex: 1;
   display: grid;
-  place-items: center;
-  border-radius: var(--radius-4);
-  background: var(--color-inset);
-}
-
-.media-cover img {
+  grid-template-columns: clamp(5.75rem, 29cqi, 10rem) minmax(0, 1fr);
+  align-items: center;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.cover-placeholder {
-  width: 1.25rem;
-  height: 1.25rem;
-  color: var(--color-dimmed);
-}
-
-.media-play {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid transparent;
+  min-width: 0;
+  gap: clamp(0.65rem, 3cqi, 1.25rem);
+  padding: 0.5rem 2.625rem 0.5rem 0.5rem;
+  border: 0;
+  border-radius: inherit;
   background: transparent;
-  color: white;
+  text-align: left;
+  white-space: normal;
   cursor: pointer;
 }
 
-.media-play:hover {
-  background: rgb(0 0 0 / 15%);
+.library-card:hover {
+  background: transparent;
 }
 
-.media-play-icon {
-  width: 1.5rem;
-  height: 1.5rem;
-  padding: 0.375rem;
+.card-enter {
+  position: absolute;
+  right: 0.625rem;
+  bottom: 0.5rem;
   border-radius: 50%;
-  background: rgb(0 0 0 / 60%);
-  opacity: 0;
 }
 
-.media-play:hover .media-play-icon,
-.media-play:focus-visible .media-play-icon {
-  opacity: 1;
+.library-card:focus-visible,
+.card-enter:focus-visible {
+  outline: 2px solid var(--color-focus-outline);
+  outline-offset: -2px;
 }
 
-.media-copy {
+.library-card .library-cover {
+  align-self: stretch;
+  width: 100%;
+  min-height: 5rem;
+  aspect-ratio: auto;
+  height: 100%;
+  border-radius: 0.625rem;
+}
+
+.library-cover :deep(.artwork-duration) {
+  inset: auto auto 0.3125rem 0.3125rem;
+  padding: 0.125rem 0.3125rem;
+  border-radius: 0.3125rem;
+  background: rgb(12 13 21 / 75%);
+  font-size: var(--font-11);
+}
+
+.library-card-copy {
   min-width: 0;
   display: grid;
   align-content: center;
-  gap: 0;
+  gap: 0.25rem;
 }
 
-.media-title {
-  display: block;
-  width: 100%;
-  min-width: 0;
+.library-card-copy .media-title {
+  display: -webkit-box;
+  margin: 0 0 0.125rem;
   overflow: hidden;
-  border: 1px solid transparent;
-  padding: 0;
-  background: transparent;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
   color: var(--color-text-strong);
-  font-size: var(--font-13);
-  font-weight: 500;
-  line-height: 1.25rem;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: clamp(0.9375rem, 3.7cqi, 1.125rem);
+  font-weight: 600;
+  line-height: 1.4;
 }
 
-.media-title:focus-visible,
-.media-play:focus-visible {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
-.media-metadata {
+.library-card-meta,
+:slotted(.watch-time),
+.library-plays {
+  display: flex;
+  align-items: center;
   min-width: 0;
-  display: flex;
-  gap: 0.5rem;
-  color: var(--color-muted);
-  font-size: var(--font-12);
-  line-height: 1.125rem;
-}
-
-.media-date {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.media-facts {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  color: var(--color-muted);
-  font-size: var(--font-12);
-  font-variant-numeric: tabular-nums;
-}
-
-.media-facts > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+  gap: 0.375rem;
   white-space: nowrap;
+  color: var(--workspace-muted);
+  font-size: var(--font-13);
+  font-weight: 400;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
 }
 
-.media-facts :deep(.iconify) {
-  display: none;
+.library-card-meta {
+  overflow: hidden;
+  gap: 0.75rem;
 }
 
-.media-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
+.library-plays,
+.library-card-meta .media-fact-badge {
+  flex-shrink: 0;
+}
+
+.library-plays .iconify {
+  color: var(--color-accent-strong);
+}
+
+.cover-downloaded {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  z-index: 1;
 }
 
 .media-index {
-  color: var(--color-muted);
-  font-size: var(--font-12);
-  font-variant-numeric: tabular-nums;
+  color: var(--color-accent-strong);
 }
 
-.media-list-row:has(.media-index) {
-  --media-row-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto;
+.media-actions {
+  position: absolute;
+  bottom: 0.5rem;
+  right: 0.625rem;
+  display: flex;
+  gap: var(--space-4);
 }
 
-.media-list-row:has(.media-index):has(.media-actions) {
-  --media-row-columns: 1.25rem 4.75rem auto minmax(0, 1fr) auto auto;
+.media-list-row:has(.media-actions > :nth-child(2)) .library-card {
+  padding-right: 5.25rem;
 }
 
-@media (width <= 700px) {
-  .media-date {
-    display: none;
-  }
+.media-play {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--workspace-edge);
+  border-radius: 50%;
+  color: var(--workspace-muted);
+  background: var(--detail-surface);
+}
+
+.media-play:hover {
+  color: var(--color-accent-strong);
+  border-color: var(--color-accent);
 }
 </style>

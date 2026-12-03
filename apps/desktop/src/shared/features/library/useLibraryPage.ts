@@ -106,7 +106,7 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   const parents = ref<Array<{ folder: LibraryContentSource; location: DetailLocation }>>([]);
   const detailDepth = computed(() => parents.value.length);
   const backLabel = computed(() => {
-    if (parse.activeCollectionSection) return '返回系列';
+    if (parse.activeCollectionSection && !parse.sectionViews[parse.activeSourceId!]?.fromVideo) return '返回系列';
     const parent = parents.value.at(-1)?.location;
     const id = parent?.sourceId;
     if (parent?.section) return '返回合集';
@@ -268,7 +268,7 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
         return;
       }
       if (folder?.parsed_source_id) parents.value.push({ folder, location: parse.rememberDetail(folder.parsed_source_id) });
-      parse.openDetail(tree);
+      parse.openDetail(tree, sectionId);
       showDetail({ title: tree.source.title, owner_name: null, source_url: url, media_count: tree.source.loaded_count }, tree);
       parse.autoParsePages(tree.source.id);
     });

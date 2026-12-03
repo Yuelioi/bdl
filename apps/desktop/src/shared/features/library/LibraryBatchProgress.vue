@@ -10,7 +10,7 @@ defineEmits<{ toggle: [] }>();
       <progress class="batch-progress" aria-label="批量添加进度" :value="batch.processed" :max="batch.total" />
     </div>
     <UiButton size="compact" variant="secondary" @click="$emit('toggle')">
-      <UIcon :name="batch.paused ? 'i-tabler-player-play' : 'i-tabler-player-pause'" aria-hidden="true" />
+      <UIcon :name="batch.paused ? 'i-tabler-download' : 'i-tabler-player-pause'" aria-hidden="true" />
       {{ batch.paused ? '继续添加' : '暂停添加' }}
     </UiButton>
   </div>

@@ -87,6 +87,7 @@ export const useLibraryStore = defineStore('library', {
                 return {
                   kind: 'watch_later' as const, duration_seconds: item.duration_seconds, media_id: item.id, title: item.title,
                   bvid: part?.bvid, aid: part?.aid, cid: part?.cid,
+                  play_count: item.statistics?.view,
                   description: null, cover_url: item.cover_url, owner_name: item.owner_name, owner_avatar_url: item.owner_avatar_url,
                   owner_mid: item.owner_mid == null ? null : String(item.owner_mid), media_count: 0, expired: false,
                   source_url: part?.bvid ? `https://www.bilibili.com/video/${part.bvid}` : `https://www.bilibili.com/video/av${part?.aid}`,

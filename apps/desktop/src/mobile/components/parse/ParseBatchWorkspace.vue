@@ -25,6 +25,7 @@ const mediaBySource = computed(() => new Map(parse.sourceOrder.map(id => [id, so
     <div class="batch-panel">
       <div class="mobile-selection-bar">
         <UiCheckbox
+          select-all
           :model-value="allSelected"
           label="全选全部"
           :disabled="loading"

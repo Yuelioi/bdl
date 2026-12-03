@@ -7,7 +7,6 @@ defineProps<{
   loading?: boolean;
 }>();
 
-const emit = defineEmits<{ refresh: [] }>();
 </script>
 
 <template>
@@ -16,16 +15,12 @@ const emit = defineEmits<{ refresh: [] }>();
       <strong>已选 {{ selectedCount }} 项</strong>
     </div>
     <div class="bulk-actions">
-      <UiButton size="compact" variant="ghost" :disabled="loading" @click="emit('refresh')">
-        <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
-        刷新
-      </UiButton>
       <UDropdownMenu
         v-if="items.length"
         :items="items"
         :content="{ align: 'end', side: 'top', sideOffset: 4, collisionPadding: 12 }"
       >
-        <UiButton size="compact" variant="secondary" :disabled="loading">
+        <UiButton variant="secondary" :disabled="loading">
           批量操作 <UIcon name="i-tabler-chevron-up" class="size-4" aria-hidden="true" />
         </UiButton>
       </UDropdownMenu>

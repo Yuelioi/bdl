@@ -35,14 +35,13 @@ describe('TransferTaskTable virtualization', () => {
     const project = vi.fn((item: TransferTaskView) => item);
     const rows = views.map((item) => ({ id: item.id, view: computed(() => project(item)) }));
     const wrapper = mount(TransferTaskTable, {
-      props: { rows, selectedTaskId: null, selectedTaskIds: [] },
+      props: { rows, selectedTaskIds: [] },
       global: {
         stubs: {
           UiCheckbox: true,
           UiIconButton: true,
           UiProgressBar: true,
           UiStatusBadge: true,
-          TaskActionMenu: true,
           UIcon: true,
           UButton: { template: '<button><slot /></button>' },
         },
@@ -57,7 +56,9 @@ describe('TransferTaskTable virtualization', () => {
     Object.defineProperty(scroll.element, 'clientHeight', { value: 600, configurable: true });
     await scroll.trigger('scroll');
     expect(wrapper.findAll('.task-table-row').at(-1)?.attributes('aria-posinset')).toBe('250');
-    wrapper.find('.transfer-selection-bar').findComponent(UiCheckbox).vm.$emit('update:modelValue', true);
+    const selectAll = wrapper.findAllComponents(UiCheckbox).find(checkbox => !checkbox.props('compact'));
+    expect(selectAll).toBeDefined();
+    selectAll!.vm.$emit('update:modelValue', true);
     expect(wrapper.emitted('toggleVisibleSelection')?.[0]?.[0]).toEqual(views.map((view) => view.id));
   });
 });

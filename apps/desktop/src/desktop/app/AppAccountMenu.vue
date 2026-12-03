@@ -50,7 +50,7 @@ watch(
   <div class="account-menu">
     <UDropdownMenu
       :items="accountMenuItems"
-      :content="{ side: 'top', align: 'start', sideOffset: 6, collisionPadding: 8 }"
+      :content="{ side: 'bottom', align: 'end', sideOffset: 6, collisionPadding: 8 }"
       :ui="{ content: 'min-w-36' }"
     >
       <UButton
@@ -74,26 +74,24 @@ watch(
           <UIcon v-else name="i-tabler-user" class="size-4" aria-hidden="true" />
         </span>
         <span class="account-name">{{ account.displayName }}</span>
-        <UIcon name="i-tabler-chevron-up" class="account-chevron" aria-hidden="true" />
+        <UIcon name="i-tabler-chevron-down" class="account-chevron" aria-hidden="true" />
       </UButton>
     </UDropdownMenu>
   </div>
 </template>
 <style scoped>
 .account-menu {
-  flex: none;
-  margin-top: auto;
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-8);
+  min-width: 0;
+  max-width: min(28vw, 18rem);
 }
 
 .account-button {
   width: 100%;
-  min-height: 2.625rem;
+  min-height: 2.25rem;
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-6) var(--space-4);
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-8);
   color: var(--color-nav-text);
   font-size: var(--font-13);
@@ -144,10 +142,10 @@ watch(
   color: var(--color-muted);
 }
 
-@container side-nav (max-width: 5rem) {
+@media (width <= 640px) {
   .account-button {
     justify-content: center;
-    padding-inline: 0;
+    padding-inline: var(--space-4);
   }
 
   .account-name,

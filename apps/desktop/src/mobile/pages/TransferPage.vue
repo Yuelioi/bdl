@@ -4,7 +4,6 @@ import MobileSheet from '../components/MobileSheet.vue';
 import UiButton from '../../shared/ui/Button.vue';
 import UiDialog from '../../shared/ui/Dialog.vue';
 import UiEmptyState from '../../shared/ui/EmptyState.vue';
-import UiInlineNotice from '../../shared/ui/InlineNotice.vue';
 import UiSelect from '../../shared/ui/Select.vue';
 import FilterTabs from '../../shared/ui/FilterTabs.vue';
 import TaskInspector from '../../shared/ui/TaskInspector.vue';
@@ -19,7 +18,7 @@ import FileRemovalDialog from '../../shared/features/transfer/FileRemovalDialog.
 const {
   queue,
   ui,
-  completedSearch,
+  taskSearch,
   transferSort,
   taskDetailOpen,
   selectedLogs,
@@ -47,7 +46,7 @@ const searchOpen = computed({
   get: () => searching.value,
   set: (open: boolean) => {
     searching.value = open;
-    if (!open) completedSearch.value = '';
+    if (!open) taskSearch.value = '';
   },
 });
 useMobileBack('transfer', () => {
@@ -73,9 +72,6 @@ const beginManaging = (taskId: string) => {
 <template>
   <section class="mobile-page transfer-page">
     <section class="transfer-main">
-      <UiInlineNotice v-if="queue.notice" :tone="queue.notice.tone">
-        {{ queue.notice.message }}
-      </UiInlineNotice>
 
       <MobileListHeader class="transfer-toolbar">
         <h2 class="mobile-transfer-title">传输</h2>
@@ -95,11 +91,11 @@ const beginManaging = (taskId: string) => {
         </template>
       </MobileListHeader>
       <FilterTabs v-model="queueFilter" :tabs="tabs" mobile>
-        <template v-if="queue.activeFilter === 'completed' && !managing" #default>
-          <MobileListActions v-model:search-open="searchOpen" search-label="搜索已完成任务" />
+        <template v-if="!managing" #default>
+          <MobileListActions v-model:search-open="searchOpen" :search-label="queue.activeFilter === 'completed' ? '搜索已完成任务' : '搜索任务'" />
         </template>
-        <template v-if="queue.activeFilter === 'completed' && searchOpen" #expanded>
-          <MobileListSearch v-model="completedSearch" v-model:open="searchOpen" label="搜索已完成" placeholder="搜索标题或保存位置" :disabled="queue.loading" />
+        <template v-if="searchOpen" #expanded>
+          <MobileListSearch v-model="taskSearch" v-model:open="searchOpen" :label="queue.activeFilter === 'completed' ? '搜索已完成' : '搜索任务'" placeholder="搜索标题或保存位置" :disabled="queue.loading" />
         </template>
       </FilterTabs>
       <MobileTransferList
@@ -121,7 +117,7 @@ const beginManaging = (taskId: string) => {
         compact
         embedded
       >
-        <template v-if="queue.tasks.length === 0" #action>
+        <template v-if="!queue.hasListedTasks" #action>
           <UiButton variant="secondary" @click="ui.setTab('parse')">去解析</UiButton>
         </template>
       </UiEmptyState>

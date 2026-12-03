@@ -1,22 +1,38 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import type { LibraryCategory } from '../api/dto';
+import type { ContentType } from '../utils/sourceMedia';
 import { artworkCoverUrl } from '../utils/coverUrl';
 import { formatDuration } from '../utils/duration';
-const props = defineProps<{ src?: string | null; sleeve?: 'cover' | 'corner'; duration?: number | null; showFallbackIcon?: boolean; fallbackIcon?: string; expired?: boolean }>();
+const props = defineProps<{
+  src?: string | null;
+  illustration?: LibraryCategory | ContentType;
+  sleeve?: 'cover' | 'corner';
+  duration?: number | null;
+  showFallbackIcon?: boolean;
+  fallbackIcon?: string;
+  expired?: boolean;
+}>();
 const failed = ref(false);
 const imageUrl = computed(() => artworkCoverUrl(props.src));
-const coverState = computed(() => props.expired ? 'expired' : props.sleeve && !imageUrl.value ? 'missing' : undefined);
+const coverState = computed(() => {
+  if (props.expired) return 'expired';
+  if (props.illustration === 'created_favorite' && (!imageUrl.value || failed.value)) return 'favorite';
+  return props.sleeve && !imageUrl.value ? 'missing' : undefined;
+});
 const coverLabel = computed(() => props.expired ? '已失效' : '暂无封面');
 watch(imageUrl, () => { failed.value = false; });
 </script>
 <template>
   <span
     class="media-artwork"
-    :data-sleeve="coverState ? undefined : sleeve"
+    :data-sleeve="sleeve"
+    :data-illustration="coverState === 'expired' ? undefined : illustration"
     :data-cover-state="coverState"
     :class="{ 'sleeve-placeholder': !coverState && sleeve && failed }"
   >
-    <span v-if="coverState" class="artwork-status" role="img" :aria-label="coverLabel">
+    <span v-if="coverState === 'favorite'" class="favorite-jacket" role="img" aria-label="2233 收藏夹封面" />
+    <span v-else-if="coverState" class="artwork-status" role="img" :aria-label="coverLabel">
       <span class="artwork-status-icon">
         <UIcon :name="expired ? 'i-tabler-link-off' : 'i-tabler-photo'" aria-hidden="true" />
       </span>
@@ -31,6 +47,10 @@ watch(imageUrl, () => { failed.value = false; });
       @error="failed = true"
     />
     <UIcon v-else-if="showFallbackIcon !== false" :name="fallbackIcon || 'i-tabler-video'" class="artwork-fallback" aria-hidden="true" />
+    <span
+      v-if="illustration && sleeve && (sleeve === 'cover' || !coverState) && !expired"
+      class="printed-sleeve" aria-hidden="true"
+    />
     <slot />
     <span v-if="duration != null && duration > 0" class="artwork-duration">{{ formatDuration(duration) }}</span>
   </span>
@@ -52,25 +72,75 @@ img {
   object-fit: cover;
 }
 
+[data-illustration='created_favorite'] {
+  --illustration: url('../../assets/2233/favorite.webp');
+}
+
+[data-illustration='collected_favorite'] {
+  --illustration: url('../../assets/2233/subscription.webp');
+}
+
+[data-illustration='watch_later'] {
+  --illustration: url('../../assets/2233/watchlater.webp');
+}
+
+[data-illustration='history'] {
+  --illustration: url('../../assets/2233/history.webp');
+}
+
+[data-illustration='系列'] {
+  --illustration: url('../../assets/2233/series.webp');
+}
+
+[data-illustration='合集'] {
+  --illustration: url('../../assets/2233/collection.webp');
+}
+
+[data-illustration='单集'] {
+  --illustration: url('../../assets/2233/single.webp');
+}
+
 [data-sleeve] {
+  --sleeve-paper: url('../../assets/2233-sleeve.webp');
+
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-[data-sleeve]::after,
-[data-sleeve='cover']::before {
-  content: '';
+.printed-sleeve {
+  --cut: polygon(0 100%, 100% 14%, 100% 100%);
+
   position: absolute;
-  bottom: 0;
+  z-index: 1;
   right: 0;
-  width: 100%;
+  bottom: 0;
+  width: 66%;
   aspect-ratio: 416 / 262;
-  background: url('../../assets/2233-sleeve.webp') center / contain no-repeat;
+  clip-path: var(--cut);
+  background: #f399ac;
   pointer-events: none;
 }
 
-[data-sleeve='corner']::after {
-  width: 66%;
-  clip-path: polygon(0 100%, 100% 14%, 100% 100%);
+.printed-sleeve::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+
+  /* Sample the unprinted lower-left paper, leaving a fine cut edge above it. */
+  background: var(--sleeve-paper) 7.5% 95% / 500% auto no-repeat;
+  clip-path: var(--cut);
+  transform: translateY(0.65px);
+}
+
+.printed-sleeve::after {
+  content: '';
+  position: absolute;
+  inset: auto 2.5% 0 auto;
+  width: 57%;
+  height: 55%;
+  background: var(--illustration) right bottom / contain no-repeat;
+  filter: grayscale(1) contrast(1.55) drop-shadow(0 0 0.55px white);
+  mix-blend-mode: screen;
+  opacity: 0.94;
 }
 
 [data-sleeve='cover'] {
@@ -84,21 +154,26 @@ img {
 }
 
 [data-sleeve='cover']::before,
-[data-sleeve='cover']::after {
-  left: -1.5%;
-  right: -1.85%;
-  bottom: -2px;
+[data-sleeve='cover'] .printed-sleeve {
+  position: absolute;
+  inset: auto -1.85% -2px -1.5%;
   width: auto;
+  aspect-ratio: 416 / 262;
+  max-height: 55%;
+  pointer-events: none;
 }
 
-[data-sleeve='cover']::before {
-  filter: drop-shadow(0 3px 2px rgb(66 16 31 / 24%));
+[data-sleeve='cover'][data-illustration]::before {
+  content: '';
+  background: var(--sleeve-paper) center / 100% 100% no-repeat;
+  filter: drop-shadow(0 2px 2px rgb(66 16 31 / 24%));
 }
 
-/* The folded ends sit behind the photo. Only the diagonal pocket crosses its face. */
-[data-sleeve='cover']::after {
+[data-sleeve='cover'] .printed-sleeve {
+  --cut: polygon(0 67%, 3.9% 73%, 97.3% 11.1%, 100% 8%, 100% 100%, 0 100%);
+
   z-index: 2;
-  clip-path: polygon(0 67%, 3.9% 73%, 97.3% 11.1%, 100% 8%, 100% 100%, 0 100%);
+  mask: var(--sleeve-paper) center / 100% 100% no-repeat;
 }
 
 .media-artwork.sleeve-placeholder {
@@ -113,6 +188,15 @@ img {
   width: 1.75rem;
   height: 1.75rem;
   color: var(--color-muted);
+}
+
+.favorite-jacket {
+  position: absolute;
+  inset: 0;
+  padding: 5%;
+  background:
+    var(--illustration) center / contain no-repeat content-box,
+    linear-gradient(135deg, #f4f9ff, #d4e5f9);
 }
 
 [data-cover-state='expired'] {
@@ -159,6 +243,7 @@ img {
 
 .artwork-duration {
   position: absolute;
+  z-index: 1;
   right: 0.1875rem;
   bottom: 0.1875rem;
   padding: 0.0625rem 0.25rem;

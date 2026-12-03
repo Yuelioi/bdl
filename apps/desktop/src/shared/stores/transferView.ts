@@ -7,7 +7,7 @@ import { videoQualityLevels } from '../features/settings/settingsCatalog'
 import { formatDuration } from '../utils/duration'
 import { isPausable } from '../features/transfer/transferQueries'
 
-export type QueueFilter = 'active' | 'failed' | 'completed' | 'all'
+export type QueueFilter = 'active' | 'failed' | 'completed'
 
 export type TaskActionKind =
   | 'pause'
@@ -71,6 +71,7 @@ export interface TransferTaskView {
   durationSeconds?: number | null
   sourceUrl?: string | null
   mediaLabel?: string
+  qualityLabel?: string
   isCompleted: boolean
   displayTitle: string
   subtitle: string
@@ -127,6 +128,7 @@ export const createTransferTaskView = (
     durationSeconds: task.refresh_intent?.duration_seconds,
     sourceUrl: bilibiliTaskUrl(task),
     mediaLabel,
+    qualityLabel: videoQuality,
     isCompleted: task.status === 'completed',
     displayTitle: titleParts.displayTitle,
     subtitle: titleParts.subtitle,
@@ -365,13 +367,11 @@ export const redactDiagnosticMessage = (message: string): string =>
 export const filterTaskByWorkflow = (status: TaskStatus, filter: QueueFilter): boolean => {
   switch (filter) {
     case 'active':
-      return status !== 'completed' && status !== 'cancelled'
+      return status !== 'completed' && status !== 'cancelled' && status !== 'failed'
     case 'failed':
       return status === 'failed'
     case 'completed':
       return status === 'completed'
-    case 'all':
-      return true
   }
 }
 
@@ -379,6 +379,8 @@ export const defaultQueueFilter = (tasks: DownloadTask[]): QueueFilter => {
   if (tasks.some((task) => filterTaskByWorkflow(task.status, 'active'))) {
     return 'active'
   }
+
+  if (tasks.some((task) => task.status === 'failed')) return 'failed'
 
   if (tasks.some((task) => task.status === 'completed')) {
     return 'completed'
@@ -658,11 +660,11 @@ const uniqueActions = (actions: TaskActionDescriptor[]): TaskActionDescriptor[] 
 const actionLabel = (action: TaskActionKind): string => {
   const labels: Record<TaskActionKind, string> = {
     pause: '暂停',
-    resume: '继续',
+    resume: '继续下载',
     retry: '重试',
     refresh_retry: '刷新链接并重试',
     cancel: '取消',
-    remove: '移除任务（保留成品）',
+    remove: '删除任务（保留文件）',
     delete_files: '删除任务及文件',
     open_file: '打开文件',
     open_dir: '打开文件夹',
@@ -678,7 +680,7 @@ const actionLabel = (action: TaskActionKind): string => {
 const actionIcon = (action: TaskActionKind): string => {
   const icons: Record<TaskActionKind, string> = {
     pause: 'pause',
-    resume: 'play',
+    resume: 'download',
     retry: 'refresh',
     refresh_retry: 'refresh',
     cancel: 'x',

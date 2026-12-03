@@ -2,11 +2,13 @@ import { storeToRefs } from 'pinia';
 import { useUpdateStore } from '../../stores/update';
 import { openExternalUrl } from '../../api/tauri';
 import { useUiStore } from '../../stores/ui';
+import { softwarePage } from './projectInfo';
 
 export function useAboutPage() {
   const ui = useUiStore();
   const { currentVersion: version } = storeToRefs(useUpdateStore());
   const links = [
+    softwarePage,
     {
       label: 'GitHub 仓库',
       value: 'github.com/Yuelioi/bdl',

@@ -176,6 +176,7 @@ const taskMetaValue = (view: TransferTaskView) =>
           <div class="task-artwork-wrap">
             <MediaArtwork
               class="task-artwork"
+              show-fallback-icon
               :src="artwork(view.id)"
             />
           </div>
@@ -196,7 +197,7 @@ const taskMetaValue = (view: TransferTaskView) =>
             />
             <UiIconButton
               class="task-action-button"
-              icon="dots"
+              icon="list-details"
               :label="`${view.displayTitle}：更多操作`"
               variant="ghost"
               size="compact"
@@ -268,8 +269,9 @@ const taskMetaValue = (view: TransferTaskView) =>
   gap: 0.25rem 0.625rem;
   padding-inline-end: 0.5rem;
   overflow: hidden;
+  border: 1px solid var(--detail-edge);
   border-radius: var(--radius-6);
-  background: var(--color-inset);
+  background: var(--detail-surface);
 }
 
 .mobile-task.selected {

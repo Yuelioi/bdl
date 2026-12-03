@@ -4,13 +4,13 @@ import AuthorLabel from './AuthorLabel.vue';
 import UiCheckbox from './Checkbox.vue';
 import MediaActionCard from './MediaActionCard.vue';
 import MediaArtwork from './MediaArtwork.vue';
-import type { CollectionEpisodeInfo } from '../api/dto';
+import type { CollectionEpisodeInfo, LibraryCategory } from '../api/dto';
 
 const countFormat = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
 
 defineProps<{
   title: string;
-  sleeve?: boolean;
+  illustration?: LibraryCategory;
   cover?: string | null;
   expired?: boolean;
   duration?: number | null;
@@ -59,15 +59,15 @@ const emit = defineEmits<{ activate: []; toggle: []; download: [] }>();
       :disabled="disabled || (selectable && !separateSelection && selectionDisabled)"
       :aria-pressed="selectable && !separateSelection ? selected === true : undefined"
     >
-      <MediaArtwork show-fallback-icon class="row-artwork" :src="cover" :sleeve="sleeve ? 'corner' : undefined" :duration="separateSelection ? null : duration" :fallback-icon="fallbackIcon" :expired="expired">
+      <MediaArtwork show-fallback-icon class="row-artwork" :src="cover" :sleeve="illustration ? 'corner' : undefined" :illustration="illustration" :duration="separateSelection || illustration ? null : duration" :fallback-icon="fallbackIcon" :expired="expired">
         <span v-if="downloaded" class="downloaded-mark">已下载</span>
       </MediaArtwork>
       <span class="row-copy">
         <strong :title="title"
           ><span v-if="index" class="row-index">{{ index }} </span>{{ title }}</strong
         >
-        <span v-if="owner || note || episode || (separateSelection && duration)" class="row-meta">
-          <small v-if="separateSelection && duration" class="counter"><UIcon name="i-tabler-clock" aria-hidden="true" />{{ formatDuration(duration) }}</small>
+        <span v-if="owner || note || episode || ((separateSelection || illustration) && duration)" class="row-meta">
+          <small v-if="(separateSelection || illustration) && duration" class="counter"><UIcon name="i-tabler-clock" aria-hidden="true" />{{ formatDuration(duration) }}</small>
           <AuthorLabel v-if="owner" :name="owner" :avatar="avatar" />
           <small v-if="note" class="row-note">{{ note }}</small>
           <span v-if="episode?.play_count != null" class="counter" :aria-label="episode.play_count + ' 次播放'">

@@ -56,6 +56,7 @@ const selectedPreset = computed(() =>
 );
 const defaultsRevision = ref(0);
 const appliedOptions = ref<RunDownloadOptions | null>(null);
+const dialogPresetId = ref<string | null>(null);
 const namingTemplate = ref('');
 const namingVersion = ref<1 | 2>(2);
 const duplicateNamingStrategy = ref<SettingsSnapshot['duplicate_naming_strategy']>('skip_existing');
@@ -149,13 +150,13 @@ const formatEstimatedBytes = (bytes: number) => {
   return `${value.toFixed(digits)} ${units[unitIndex]}`;
 };
 const sizeEstimateLabel = computed(() => {
-  if (sizeEstimateLoading.value && !sizeEstimate.value) return '正在估算下载大小…';
-  if (!sizeEstimate.value) return '预计大小暂不可用';
+  if (sizeEstimateLoading.value && !sizeEstimate.value) return '估算中…';
+  if (!sizeEstimate.value) return '大小未知';
   if (sizeEstimate.value.estimated_bytes === 0 && sizeEstimate.value.unknown_streams > 0) {
-    return '预计大小暂不可用';
+    return '大小未知';
   }
   const unknown = sizeEstimate.value.unknown_streams > 0 ? ' + 部分未知' : '';
-  return `预计下载 ${formatEstimatedBytes(sizeEstimate.value.estimated_bytes)}${unknown}`;
+  return `约 ${formatEstimatedBytes(sizeEstimate.value.estimated_bytes)}${unknown}`;
 });
 const refreshSizeEstimate = async () => {
   if (!downloadDialogOpen.value || allSourceId.value || selectedSourceIds.value.length === 0) return;
@@ -195,7 +196,11 @@ const restoreDefaults = () => {
   duplicateNamingStrategy.value = defaults.duplicate_naming_strategy;
 };
 
-watch([() => activeSource.value?.source.id, activeSectionId, () => parse.isBatch ? parse.createGeneration : null], () => { appliedOptions.value = null; });
+const resetRunOptions = () => {
+  appliedOptions.value = null;
+  dialogPresetId.value = null;
+};
+watch([() => activeSource.value?.source.id, activeSectionId, () => parse.isBatch ? parse.createGeneration : null], resetRunOptions);
 const draftOptions = (): RunDownloadOptions => ({
   downloadDir: downloadDir.value.trim() || 'downloads',
   downloadPresetId: downloadPresetId.value, namingTemplate: namingTemplate.value,
@@ -223,6 +228,10 @@ const prepareOptions = async (settingsOnly = false) => {
     duplicateNamingStrategy.value = applied.duplicateNamingStrategy;
     documentTreeOutput.value = applied.documentTreeOutput;
   }
+  const previewPreset = dialogPresetId.value;
+  if (settingsOnly && previewPreset && settings.saved.download_presets.some(preset => preset.id === previewPreset)) {
+    downloadPresetId.value = previewPreset;
+  }
   downloadNotice.value = null;
   sizeEstimate.value = null;
   sizeEstimateError.value = '';
@@ -237,6 +246,10 @@ const openDialog = async () => {
   advancedOpen.value = true;
   preparing.value = 'settings';
   try {
+    if (!mobile && !parse.isBatch && !selectedSourceIds.value.length) {
+      const sourceId = pending ? await ensureFirstPage?.() : activeSource.value?.source.id;
+      if (sourceId) allTarget.value = { sourceId, sectionId: activeSectionId.value };
+    }
     if (await prepareOptions(true) && viewRevision.value === revision) downloadDialogOpen.value = true;
   } finally {
     preparing.value = null;
@@ -244,8 +257,14 @@ const openDialog = async () => {
 };
 const applyOptions = () => {
   appliedOptions.value = draftOptions();
+  dialogPresetId.value = null;
   downloadDialogOpen.value = false;
 };
+
+function setDialogOpen(open: boolean) {
+  if (!open) dialogPresetId.value = downloadPresetId.value;
+  downloadDialogOpen.value = open;
+}
 
 const submitTasks = async () => {
   const revision = viewRevision.value;
@@ -278,7 +297,7 @@ const submitTasks = async () => {
     duplicatePolicy: 'ask',
   };
   if (source && allInBackground.value) {
-    appliedOptions.value = null;
+    resetRunOptions();
     downloadDialogOpen.value = false;
     void parse.startBackgroundDownload(source.source.id, false, { ...options, duplicatePolicy: 'skip', silent: true });
     return;
@@ -307,7 +326,7 @@ const submitTasks = async () => {
     parse.setNotice('当前没有可加入队列的内容。', 'warning');
     return;
   }
-  appliedOptions.value = null;
+  resetRunOptions();
   downloadDialogOpen.value = false;
 };
 
@@ -400,7 +419,6 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
       <UiButton
         class="download-summary-settings"
         variant="secondary"
-        :size="mobile ? 'default' : 'compact'"
         :disabled="downloadBusy"
         aria-label="调整下载设置"
         @click="openDialog"
@@ -412,7 +430,6 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
         v-if="pending || canDownloadAll || addingAll"
         class="download-summary-all"
         :aria-label="singleVideo || preparing || addingAll ? undefined : '全部下载'"
-        :size="singleVideo && !mobile ? 'compact' : 'default'"
         :class="{ 'mobile-download-button': mobile }"
         :variant="singleVideo || (!selectedCount && (!mobile || detailFooter)) ? 'primary' : 'secondary'"
         :disabled="Boolean(preparing) || submitting || addingAll"
@@ -435,10 +452,12 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
     </div>
   </DownloadSummaryBar>
   <UiDialog
-    v-model="downloadDialogOpen"
+    :model-value="downloadDialogOpen"
+    @update:model-value="setDialogOpen"
     :dismissible="!submitting"
     :show-close="!submitting"
     title="下载设置"
+    workspace-icon="i-tabler-adjustments-horizontal"
     :content="{ onCloseAutoFocus: restoreTrigger }"
     :description="dialogDescription"
   >
@@ -478,7 +497,7 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
     </div>
     <template #footer>
       <div class="planner-dialog-footer" :class="{ 'planner-mobile-footer': mobile }">
-        <UiButton variant="secondary" :disabled="activeLoading || submitting" @click="downloadDialogOpen = false">取消</UiButton>
+        <UiButton variant="secondary" :disabled="activeLoading || submitting" @click="setDialogOpen(false)">取消</UiButton>
         <UiButton v-if="!mobile || advancedOpen" class="planner-restore" variant="ghost" :disabled="activeLoading || submitting" @click="restoreDefaults"
           ><span class="restore-wide">恢复默认偏好</span><span class="restore-short">恢复</span></UiButton
         >
@@ -486,17 +505,17 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
           sizeEstimateLabel
         }}</span>
         <UiButton
-          v-if="!allSourceId" :variant="dialogSourceIds.length ? 'secondary' : 'primary'"
+          v-if="mobile && !allSourceId" :variant="dialogSourceIds.length ? 'secondary' : 'primary'"
           :disabled="submitting || Boolean(namingError || presetError) || (mobile && !documentTreeOutput)" @click="applyOptions">应用到本次下载</UiButton>
         <UiButton
-          v-if="dialogSourceIds.length"
+          v-if="!mobile || dialogSourceIds.length"
           class="planner-confirm"
           :disabled="
-            downloadBusy || (!allSourceId && sizeEstimateLoading) || dialogSourceIds.length === 0 || backgroundUnavailable ||
+            downloadBusy || dialogSourceIds.length === 0 || backgroundUnavailable ||
             (mobile && !documentTreeOutput) || Boolean(namingError || presetError)
           "
           @click="createTasks()"
-          >{{ allSourceId ? '加入下载队列' : '开始下载' }}</UiButton
+          >{{ allSourceId ? (mobile ? '加入下载队列' : '全部下载') : '开始下载' }}</UiButton
         >
       </div>
     </template>
@@ -506,25 +525,9 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
 </template>
 
 <style scoped>
-.download-summary-actions {
-  display: flex;
-  gap: var(--space-8);
-  flex-shrink: 0;
-  min-width: 0;
-}
-
-:where(.parse-download-summary:not(.is-mobile)) .download-summary-actions {
-  align-items: center;
-}
-
 .download-summary-submit {
   min-width: 0;
-  min-height: 1.875rem;
   flex-shrink: 0;
-  border-radius: var(--radius-6);
-  padding: 0.375rem 0.75rem;
-  font-size: var(--font-13);
-  font-weight: 500;
 }
 
 .download-summary-submit :deep(svg) {
@@ -543,6 +546,8 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
 
 .is-mobile .download-summary-actions {
   display: flex;
+  flex-shrink: 0;
+  min-width: 0;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-6);
@@ -605,6 +610,11 @@ defineExpose({ openDialog, downloadSaved, canDownloadAll, downloadBusy, sourceBu
 
 .download-options-scroll::-webkit-scrollbar {
   width: 0.5rem;
+}
+
+.workspace-dialog .download-options-scroll {
+  overflow: visible;
+  scrollbar-gutter: auto;
 }
 
 .download-options-scroll::-webkit-scrollbar-thumb {

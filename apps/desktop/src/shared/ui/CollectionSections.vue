@@ -5,9 +5,10 @@ import type { LibraryContentSource, NormalizedGroup, NormalizedItem, NormalizedS
 import { groupPartIds } from '../features/parse/collectionSections';
 import { selectableParts } from '../features/parse/parseResultTree';
 import { useParseStore } from '../stores/parse';
+import MediaCardGrid from './MediaCardGrid.vue';
 import MediaListRow from './MediaListRow.vue';
 import CompactMediaRow from './CompactMediaRow.vue';
-import SourceParseControls from '../features/parse/SourceParseControls.vue';
+import MediaListHeading from './MediaListHeading.vue';
 import UiCheckbox from './Checkbox.vue';
 import SourceMediaList from './SourceMediaList.vue';
 import UiPagination from './Pagination.vue';
@@ -131,77 +132,67 @@ defineExpose({
 });
 </script>
 <template>
-  <section class="sections-view" :class="{ mobile, 'media-results-card': !!section }" :aria-label="section ? '分组视频' : '合集分组'">
-    <SourceParseControls
-      v-if="!mobile && parse.pacedParsingBySource[source.source.id]"
-      :has-more="false"
-      parsing-all
-      :source-id="source.source.id"
-      :stopping="parse.pacedParsingStopRequestedBySource[source.source.id]"
-      @stop="parse.stopPacedParsing(source.source.id)"
-    />
-    <div v-if="!section" class="directory-panel" :class="{ 'catalog-panel catalog-groups': !mobile }">
-      <div class="detail-list-heading">
-        <h3><UIcon name="i-tabler-folders" aria-hidden="true" />合集目录</h3>
+  <section
+    class="sections-view"
+    :class="{ mobile, 'media-results-card': !!section, 'workspace-surface': section && !mobile }"
+    :aria-label="section ? '分组视频' : '合集分组'"
+  >
+    <div v-if="!section" class="directory-panel" :class="{ 'workspace-surface': !mobile }">
+      <MediaListHeading title="合集目录" icon="i-tabler-folders">
         <UiCheckbox
+          select-all
           label="全选"
           :model-value="visibleSelection"
           :disabled="busy || selectingGroups || !selectableGroups.length"
           @update:model-value="toggleVisible"
         />
+      </MediaListHeading>
+      <div v-if="mobile" class="directory-rows" role="list" aria-label="合集目录">
+        <CompactMediaRow
+          v-for="group in groups"
+          :key="group.id"
+          :title="group.title"
+          :cover="group.section_cover_url"
+          role="listitem"
+          fallback-icon="i-tabler-folders"
+          :note="groupNote(group)"
+          selectable
+          separate-selection
+          opens
+          :selected="groupChecked(group)"
+          :disabled="busy || selectingGroups"
+          :selection-disabled="group.section_count === 0"
+          @toggle="activate(group, true)"
+          @activate="activate(group, false)"
+        />
       </div>
-      <div v-if="!mobile && groups.length" class="catalog-labels" aria-hidden="true">
-        <span class="catalog-name">合集名称</span><span class="catalog-quantity"><UIcon name="i-tabler-movie" aria-hidden="true" />视频数</span>
-      </div>
-      <div class="directory-rows" role="list" aria-label="合集目录">
-        <template v-if="mobile">
-          <CompactMediaRow
-            v-for="group in groups"
-            :key="group.id"
-            :title="group.title"
-            :cover="group.section_cover_url"
-            role="listitem"
-            fallback-icon="i-tabler-folders"
-            :note="groupNote(group)"
-            selectable
-            separate-selection
-            opens
-            :selected="groupChecked(group)"
-            :disabled="busy || selectingGroups"
-            :selection-disabled="group.section_count === 0"
-            @toggle="activate(group, true)"
-            @activate="activate(group, false)"
-          />
-        </template>
-        <template v-else>
-          <MediaListRow
-            v-for="group in groups"
-            :key="group.id"
-            catalog="group"
-            :title="group.title"
-            :cover="group.section_cover_url"
-            :note="groupNote(group)"
-            opens
-            :selected="groupChecked(group) === true"
-            :indeterminate="groupChecked(group) === 'indeterminate'"
-            :disabled="busy || selectingGroups"
-            :selection-disabled="group.section_count === 0"
-            @toggle="activate(group, true)"
-            @open="activate(group, false)"
-          />
-        </template>
-      </div>
+      <MediaCardGrid v-else label="合集目录">
+        <MediaListRow
+          v-for="group in groups"
+          :key="group.id"
+          illustration="合集"
+          :title="group.title"
+          :cover="group.section_cover_url"
+          :note="groupNote(group)"
+          enter
+          :selected="groupChecked(group)"
+          :disabled="busy || selectingGroups"
+          :selection-disabled="group.section_count === 0"
+          @toggle="activate(group, true)"
+          @open="activate(group, false)"
+        />
+      </MediaCardGrid>
     </div>
     <template v-else>
-      <div v-if="mobile" class="detail-list-heading">
-        <h3><UIcon name="i-tabler-list-details" aria-hidden="true" />视频列表</h3>
+      <MediaListHeading v-if="mobile">
         <UiCheckbox
+          select-all
           label="全选本页"
           :model-value="visibleSelection"
           :disabled="busy || !rows.length"
           @update:model-value="toggleVisible"
         />
-      </div>
+      </MediaListHeading>
       <slot
         v-if="rows.length"
         name="videos"
@@ -256,6 +247,9 @@ defineExpose({
 
 .directory-panel {
   overflow: hidden;
+}
+
+.mobile .directory-panel {
   border: 1px solid var(--detail-edge);
   border-radius: var(--radius-8);
   background: var(--color-surface);

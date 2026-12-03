@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use bdl_core::fetcher::FetchCancelToken;
 use bdl_core::ids::PartId;
-use bdl_core::model::{NormalizedGroup, NormalizedSourceTree};
+use bdl_core::model::{NormalizedGroup, NormalizedItem, NormalizedSourceTree};
 use bdl_core::naming::DuplicateNamingStrategy;
 use bdl_core::planner::{DownloadOptions, plan_queue_selection};
 use bdl_core::queue::{
@@ -99,7 +99,6 @@ pub(crate) struct PreparationInput {
 struct PendingPlan {
     tasks: Vec<DownloadTask>,
     strategy: bdl_core::naming::DuplicateNamingStrategy,
-    skipped: usize,
     account_revision: u64,
 }
 
@@ -317,6 +316,61 @@ pub(crate) async fn plan_selection(
     Ok((tasks, skipped))
 }
 
+type ItemLocation<'a> = (usize, &'a NormalizedGroup, &'a NormalizedItem);
+
+fn item_locations(tree: &NormalizedSourceTree) -> HashMap<&PartId, ItemLocation<'_>> {
+    let mut locations = HashMap::new();
+    let items = tree
+        .groups
+        .iter()
+        .flat_map(|group| group.items.iter().map(move |item| (group, item)));
+    for (index, (group, item)) in items.enumerate() {
+        for part in &item.parts {
+            locations.entry(&part.id).or_insert((index, group, item));
+        }
+    }
+    locations
+}
+
+async fn plan_item(
+    state: &AppState,
+    input: &PreparationInput,
+    locations: &HashMap<&PartId, ItemLocation<'_>>,
+    selected: &[PartId],
+    offset: usize,
+) -> BdlResult<(Vec<DownloadTask>, usize)> {
+    let &(index, group, item) = selected
+        .first()
+        .and_then(|id| locations.get(id))
+        .ok_or_else(|| {
+            BdlError::classified(
+                ErrorCode::QueueSelectionChanged,
+                "这项内容已不在列表中，请重新加载。",
+            )
+        })?;
+    let tree = NormalizedSourceTree {
+        source: input.tree.source.clone(),
+        groups: vec![NormalizedGroup {
+            section_count: None,
+            section_cover_url: None,
+            id: group.id.clone(),
+            kind: group.kind.clone(),
+            title: group.title.clone(),
+            page: None,
+            items: vec![item.clone()],
+        }],
+    };
+    plan_selection(
+        state,
+        tree,
+        selected,
+        input,
+        index.saturating_add(offset),
+        None,
+    )
+    .await
+}
+
 pub(crate) async fn plan_background_batch(
     state: &AppState,
     input: &PreparationInput,
@@ -342,17 +396,7 @@ pub(crate) async fn plan_background_batch(
             },
         ));
     }
-    let mut locations = HashMap::new();
-    let items = input
-        .tree
-        .groups
-        .iter()
-        .flat_map(|group| group.items.iter().map(move |item| (group, item)));
-    for (index, (group, item)) in items.enumerate() {
-        for part in &item.parts {
-            locations.entry(&part.id).or_insert((index, group, item));
-        }
-    }
+    let locations = item_locations(&input.tree);
     let mut tasks = Vec::new();
     let mut planned_ids = HashSet::new();
     let mut result = BackgroundEnqueueResult::default();
@@ -363,35 +407,7 @@ pub(crate) async fn plan_background_batch(
         } else {
             crate::parse_session::normalize_selected_part_ids(&input.tree, &[id])
         };
-        let planned =
-            if let Some((index, group, item)) = selected.first().and_then(|id| locations.get(id)) {
-                let tree = NormalizedSourceTree {
-                    source: input.tree.source.clone(),
-                    groups: vec![NormalizedGroup {
-                        section_count: None,
-                        section_cover_url: None,
-                        id: group.id.clone(),
-                        kind: group.kind.clone(),
-                        title: group.title.clone(),
-                        page: None,
-                        items: vec![(*item).clone()],
-                    }],
-                };
-                plan_selection(
-                    state,
-                    tree,
-                    &selected,
-                    input,
-                    index.saturating_add(item_index_offset),
-                    None,
-                )
-                .await
-            } else {
-                Err(BdlError::classified(
-                    ErrorCode::QueueSelectionChanged,
-                    "这项内容已不在列表中，请重新加载。",
-                ))
-            };
+        let planned = plan_item(state, input, &locations, &selected, item_index_offset).await;
         match planned {
             Ok((planned, skipped)) => {
                 result.skipped += skipped;
@@ -560,36 +576,33 @@ fn commit_prepared_job(
     skipped: usize,
     policy: DuplicateTaskPolicy,
     strategy: DuplicateNamingStrategy,
+    processed: Option<usize>,
 ) -> CommandResult<SelectionCreateTasksResult> {
     let mut updated = job.clone();
     let outcome = state.enqueue_prepared_tasks(tasks, policy, strategy, &job.id, |outcome| {
-        updated.created = outcome.inserted.len();
-        updated.created_task_ids = Some(
-            outcome
-                .inserted
-                .iter()
-                .map(|task| task.id.clone())
-                .collect(),
-        );
-        updated.skipped_existing = skipped
+        updated.created += outcome.inserted.len();
+        updated
+            .created_task_ids
+            .get_or_insert_with(Vec::new)
+            .extend(outcome.inserted.iter().map(|task| task.id.clone()));
+        updated.skipped_existing += skipped
             + outcome.skipped_existing
             + if policy == DuplicateTaskPolicy::Skip {
                 outcome.duplicates.len()
             } else {
                 0
             };
-        updated.duplicates = if job.status == PreparationStatus::AwaitingConfirmation {
-            Vec::new()
+        if job.status == PreparationStatus::AwaitingConfirmation {
+            updated.duplicates.clear();
         } else {
-            outcome
+            updated
                 .duplicates
-                .iter()
-                .cloned()
-                .map(duplicate_match)
-                .collect()
-        };
-        updated.processed = updated.total;
-        updated.status = if outcome.requires_confirmation {
+                .extend(outcome.duplicates.iter().cloned().map(duplicate_match));
+        }
+        updated.processed = processed.unwrap_or(updated.total);
+        updated.status = if updated.processed < updated.total {
+            PreparationStatus::Preparing
+        } else if policy == DuplicateTaskPolicy::Ask && !updated.duplicates.is_empty() {
             PreparationStatus::AwaitingConfirmation
         } else {
             PreparationStatus::Completed
@@ -721,10 +734,12 @@ pub async fn selection_submit_tasks(
         .join(", ");
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        let result = run(&state, input, token).await;
-        if let Ok(Some(outcome)) = &result {
-            publish(&app, &state, outcome).await;
-        }
+        let handle = &app;
+        let shared = state.inner();
+        let result = run(shared, input, token, |outcome| async move {
+            publish(handle, shared, &outcome).await;
+        })
+        .await;
         if let Err(error) = result {
             let report = {
                 let mut entries = state.preparations.entries.lock().unwrap();
@@ -823,16 +838,49 @@ impl PreparationTurn<'_> {
     }
 }
 
-pub(crate) async fn run(
+fn commit_selection(
+    state: &AppState,
+    entry: &mut Entry,
+    input: &PreparationInput,
+    tasks: Vec<DownloadTask>,
+    skipped: usize,
+    processed: Option<usize>,
+) -> CommandResult<SelectionCreateTasksResult> {
+    let account_revision = input.context.account_revision;
+    state.check_account_revision(account_revision)?;
+    let strategy = input.options.duplicate_naming_strategy;
+    let result = commit_prepared_job(
+        state,
+        &mut entry.job,
+        tasks.clone(),
+        skipped,
+        input.policy,
+        strategy,
+        processed,
+    )?;
+    // Hold only videos that need a decision. Confirm them together after the last video.
+    if result.requires_confirmation {
+        let plan = entry.plan.get_or_insert_with(|| PendingPlan {
+            tasks: Vec::new(),
+            strategy,
+            account_revision,
+        });
+        plan.tasks.extend(tasks);
+    }
+    Ok(result)
+}
+
+pub(crate) async fn run<F: Future<Output = ()>>(
     state: &AppState,
     input: PreparationInput,
     token: FetchCancelToken,
-) -> CommandResult<Option<SelectionCreateTasksResult>> {
+    publish_batch: impl Fn(SelectionCreateTasksResult) -> F,
+) -> CommandResult<()> {
     let id = input.context.operation_id.clone();
     let pause = {
         let entries = state.preparations.entries.lock().unwrap();
         let Some(entry) = entries.get(&id) else {
-            return Ok(None);
+            return Ok(());
         };
         entry.pause.subscribe()
     };
@@ -850,36 +898,41 @@ pub(crate) async fn run(
         permit: None,
         checkpoint_every,
     };
-    let work = async {
-        turn.with_entry(|_| Ok::<_, BdlError>(())).await?;
-        let (tasks, skipped, input) = plan_input(state, input, Some(&mut turn)).await?;
-        turn.with_entry(|entry| {
-            state.check_account_revision(input.context.account_revision)?;
-            let result = commit_prepared_job(
-                state,
-                &mut entry.job,
-                tasks.clone(),
-                skipped,
-                input.policy,
-                input.options.duplicate_naming_strategy,
-            )?;
-            if result.requires_confirmation {
-                entry.plan = Some(PendingPlan {
-                    tasks,
-                    strategy: input.options.duplicate_naming_strategy,
-                    skipped,
-                    account_revision: input.context.account_revision,
-                });
-            }
-            Ok(Some(result))
-        })
-        .await
-    };
-    tokio::select! {
-        biased;
-        _ = token.cancelled() => Ok(None),
-        result = work => result,
+    if input.tree.source.kind.prepares_list_parts() {
+        let locations = item_locations(&input.tree);
+        for (index, id) in input.selected.iter().enumerate() {
+            let work = async {
+                turn.progress(state, index, input.selected.len()).await?;
+                let (tasks, skipped) =
+                    plan_item(state, &input, &locations, std::slice::from_ref(id), 0).await?;
+                turn.with_entry(|entry| {
+                    commit_selection(state, entry, &input, tasks, skipped, Some(index + 1))
+                })
+                .await
+            };
+            let result = tokio::select! {
+                biased;
+                _ = token.cancelled() => return Ok(()),
+                result = work => result?,
+            };
+            // Once committed, the queue must be notified even if the remaining preparation is stopped.
+            publish_batch(result).await;
+        }
+    } else {
+        let work = async {
+            turn.with_entry(|_| Ok::<_, BdlError>(())).await?;
+            let (tasks, skipped, input) = plan_input(state, input, Some(&mut turn)).await?;
+            turn.with_entry(|entry| commit_selection(state, entry, &input, tasks, skipped, None))
+                .await
+        };
+        let result = tokio::select! {
+            biased;
+            _ = token.cancelled() => return Ok(()),
+            result = work => result?,
+        };
+        publish_batch(result).await;
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -995,28 +1048,42 @@ pub async fn preparation_confirm(
         )
         .into());
     }
-    let result = {
-        let mut entries = state.preparations.entries.lock().unwrap();
-        let entry = entries
-            .get_mut(&job_id)
-            .ok_or_else(|| BdlError::classified(ErrorCode::QueueTaskMissing, "未找到准备任务。"))?;
-        let plan = entry.plan.as_ref().ok_or_else(|| {
-            BdlError::classified(ErrorCode::QueueTransitionBlocked, "该任务当前无需确认。")
-        })?;
-        state.check_account_revision(plan.account_revision)?;
-        let result = commit_prepared_job(
-            &state,
-            &mut entry.job,
-            plan.tasks.clone(),
-            plan.skipped,
-            policy,
-            plan.strategy,
-        )?;
-        entry.plan = None;
-        result
-    };
+    let result = confirm_prepared(&state, &job_id, policy)?;
     publish(&app, &state, &result).await;
     Ok(())
+}
+
+pub(crate) fn confirm_prepared(
+    state: &AppState,
+    job_id: &str,
+    policy: DuplicateTaskPolicy,
+) -> CommandResult<SelectionCreateTasksResult> {
+    let mut entries = state.preparations.entries.lock().unwrap();
+    let entry = entries
+        .get_mut(job_id)
+        .ok_or_else(|| BdlError::classified(ErrorCode::QueueTaskMissing, "未找到准备任务。"))?;
+    let plan = entry.plan.as_ref().ok_or_else(|| {
+        BdlError::classified(ErrorCode::QueueTransitionBlocked, "该任务当前无需确认。")
+    })?;
+    if entry.job.status != PreparationStatus::AwaitingConfirmation {
+        return Err(BdlError::classified(
+            ErrorCode::QueueTransitionBlocked,
+            "请等待任务准备完成。",
+        )
+        .into());
+    }
+    state.check_account_revision(plan.account_revision)?;
+    let result = commit_prepared_job(
+        state,
+        &mut entry.job,
+        plan.tasks.clone(),
+        0,
+        policy,
+        plan.strategy,
+        None,
+    )?;
+    entry.plan = None;
+    Ok(result)
 }
 
 #[tauri::command]

@@ -71,7 +71,7 @@ const speedLimitPreset = computed({
       <SettingsDuplicateNaming v-if="desktopPaths" :form="form" />
     </SettingsCard>
     <SettingsOutputDefaults v-if="group === 'saving' && !desktopPaths" :form="form" />
-    <SettingsCard v-if="group === 'tasks'" title="速度与并发">
+    <SettingsCard v-if="group === 'tasks'" title="速度与并发" :icon="desktopPaths ? 'i-tabler-gauge' : undefined">
       <div class="settings-inline-grid settings-download-options">
         <UiSelect v-model="settingsConcurrentTasks" label="同时下载任务数" :options="concurrentTaskOptions" tall-menu>
           <template #value>{{ settingsConcurrentTasks }}</template>
@@ -90,7 +90,7 @@ const speedLimitPreset = computed({
       </div>
       <SettingsTransferDetails v-if="!desktopPaths" :form="form" />
     </SettingsCard>
-    <SettingsCard v-if="group === 'tasks'" title="重试与续传">
+    <SettingsCard v-if="group === 'tasks'" title="重试与续传" :icon="desktopPaths ? 'i-tabler-refresh' : undefined">
       <div class="settings-inline-grid settings-download-options">
         <UiSelect v-model="settingsRetryCount" label="失败自动重试次数" :options="retryCountOptions" />
       </div>

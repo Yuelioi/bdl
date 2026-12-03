@@ -29,13 +29,16 @@ defineProps<{ title?: string; icon?: string; framed?: boolean }>();
   border-bottom: 0;
 }
 
-.settings-section-body .settings-card,
+.workspace-canvas .settings-card:where(:not(.settings-card .settings-card, .disclosure-card .settings-card)),
 .settings-card.is-framed {
   gap: var(--space-12);
+  padding: var(--space-16);
+}
+
+.settings-card.is-framed {
   border: 1px solid var(--detail-edge);
   border-radius: var(--radius-8);
   background: var(--detail-surface);
-  padding: var(--space-16);
 }
 
 .settings-card-heading {
@@ -44,7 +47,6 @@ defineProps<{ title?: string; icon?: string; framed?: boolean }>();
   gap: var(--space-4);
 }
 
-.settings-section-body .settings-card-heading,
 .is-framed > .settings-card-heading {
   min-height: 2.5rem;
   gap: var(--space-8);
@@ -53,6 +55,35 @@ defineProps<{ title?: string; icon?: string; framed?: boolean }>();
   border-bottom: 1px solid var(--detail-edge);
   border-radius: var(--radius-8) var(--radius-8) 0 0;
   background: var(--detail-tint);
+}
+
+.workspace-canvas .settings-card-heading {
+  min-height: 1.5rem;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.workspace-canvas .disclosure-card .settings-card,
+.workspace-canvas .disclosure-card .settings-card .settings-card-heading {
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.workspace-canvas .disclosure-card .settings-card .settings-card-heading {
+  padding-bottom: var(--space-6);
+}
+
+.workspace-canvas .settings-card-heading > .iconify {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--color-accent-strong);
 }
 
 .settings-card-title {

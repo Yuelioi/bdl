@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DisclosureCard from './DisclosureCard.vue'
 import { computed, ref, watch } from 'vue'
 
 import type { DownloadResource, DownloadTask, QueueLogEntry, ResourceStatus } from '../api/dto'
@@ -32,7 +33,6 @@ const { task, progress, logs, logsLoading = false } = defineProps<{
 
 const emit = defineEmits<{
   refreshLogs: []
-  recover: [taskId: string, action: 'retry' | 'refresh_retry']
   openSettings: []
 }>()
 
@@ -52,10 +52,6 @@ const tabs = computed(() => [
   { label: '日志', value: 'raw_logs', count: logs.length },
 ])
 const diagnostic = computed(() => (task ? createTaskDiagnosticView(task, logs, transferCapabilities) : null))
-const recoveryAction = computed(() =>
-  diagnostic.value?.recommendedAction === 'refresh_retry' ? 'refresh_retry' : 'retry',
-)
-const canRecover = computed(() => !logs.length || ['retry', 'refresh_retry'].some(action => action === diagnostic.value?.recommendedAction))
 const guidance = computed(() => {
   const entry = latestFailureEntry(logs)
   const failure = entry?.message ?? ''
@@ -70,9 +66,6 @@ const followGuidance = () => {
     emit('openSettings')
     ui.openSettingsSection(section)
   } else ui.openLoginDialog()
-}
-const recover = () => {
-  if (task) emit('recover', task.id, recoveryAction.value)
 }
 const failedTrackCount = computed(
   () => task?.resources.filter((resource) => resource.status === 'failed' || resource.status === 'cancelled').length ?? 0,
@@ -107,6 +100,7 @@ const overviewFacts = computed(() => {
   }
   return facts
 })
+const levelLabels = { info: '信息', warning: '警告', error: '错误' }
 const redactedLogs = computed(() =>
   logs.map((log) => ({
     ...log,
@@ -150,8 +144,13 @@ watch(
   { immediate: true },
 )
 
-const setTab = (value: string) => {
-  selectedTab.value = value
+const logPanel = ref<InstanceType<typeof DisclosureCard>>()
+function setTab(value: string) {
+  if (mobile) selectedTab.value = value
+  else if (value === 'raw_logs') logPanel.value?.expand()
+}
+function toggleLogs(event: Event) {
+  if ((event.currentTarget as HTMLDetailsElement).open && !logsLoading) emit('refreshLogs')
 }
 
 const copyDiagnostics = async () => {
@@ -208,24 +207,36 @@ const trackTitle = (resource: DownloadResource): string => resourceIntentText(re
 </script>
 
 <template>
-  <div class="task-inspector">
+  <div class="task-inspector" :class="{ 'desktop-inspector': !mobile }">
     <template v-if="task && diagnostic">
-      <UiTabs :model-value="selectedTab" :tabs="tabs" @update:model-value="setTab" />
+      <UiTabs v-if="mobile" :model-value="selectedTab" :tabs="tabs" @update:model-value="setTab" />
 
-      <section v-if="selectedTab === 'overview'" class="tab-panel overview-panel">
-        <div v-if="diagnostic.tone === 'danger' || diagnostic.tone === 'warning'" class="diagnosis-block feedback-tone" :class="`tone-${diagnostic.tone}`">
+      <section v-if="!mobile || selectedTab === 'overview'" class="tab-panel overview-panel">
+        <div
+          v-if="diagnostic.tone === 'danger' || diagnostic.tone === 'warning'"
+          class="diagnosis-block feedback-tone"
+          :class="`tone-${diagnostic.tone}`"
+        >
           <h3>{{ diagnostic.summary }}</h3>
-          <p>{{ task.status === 'failed' && !logsLoading && !logs.length && !diagnostic.recommendedAction ? '暂无可用日志。可以先重试任务。' : diagnostic.detail }}{{ task.status === 'failed' ? guidance?.tip : '' }}</p>
+          <p>
+            {{
+              task.status === 'failed' && !logsLoading && !logs.length && !diagnostic.recommendedAction
+                ? '暂无可用日志。可以先重试任务。'
+                : diagnostic.detail
+            }}{{ task.status === 'failed' ? guidance?.tip : '' }}
+          </p>
           <div v-if="task.status === 'failed' && (guidance || !mobile)" class="diagnosis-actions mt-3">
-            <UiButton v-if="guidance" :class="{ 'mobile-recovery': mobile }" :size="mobile ? 'default' : 'compact'" @click="followGuidance">{{ guidance.label }}</UiButton>
-            <UiButton v-if="canRecover && !mobile" size="compact" :variant="guidance ? 'secondary' : 'primary'" :disabled="logsLoading" @click="recover">
-              <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
-              {{ recoveryAction === 'refresh_retry' ? '刷新链接并重试' : '重试任务' }}
-            </UiButton>
+            <UiButton
+              v-if="guidance"
+              :class="{ 'mobile-recovery': mobile }"
+              :size="mobile ? 'default' : 'compact'"
+              @click="followGuidance"
+              >{{ guidance.label }}</UiButton
+            >
             <UiButton size="compact" variant="ghost" @click="setTab('raw_logs')">查看日志</UiButton>
           </div>
         </div>
-        <div v-if="task.status !== 'failed' || task.resources.length" class="overview-strip">
+        <div v-if="mobile && (task.status !== 'failed' || task.resources.length)" class="overview-strip">
           <div>
             <strong>{{ progress }}%</strong>
             <span>{{ statusLabel(task.status) }}</span>
@@ -239,49 +250,91 @@ const trackTitle = (resource: DownloadResource): string => resourceIntentText(re
             <span>失败轨道</span>
           </div>
         </div>
-        <UiDefinitionList :items="overviewFacts" />
+        <section :class="{ 'workspace-surface output-facts': !mobile }">
+          <h3 v-if="!mobile"><UIcon name="i-tabler-folder" aria-hidden="true" />输出信息</h3>
+          <UiDefinitionList :items="overviewFacts" />
+        </section>
       </section>
 
-      <section v-else-if="selectedTab === 'tracks'" class="tab-panel tracks-panel">
-        <div class="track-list">
-          <div
-            v-for="resource in task.resources"
-            :key="resource.id"
-            class="track-row"
-            :class="{ failed: resource.status === 'failed' || resource.status === 'cancelled' }"
-          >
-            <div class="track-copy">
-              <strong>{{ trackTitle(resource) }}</strong>
-              <p>{{ resource.target_path }}</p>
+      <DisclosureCard
+        v-if="mobile ? selectedTab === 'tracks' : task.resources.length"
+        :key="'tracks-' + task.id"
+        :flat="mobile"
+        title="媒体轨道"
+        icon="i-tabler-layers-subtract"
+      >
+        <template #meta>
+          已完成 {{ completedTrackCount }} / {{ task.resources.length }}
+          <span v-if="failedTrackCount"> · 失败或取消 {{ failedTrackCount }}</span>
+        </template>
+        <section class="tab-panel tracks-panel">
+          <div class="track-list">
+            <div
+              v-for="resource in task.resources"
+              :key="resource.id"
+              class="track-row"
+              :class="{ failed: resource.status === 'failed' || resource.status === 'cancelled' }"
+            >
+              <div class="track-copy">
+                <strong>{{ trackTitle(resource) }}</strong>
+                <p>{{ resource.target_path }}</p>
+              </div>
+              <UiStatusBadge :status="resourceStatusBadge(resource.status)">
+                {{ resourceStatusText(resource.status) }}
+              </UiStatusBadge>
             </div>
-            <UiStatusBadge :status="resourceStatusBadge(resource.status)">
-              {{ resourceStatusText(resource.status) }}
-            </UiStatusBadge>
           </div>
-        </div>
-      </section>
-
-      <section v-else class="tab-panel raw-panel">
-        <div class="log-toolbar">
-          <span>最近 {{ redactedLogs.length }} 条日志</span>
-          <div class="diagnosis-actions">
-            <UiButton variant="secondary" :disabled="logsLoading || !redactedLogs.length" @click="copyDiagnostics">{{ copied ? '已复制' : '复制诊断信息' }}</UiButton>
-            <UiButton variant="ghost" :disabled="exportingDiagnostics" @click="exportDiagnostics">
-              {{ folderReady ? '打开诊断文件夹' : exportingDiagnostics ? '导出中' : '导出任务诊断' }}
-            </UiButton>
-            <UiButton variant="ghost" :disabled="logsLoading" @click="emit('refreshLogs')">刷新</UiButton>
+        </section>
+      </DisclosureCard>
+      <DisclosureCard
+        v-if="!mobile || selectedTab === 'raw_logs'"
+        :key="'logs-' + task.id"
+        ref="logPanel"
+        :flat="mobile"
+        title="诊断日志"
+        icon="i-tabler-report-search"
+        @toggle="toggleLogs"
+      >
+        <section class="tab-panel raw-panel">
+          <div class="log-toolbar">
+            <span>最近 {{ redactedLogs.length }} 条日志</span>
+            <div class="diagnosis-actions">
+              <UiButton variant="secondary" :disabled="logsLoading || !redactedLogs.length" @click="copyDiagnostics">{{
+                copied ? '已复制' : '复制诊断信息'
+              }}</UiButton>
+              <UiButton variant="ghost" :disabled="exportingDiagnostics" @click="exportDiagnostics">
+                {{ folderReady ? '打开诊断文件夹' : exportingDiagnostics ? '导出中' : '导出任务诊断' }}
+              </UiButton>
+              <UiButton variant="ghost" :disabled="logsLoading" @click="emit('refreshLogs')">刷新</UiButton>
+            </div>
           </div>
-        </div>
-        <div class="log-list">
-          <UiInlineNotice v-if="exportNotice" :tone="noticeTone">{{ exportNotice }}</UiInlineNotice>
-          <div v-for="log in redactedLogs" :key="`${log.created_at}-${log.message}`" class="log-row">
-            <span :class="`level-${log.level}`">{{ log.level }} · {{ new Date(log.created_at).toLocaleString('zh-CN') }}</span>
-            <p>{{ redactLogMessage(log.message) }}</p>
+          <div class="log-list">
+            <UiInlineNotice v-if="exportNotice" :tone="noticeTone">{{ exportNotice }}</UiInlineNotice>
+            <div v-for="log in redactedLogs" :key="`${log.created_at}-${log.message}`" class="log-row">
+              <div class="log-meta">
+                <span :class="`level-${log.level}`">{{ mobile ? log.level : levelLabels[log.level] }}</span>
+                <time>{{ new Date(log.created_at).toLocaleString('zh-CN') }}</time>
+              </div>
+              <p>{{ redactLogMessage(log.message) }}</p>
+            </div>
+            <UiEmptyState
+              v-if="logsLoading && !redactedLogs.length"
+              class="inspector-empty"
+              title="日志加载中"
+              layout="stacked"
+              compact
+            />
+            <UiEmptyState
+              v-else-if="!redactedLogs.length"
+              class="inspector-empty"
+              title="暂无日志"
+              layout="stacked"
+              compact
+              embedded
+            />
           </div>
-          <UiEmptyState v-if="logsLoading && !redactedLogs.length" class="inspector-empty" title="日志加载中" layout="stacked" compact />
-          <UiEmptyState v-else-if="!redactedLogs.length" class="inspector-empty" title="暂无日志" layout="stacked" compact embedded />
-        </div>
-      </section>
+        </section>
+      </DisclosureCard>
     </template>
     <UiEmptyState v-else title="未选择任务" layout="stacked" compact />
   </div>

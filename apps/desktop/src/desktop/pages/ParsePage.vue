@@ -24,7 +24,7 @@ const {
 const ui = useUiStore();
 const inputHeading = ref<HTMLElement>();
 const resultNavigation = ref<HTMLElement>();
-const backLabel = computed(() => parse.activeCollectionSection ? '返回系列' : navigationStack.value.length ? '返回上一级' : '返回解析');
+const backLabel = computed(() => parse.activeCollectionSection && !parse.sectionViews[parse.activeSourceId!]?.fromVideo ? '返回系列' : navigationStack.value.length ? '返回上一级' : '返回解析');
 watch(activeStage, (stage) => {
   if (ui.activeTab !== 'parse') return;
   const destination = stage === 'content' ? resultNavigation.value : inputHeading.value;
@@ -39,22 +39,13 @@ watch(activeStage, (stage) => {
       :class="{ 'parse-panel-entry': activeStage !== 'content' }"
     >
       <small v-if="lookupId" role="status">正在解析…</small>
-      <template v-if="activeStage !== 'content'">
+      <section v-if="activeStage !== 'content'" class="parse-entry-card workspace-surface">
         <header class="parse-entry-heading">
-          <div class="parse-entry-heading-row">
+          <span class="entry-symbol" aria-hidden="true"><UIcon name="i-tabler-link" /></span>
+          <div>
             <h2 ref="inputHeading" tabindex="-1">解析链接</h2>
-            <UiButton
-              v-if="parse.activeSource"
-              variant="secondary"
-              size="compact"
-              :disabled="createLoading"
-              @click="activeStage = 'content'"
-            >
-              查看上次结果
-              <UIcon name="i-tabler-arrow-right" class="size-4" aria-hidden="true" />
-            </UiButton>
+            <p>支持视频、合集、收藏夹、UP 主空间、番剧和课程。</p>
           </div>
-          <p>支持视频、合集、收藏夹、UP 主空间、番剧和课程。</p>
         </header>
         <ParseSourceInput
           v-model:mode="inputMode"
@@ -67,7 +58,13 @@ watch(activeStage, (stage) => {
           @paste="pasteInput"
           @single-paste="pasteSingleInput"
         />
-      </template>
+        <footer v-if="parse.activeSource" class="previous-result">
+          <UiButton variant="secondary" size="compact" :disabled="createLoading" @click="activeStage = 'content'">
+            <UIcon name="i-tabler-history" aria-hidden="true" />查看上次结果
+          </UiButton>
+          <span class="truncate">{{ parse.activeSource.source.title }}</span>
+        </footer>
+      </section>
       <UiInlineNotice
         v-if="parse.notice"
         :tone="parse.notice.tone"
@@ -89,31 +86,80 @@ watch(activeStage, (stage) => {
 .parse-panel {
   gap: 1rem;
   padding: 0;
-}
-
-.page-grid:has(.source-detail-layout),
-.parse-panel:has(.source-detail-layout) {
-  background: var(--detail-canvas);
+  background: transparent;
 }
 
 .parse-panel-entry {
-  width: min(100%, 44rem);
+  width: min(100%, 56rem);
   margin-inline: auto;
-  padding-top: clamp(1rem, 10vh, 5rem);
+  padding: clamp(0.25rem, 6vh, 3rem) 0.25rem 1rem;
   overflow-y: auto;
+  container: parse-entry / inline-size;
+}
+
+.parse-entry-card {
+  flex: none;
+  overflow: hidden;
 }
 
 .parse-entry-heading {
-  display: grid;
-  gap: var(--space-4);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 8rem;
+  padding: 1.5rem clamp(1rem, 4cqi, 2rem);
+  padding-inline-end: clamp(8rem, 25cqi, 13rem);
+  border-bottom: 1px solid var(--workspace-edge);
+  background: linear-gradient(110deg, var(--detail-surface), var(--color-accent-faint));
 }
 
-.parse-entry-heading-row {
+.parse-entry-heading::after {
+  content: '';
+  position: absolute;
+  inset: 0.5rem clamp(0.75rem, 3cqi, 2rem) 0.5rem auto;
+  width: clamp(6rem, 21cqi, 10.5rem);
+  background: url('../../assets/2233/home.webp') right center / contain no-repeat;
+  pointer-events: none;
+}
+
+.entry-symbol {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.875rem;
+  color: var(--color-accent-strong);
+  background: var(--color-accent-soft);
+  font-size: 1.5rem;
+}
+
+.previous-result {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
+  gap: 0.75rem;
+  margin: 0 clamp(1rem, 4cqi, 2rem);
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--workspace-edge);
+  color: var(--workspace-muted);
+  font-size: var(--font-13);
+}
+
+@container parse-entry (max-width: 26rem) {
+  .parse-entry-heading {
+    min-height: 6.25rem;
+    gap: 0.625rem;
+    padding-inline-end: 6.25rem;
+  }
+
+  .parse-entry-heading::after {
+    width: 4.75rem;
+  }
+
+  .entry-symbol {
+    display: none;
+  }
 }
 
 .parse-content-stage {
@@ -128,13 +174,20 @@ watch(activeStage, (stage) => {
   margin: 0;
 }
 
+.parse-entry-heading p {
+  margin-top: 0.375rem;
+  color: var(--workspace-muted);
+  font-size: var(--font-13);
+}
+
+.parse-entry-heading h2 {
+  font-size: clamp(1.375rem, 3.5cqi, 1.75rem);
+  font-weight: 650;
+  line-height: 1.25;
+}
+
 .parse-content-stage:focus,
 .parse-entry-heading h2:focus {
   outline: none;
-}
-
-.parse-entry-heading p {
-  color: var(--color-muted);
-  font-size: var(--font-13);
 }
 </style>

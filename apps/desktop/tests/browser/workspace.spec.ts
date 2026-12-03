@@ -481,13 +481,24 @@ test.describe('specific failure diagnostics', () => {
         .filter({ hasText: '403 下载测试' });
       const summary = device === 'desktop' ? '所选条目没有可下载的媒体轨道。' : 'B 站请求被拒绝';
       await expect(row).toContainText(summary);
-      await row.getByRole('button', { name: /更多操作/ }).click();
-      await expect(page.getByRole(device === 'desktop' ? 'menuitem' : 'button', { name: /设置限速|定时开始/ })).toHaveCount(0);
-      await page.getByRole(device === 'desktop' ? 'menuitem' : 'button', { name: '详情和诊断', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: '403 下载测试', exact: true });
+      const openDetail = async () => {
+        if (device === 'desktop') {
+          await row.getByRole('button', { name: '进入 403 下载测试' }).click();
+        } else {
+          await row.getByRole('button', { name: /更多操作/ }).click();
+          await expect(page.getByRole('button', { name: /设置限速|定时开始/ })).toHaveCount(0);
+          await page.getByRole('button', { name: '详情和诊断', exact: true }).click();
+        }
+      };
+      await openDetail();
+      const dialog = device === 'desktop'
+        ? page.getByRole('region', { name: '任务详情', exact: true })
+        : page.getByRole('dialog', { name: '403 下载测试', exact: true });
+      await expect(dialog.getByRole('button', { name: /设置限速|定时开始/ })).toHaveCount(0);
+      const openLogs = dialog.getByRole(device === 'desktop' ? 'button' : 'tab', { name: device === 'desktop' ? '诊断日志' : /日志/ });
       await expect(dialog.getByRole('heading', { name: `任务失败：${summary}` })).toBeVisible();
       await expect(dialog).toContainText(device === 'desktop' ? '请用当前账号确认该条目' : '确认当前账号能播放');
-      await dialog.getByRole('tab', { name: /日志/ }).click();
+      await openLogs.click();
       await dialog.getByRole('button', { name: '复制诊断信息', exact: true }).click();
       const copied = await page.evaluate(
         () => (window as unknown as { __COPIED_DIAGNOSTIC__: string }).__COPIED_DIAGNOSTIC__,
@@ -541,9 +552,8 @@ test.describe('specific failure diagnostics', () => {
       });
       await page.reload();
       await page.getByRole('button', { name: /传输/ }).click();
-      await row.getByRole('button', { name: /更多操作/ }).click();
-      await page.getByRole(device === 'desktop' ? 'menuitem' : 'button', { name: '详情和诊断', exact: true }).click();
-      await dialog.getByRole('tab', { name: /日志/ }).click();
+      await openDetail();
+      await openLogs.click();
       await expect(dialog.getByRole('button', { name: '复制诊断信息', exact: true })).toBeDisabled();
     });
   }
@@ -631,12 +641,17 @@ test.describe('safe file removal', () => {
         });
         await page.goto('/');
         await page.getByRole('button', { name: /传输/ }).click();
-        await page.getByRole('tab', { name: /全部/ }).click();
+        await page.getByRole('tab', { name: /已完成/ }).click();
         const row = page
           .getByRole('list', { name: '传输任务', includeHidden: true })
           .getByRole('listitem', { includeHidden: true })
           .filter({ hasText: '待删除任务' });
-        await row.getByRole('button', { name: /更多操作/ }).click();
+        if (device === 'desktop') {
+          await row.getByRole('button', { name: '进入 待删除任务' }).click();
+          await page.getByRole('button', { name: '删除任务', exact: true }).click();
+        } else {
+          await row.getByRole('button', { name: /更多操作/ }).click();
+        }
         await page
           .getByRole(device === 'desktop' ? 'menuitem' : 'button', { name: '删除任务及文件', exact: true })
           .click();
@@ -653,7 +668,8 @@ test.describe('safe file removal', () => {
         await dialog.getByRole('button', { name: '取消', exact: true }).click();
         await expect(dialog).toBeHidden();
         expect(await deletionCalls()).toBe(0);
-        if (device !== 'desktop') await page.getByRole('button', { name: '管理任务', exact: true }).click();
+        if (device === 'desktop') await page.getByRole('button', { name: '返回传输' }).click();
+        else await page.getByRole('button', { name: '管理任务', exact: true }).click();
         await row.getByRole('checkbox').check();
         await page.getByRole('button', { name: '批量操作', exact: true }).click();
         await page.getByRole('menuitem', { name: '删除所选任务及文件', exact: true }).click();
@@ -1191,9 +1207,10 @@ test.describe('populated Android interactions', () => {
     await nav.getByRole('button', { name: /传输/ }).click();
     await expect(page.getByRole('list', { name: '传输任务' })).toBeVisible();
     await expect(page.getByRole('table', { name: '传输任务' })).toHaveCount(0);
+    await expect(page.locator('.mobile-task').filter({ hasText: '下载视频中' })).toHaveCount(1);
+    await page.getByRole('tab', { name: /失败/ }).click();
     await expect(page.locator('.mobile-task').first().getByRole('button', { name: '重试', exact: true })).toBeVisible();
     await expect(page.locator('.mobile-task').first()).toContainText('失败');
-    await expect(page.locator('.mobile-task').filter({ hasText: '下载视频中' })).toHaveCount(1);
     await page.getByRole('tab', { name: /已完成/ }).click();
     await expect(page.getByRole('button', { name: '搜索已完成任务' })).toBeVisible();
     await expect(page.getByPlaceholder('搜索标题或保存位置')).toHaveCount(0);
@@ -1482,7 +1499,7 @@ test('single video mode uses one input and disables collection expansion', async
   await input.press('Enter');
   await expect(page.getByRole('heading', { name: '测试视频', exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __SINGLE_REQUEST__: unknown }).__SINGLE_REQUEST__)).toEqual({
-    request: { input: 'BV1xx411c7mD', fetch_streams: false, expand_video_collection: false },
+    request: { input: 'BV1xx411c7mD', fetch_streams: true, expand_video_collection: false },
     operationId: expect.any(String),
   });
 });
@@ -1962,13 +1979,14 @@ test('library detail supports pagination, parsing and selection', async ({ page 
   await page.addInitScript(() => {
     const target = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
-      __LIBRARY_BATCH_SIZES__: number[];
+      __LIBRARY_ENQUEUE_ORDER__: string[][];
     };
     const invoke = target.__TAURI_INTERNALS__.invoke;
-    target.__LIBRARY_BATCH_SIZES__ = [];
+    target.__LIBRARY_ENQUEUE_ORDER__ = [];
     let tree: NormalizedSourceTree;
     target.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === 'parse_load_more') {
+        target.__LIBRARY_ENQUEUE_ORDER__.push(['load-next-page']);
         const next = structuredClone(tree);
         const item = structuredClone(next.groups[0].items[0]);
         item.id = 'item:last';
@@ -1979,7 +1997,7 @@ test('library detail supports pagination, parsing and selection', async ({ page 
         return next;
       }
       if (command === 'selection_enqueue_batch') {
-        target.__LIBRARY_BATCH_SIZES__.push((args?.request as { part_ids: string[] }).part_ids.length);
+        target.__LIBRARY_ENQUEUE_ORDER__.push((args?.request as { part_ids: string[] }).part_ids);
       }
       const result = await invoke(command, args);
       if (command === 'parse_create_source') {
@@ -2005,8 +2023,16 @@ test('library detail supports pagination, parsing and selection', async ({ page 
   await page.getByRole('button', { name: '全部下载', exact: true }).click();
   await expect(page.getByRole('region', { name: '后台添加下载' })).toContainText('添加完成');
   expect(await page.evaluate(() =>
-    (window as unknown as { __LIBRARY_BATCH_SIZES__: number[] }).__LIBRARY_BATCH_SIZES__,
-  )).toEqual([5, 1]);
+    (window as unknown as { __LIBRARY_ENQUEUE_ORDER__: string[][] }).__LIBRARY_ENQUEUE_ORDER__,
+  )).toEqual([
+    ['part:collection:fixture:1'],
+    ['part:collection:fixture:2'],
+    ['part:collection:fixture:3'],
+    ['part:collection:fixture:4'],
+    ['part:collection:fixture:5'],
+    ['load-next-page'],
+    ['part:last'],
+  ]);
 });
 
 test('library page jump loads only the requested page and reuses visited pages', async ({ page }) => {
@@ -2782,21 +2808,23 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: '返回合集', exact: true }).click();
     await expect(libraryRow.getByRole('checkbox')).not.toBeChecked();
     await page.keyboard.press('Control+3');
-    await page.getByRole('tab', { name: /全部/ }).click();
-    await expect(page.locator('.task-table-row')).toHaveCount(6);
+    await page.getByRole('tab', { name: /活动/ }).click();
+    await expect(page.locator('.task-table-row')).toHaveCount(1);
+    await page.getByRole('tab', { name: /已完成/ }).click();
+    await expect(page.locator('.task-table-row')).toHaveCount(5);
     await expect(page.locator('.task-table-row').first()).toContainText('128 MB');
     await page.locator('.task-table-row').first().getByRole('button', { name: '播放', exact: true }).click();
     expect(await page.evaluate(() => (
       window as unknown as { __BDL_TEST_INVOKES__: string[] }
     ).__BDL_TEST_INVOKES__.filter(command => command === 'queue_open_file').length)).toBe(2);
-    await page.locator('.task-table-row').first().getByRole('button', { name: '更多操作' }).click();
+    await page.locator('.task-table-row').first().click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: '打开文件夹' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menuitem', { name: '打开文件夹' })).toBeHidden();
     await page.getByRole('tab', { name: /已完成/ }).click();
     await page.getByRole('button', { name: '批量操作', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: '暂停全部任务', exact: true })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: '仅清除已完成记录', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: '删除已完成任务（保留文件）', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 900, height: 700 });
   });
@@ -2838,7 +2866,7 @@ test('ten thousand parsed rows stay virtual while selection covers the whole sou
   await expect(rows.first()).toHaveAttribute('aria-setsize', '10000');
   const title = rows.first().locator('.media-title');
   await expect(title).toHaveText(longMediaTitle);
-  await title.focus();
+  await rows.first().getByRole('checkbox').focus();
   const tooltip = page.locator('[data-slot="text"]').filter({ hasText: longMediaTitle });
   await expect(tooltip).toBeVisible();
   await page.keyboard.press('Escape');
@@ -3577,7 +3605,8 @@ for (const device of ['desktop', 'android'] as const) {
     await expect(cards).toHaveCount(20);
     await page.getByRole('button', { name: /下一页|Next Page/ }).click();
     await expect(cards).toHaveCount(5);
-    await expect(cards.first()).toContainText('待看视频 21');
+    await expect(page.getByText('待看视频 21', { exact: true })).toBeVisible();
+    await expect(cards.first()).toHaveAccessibleName('进入 待看视频 21');
     await page.getByRole('tab', { name: device === 'android' ? /^收藏(?:\s|$)/ : /^我的收藏/ }).click();
     await expect(page.locator('.library-card').first()).toBeVisible();
     await expect(page.getByRole('button', { name: '刷新收藏' })).toHaveCount(0);

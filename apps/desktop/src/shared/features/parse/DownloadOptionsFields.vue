@@ -170,6 +170,20 @@ const chooseDownloadDir = async () => {
   color: var(--color-text);
 }
 
+.workspace-dialog .options-preview,
+.workspace-dialog .options-fields :deep(.naming-preview) {
+  border-radius: var(--radius-8);
+  background: light-dark(#f3f5fc, #292e3b);
+  color: var(--workspace-muted);
+}
+
+@media (height <= 40rem) {
+  .workspace-dialog .options-fields :deep(.settings-card) {
+    gap: var(--space-8);
+    padding-block: var(--space-10);
+  }
+}
+
 @container (min-width: 29rem) {
   .options-fields :deep(.ui-form-field) {
     display: grid;

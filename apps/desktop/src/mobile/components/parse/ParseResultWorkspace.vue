@@ -253,7 +253,7 @@ defineExpose({ openDialog: () => planner.value?.openDialog(), downloadSaved: () 
         <div v-else :class="detailType ? 'mobile-detail-list' : 'generic-result-list'">
           <div v-if="detailType" class="detail-list-heading">
             <h3><UIcon name="i-tabler-list-details" aria-hidden="true" />视频列表</h3>
-            <UiCheckbox :label="selectPageOnly ? '全选本页' : '全选'" :model-value="selectionState" :disabled="busy" @update:model-value="toggleSelection" />
+            <UiCheckbox select-all :label="selectPageOnly ? '全选本页' : '全选'" :model-value="selectionState" :disabled="busy" @update:model-value="toggleSelection" />
           </div>
           <ParseResultListMobile
             v-if="tableRows.length"

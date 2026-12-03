@@ -36,7 +36,7 @@ async function toggleTransfer() {
     <div class="min-w-0 flex-1 text-xs">
       <strong v-if="title" class="block truncate" :title="title">{{ title }}</strong>
       <span v-if="tasks.length" class="tabular-nums"
-        >下载进度 {{ percent }}% · 已完成 {{ completed }} / {{ tasks.length }} 项<template v-if="paused.length">
+        >{{ ids.length > 1 ? '本批平均进度' : '下载进度' }} {{ percent }}% · 已完成 {{ completed }} / {{ tasks.length }} 项<template v-if="paused.length">
           · 已暂停 {{ paused.length }} 项</template
         ><template v-if="failed"> · 失败 {{ failed }} 项</template></span
       >
@@ -50,7 +50,7 @@ async function toggleTransfer() {
       :disabled="updating"
       @click="toggleTransfer"
     >
-      <UIcon :name="pausable.length ? 'i-tabler-player-pause' : 'i-tabler-player-play'" aria-hidden="true" />{{
+      <UIcon :name="pausable.length ? 'i-tabler-player-pause' : 'i-tabler-download'" aria-hidden="true" />{{
         pausable.length ? '暂停下载' : '继续下载'
       }}
     </UiButton>

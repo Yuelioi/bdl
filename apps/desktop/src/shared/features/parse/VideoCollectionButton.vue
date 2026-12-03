@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import MediaArtwork from '../../ui/MediaArtwork.vue';
+import CardEnterIcon from '../../ui/CardEnterIcon.vue';
 import type { NormalizedSourceTree } from '../../api/dto';
 import type { VideoRequest } from '../../utils/sourceMedia';
 
-const props = defineProps<{ source?: NormalizedSourceTree | null; url?: string; disabled?: boolean; card?: boolean }>();
+const props = defineProps<{ source?: NormalizedSourceTree | null; url?: string; disabled?: boolean; card?: boolean; mobile?: boolean }>();
 const emit = defineEmits<{ open: [request: VideoRequest] }>();
 const collection = computed(() =>
   props.source?.source.kind === 'video' ? props.source.groups[0]?.items[0]?.collection : null,
@@ -14,34 +15,42 @@ const hasParent = computed(
 );
 const parentType = computed(() => ((collection.value?.section_count ?? 0) > 1 ? '系列' : '合集'));
 const sectionName = computed(() => props.card && parentType.value === '系列' ? collection.value?.section?.trim() : undefined);
-const relationLabel = computed(() => '所属' + (sectionName.value ? '合集' : parentType.value));
-const parentCover = computed(() => sectionName.value ? collection.value?.section_cover_url : collection.value?.cover_url);
-const videoCount = computed(() => sectionName.value ? collection.value?.section_episode_count : collection.value?.episode_count);
+const parents = computed(() => {
+  const entry = collection.value;
+  if (!entry || !hasParent.value) return [];
+  const root = { label: '所属' + parentType.value, title: entry.title || parentType.value, cover: entry.cover_url, count: entry.episode_count, section: undefined };
+  return sectionName.value ? [root, {
+    label: '所属合集', title: sectionName.value, cover: entry.section_cover_url, count: entry.section_episode_count, section: sectionName.value,
+  }] : [root];
+});
 </script>
 
 <template>
-  <section v-if="card" class="parent-panel">
-    <h3 class="detail-panel-heading"><UIcon name="i-tabler-folder" aria-hidden="true" />{{ hasParent ? relationLabel : '所属合集' }}</h3>
+  <template v-if="card">
+  <section v-for="parent in parents" :key="parent.label" class="parent-panel" :class="{ 'workspace-surface': !mobile }">
+    <h3 class="detail-panel-heading"><UIcon :name="parent.label === '所属系列' ? 'i-tabler-folders' : 'i-tabler-folder'" aria-hidden="true" />{{ parent.label }}</h3>
     <button
-      v-if="source && collection && hasParent"
+      v-if="source"
       class="collection-entry collection-card"
-      :aria-label="relationLabel + ' ' + (sectionName || collection.title || '')"
+      :aria-label="parent.label + ' ' + parent.title"
       type="button"
       :disabled="disabled"
-      @click="emit('open', { url: url ?? source.source.input, action: 'collection', section: sectionName })"
+      @click="emit('open', { url: url ?? source.source.input, action: 'collection', section: parent.section })"
     >
-      <MediaArtwork class="entry-cover" :src="parentCover" fallback-icon="i-tabler-folders" />
+      <MediaArtwork class="entry-cover" :src="parent.cover" fallback-icon="i-tabler-folders" />
       <span class="entry-copy">
-        <strong class="entry-title">{{ sectionName || collection.title || parentType }}</strong>
-        <small v-if="videoCount != null || (sectionName && collection.title)" class="entry-count">
-          <span v-if="videoCount != null">{{ videoCount }} 个视频</span>
-          <span v-if="sectionName && collection.title">{{ collection.title }}</span>
-        </small>
+        <strong class="entry-title">{{ parent.title }}</strong>
+        <small v-if="parent.count != null" class="entry-count">{{ parent.count }} 个视频</small>
       </span>
-      <UIcon class="shrink-0 text-muted" name="i-tabler-chevron-right" />
+      <UIcon v-if="mobile" class="shrink-0 text-muted" name="i-tabler-chevron-right" />
+      <CardEnterIcon v-else />
     </button>
-    <p v-else>暂无所属合集</p>
   </section>
+  <p v-if="!parents.length && !mobile" class="empty-parent workspace-surface">
+    <UIcon name="i-tabler-folder" aria-hidden="true" />暂无所属合集
+  </p>
+  <section v-else-if="!parents.length" class="parent-panel"><h3 class="detail-panel-heading"><UIcon name="i-tabler-folder" aria-hidden="true" />所属合集</h3><p>暂无所属合集</p></section>
+  </template>
   <button
     v-else-if="source && collection && hasParent"
     type="button"
@@ -131,6 +140,7 @@ const videoCount = computed(() => sectionName.value ? collection.value?.section_
 .collection-card .entry-title {
   font-size: var(--font-14);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .entry-count {
@@ -150,10 +160,45 @@ const videoCount = computed(() => sectionName.value ? collection.value?.section_
 
 .parent-panel {
   overflow: hidden;
+}
+
+.parent-panel:not(.workspace-surface) {
   border: 1px solid var(--detail-edge);
   border-radius: var(--radius-12);
   background: var(--color-surface);
   box-shadow: var(--shadow-panel);
+}
+
+.empty-parent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-16) 1.25rem;
+  color: var(--workspace-muted);
+  font-size: var(--font-13);
+}
+
+.empty-parent .iconify {
+  font-size: 1.125rem;
+}
+
+.workspace-surface .detail-panel-heading {
+  padding: var(--space-16) 1.25rem 0;
+  min-height: 0;
+  border: 0;
+}
+
+.workspace-surface .collection-card {
+  display: flex;
+  margin: var(--space-12);
+  width: calc(100% - 2 * var(--space-12));
+  padding: var(--space-8);
+  border: 1px solid var(--workspace-edge);
+  border-radius: var(--radius-12);
+}
+
+.workspace-surface .collection-card:is(:hover, :focus-visible):enabled {
+  border-color: var(--color-accent);
 }
 
 .parent-panel p {

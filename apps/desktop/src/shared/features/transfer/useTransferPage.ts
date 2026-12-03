@@ -23,11 +23,29 @@ export function useTransferPage() {
   const ui = useUiStore();
   const removal = useFileRemoval('tasks', queueDeletePreview, (token) => queue.deleteFiles(token));
   const transferCapabilities = { canOpenOutput: !isMobilePlatform() || isAndroidPlatform() };
-  const completedSearch = ref('');
+  const taskSearch = ref('');
   const transferSortByFilter = ref<Partial<Record<QueueFilter, TransferSortMode>>>({});
   const transferSort = computed({
-    get: () => transferSortByFilter.value[queue.activeFilter] ?? (queue.activeFilter === 'completed' ? 'completed_desc' : 'queue'),
-    set: (value: TransferSortMode) => { transferSortByFilter.value[queue.activeFilter] = value; },
+    get: (): TransferSortMode => {
+      const filter = queue.activeFilter;
+      const current = transferSortByFilter.value[filter];
+      if (current) return current;
+      const defaultSort = filter === 'completed' ? 'completed_desc' : 'queue';
+      try {
+        const saved = localStorage.getItem(`bdl.transfer-sort.${filter}`);
+        return transferSortOptions.value.find(option => option.value === saved)?.value ?? defaultSort;
+      } catch {
+        return defaultSort;
+      }
+    },
+    set: (value: TransferSortMode) => {
+      transferSortByFilter.value[queue.activeFilter] = value;
+      try {
+        localStorage.setItem(`bdl.transfer-sort.${queue.activeFilter}`, value);
+      } catch {
+        ui.pushToast('无法保存排序偏好', 'danger');
+      }
+    },
   });
   const {
     taskDetailOpen,
@@ -52,22 +70,23 @@ export function useTransferPage() {
     { label: '活动', icon: 'i-tabler-activity', value: 'active', count: queue.countByFilter('active') },
     { label: '失败', icon: 'i-tabler-alert-circle', value: 'failed', count: queue.countByFilter('failed') },
     { label: '已完成', icon: 'i-tabler-circle-check', value: 'completed', count: queue.countByFilter('completed') },
-    { label: '全部', icon: 'i-tabler-list', value: 'all', count: queue.tasks.length },
   ]);
-  const transferSortOptions = computed(() => [
-    ...(queue.activeFilter === 'completed' ? [{ label: '最新完成在前', value: 'completed_desc' }] : []),
+  const transferSortOptions = computed<Array<{ label: string; value: TransferSortMode }>>(() => [
+    ...(queue.activeFilter === 'completed' ? [{ label: '最新完成在前', value: 'completed_desc' as const }] : []),
     { label: '最新添加在前', value: 'queue' },
     { label: '名称（升序）', value: 'name_asc' },
-    { label: '进度（高到低）', value: 'progress_desc' },
-    { label: '速度（快到慢）', value: 'speed_desc' },
-    { label: '失败 / 取消在前', value: 'issue_first' },
+    ...(queue.activeFilter !== 'completed' ? [{ label: '进度（高到低）', value: 'progress_desc' as const }] : []),
+    ...(queue.activeFilter === 'active' ? [
+      { label: '速度（快到慢）', value: 'speed_desc' as const },
+      { label: '暂停在前', value: 'issue_first' as const },
+    ] : []),
   ]);
-  const completedSearchQuery = computed(() => completedSearch.value.trim().toLowerCase());
+  const searchQuery = computed(() => taskSearch.value.trim().toLowerCase());
   const visibleTasks = computed(() => {
     let tasks = queue.filteredTasks;
-    if (queue.activeFilter === 'completed' && completedSearchQuery.value) {
+    if (searchQuery.value) {
       tasks = tasks.filter((task) =>
-        matchesTransferSearch(task, completedSearchQuery.value, sourceReference(task.source_id)),
+        matchesTransferSearch(task, searchQuery.value, sourceReference(task.source_id)),
       );
     }
 
@@ -77,7 +96,7 @@ export function useTransferPage() {
     });
   });
   const rowViews = new WeakMap<(typeof queue.tasks)[number], TransferTaskRow>();
-  const taskRows = computed(() => visibleTasks.value.map((task) => {
+  const taskRow = (task: (typeof queue.tasks)[number]) => {
     let row = rowViews.get(task);
     if (!row) {
       row = {
@@ -95,7 +114,8 @@ export function useTransferPage() {
       rowViews.set(task, row);
     }
     return row;
-  }));
+  };
+  const taskRows = computed(() => visibleTasks.value.map(taskRow));
   const {
     pausableTaskIds,
     cancellableTaskIds,
@@ -133,7 +153,7 @@ export function useTransferPage() {
       },
       {
         label: selected ? '继续所选' : '继续全部任务',
-        icon: 'i-tabler-player-play',
+        icon: 'i-tabler-download',
         available: resumableTaskIds.value.length > 0,
         onSelect: runBulkResume,
       },
@@ -158,18 +178,18 @@ export function useTransferPage() {
     ].filter(item => item.available);
     const cleanup = selected
       ? [
-          { label: '仅删除所选记录', icon: 'i-tabler-file-minus', onSelect: runBulkRemove },
+          { label: '删除所选任务（保留文件）', icon: 'i-tabler-file-minus', onSelect: runBulkRemove },
           { label: '删除所选任务及文件', icon: 'i-tabler-trash', color: 'error' as const, onSelect: runBulkDeleteFiles },
         ]
       : [
           {
-            label: '仅清除已完成记录',
+            label: '删除已完成任务（保留文件）',
             icon: 'i-tabler-file-minus',
             available: completedTaskIds.value.length > 0,
             onSelect: runClearCompleted,
           },
           {
-            label: '仅清除已取消记录',
+            label: '删除已取消任务（保留文件）',
             icon: 'i-tabler-file-minus',
             available: cancelledTaskIds.value.length > 0,
             onSelect: runClearCancelled,
@@ -178,25 +198,19 @@ export function useTransferPage() {
     return [controls, cleanup].filter(group => group.length > 0);
   });
   const emptyTitle = computed(() => {
-    if (queue.tasks.length === 0) {
+    if (!queue.hasListedTasks) {
       return '还没有传输任务';
     }
+    if (searchQuery.value) return '没有匹配的任务';
     if (queue.activeFilter === 'active') {
       return '没有活动任务';
     }
     if (queue.activeFilter === 'failed') {
       return '没有失败任务';
     }
-    if (queue.activeFilter === 'completed') {
-      if (completedSearchQuery.value) {
-        return '没有匹配的完成记录';
-      }
-      return '还没有完成任务';
-    }
-
-    return '没有匹配任务';
+    return '还没有完成任务';
   });
-  const emptyDescription = computed(() => (queue.tasks.length === 0 ? '在解析页选择视频后，任务会出现在这里。' : ''));
+  const emptyDescription = computed(() => (!queue.hasListedTasks ? '在解析页选择视频后，任务会出现在这里。' : ''));
   const {
     contextMenu,
     contextTaskView,
@@ -213,7 +227,7 @@ export function useTransferPage() {
   return {
     queue,
     ui,
-    completedSearch,
+    taskSearch,
     transferSort,
     taskDetailOpen,
     selectedLogs,
@@ -227,6 +241,7 @@ export function useTransferPage() {
     tabs,
     transferSortOptions,
     taskRows,
+    taskRow,
     batchItems,
     emptyTitle,
     emptyDescription,

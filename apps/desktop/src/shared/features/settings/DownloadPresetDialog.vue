@@ -9,6 +9,7 @@ import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
 import DownloadWorkflowEditor from './DownloadWorkflowEditor.vue';
+import SettingsCard from './SettingsCard.vue';
 
 const open = defineModel<boolean>({ default: false });
 const props = withDefaults(
@@ -91,21 +92,24 @@ const save = async () => {
     v-model="open"
     :title="mode === 'edit' ? '编辑预设' : mode === 'copy' ? '复制预设' : '新增预设'"
     description="选择下载内容与输出方式"
+    workspace-icon="i-tabler-package"
     :dismissible="!saving"
     :show-close="!saving"
   >
-    <div v-if="edited" class="grid min-w-0 gap-4">
-      <div class="preset-editor-fields">
-        <UiTextField v-model="edited.name" label="预设名称" :disabled="saving" :maxlength="40" />
-        <UiSelect
-          v-if="creating"
-          v-model="templateId"
-          label="使用模板"
-          :options="templateOptions"
-          :disabled="saving"
-          @update:model-value="chooseTemplate"
-        />
-      </div>
+    <div v-if="edited" class="preset-editor grid min-w-0 gap-4">
+      <SettingsCard title="预设" icon="i-tabler-adjustments-horizontal" framed>
+        <div class="preset-editor-fields">
+          <UiTextField v-model="edited.name" label="预设名称" :disabled="saving" :maxlength="40" />
+          <UiSelect
+            v-if="creating"
+            v-model="templateId"
+            label="使用模板"
+            :options="templateOptions"
+            :disabled="saving"
+            @update:model-value="chooseTemplate"
+          />
+        </div>
+      </SettingsCard>
       <DownloadWorkflowEditor :key="edited.id + templateId" v-model="edited.workflow" :disabled="saving" />
       <UiInlineNotice v-if="modalError || saveError" tone="danger">{{ saveError || modalError }}</UiInlineNotice>
     </div>
@@ -126,5 +130,32 @@ const save = async () => {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   align-items: start;
   gap: var(--space-12);
+}
+
+@media (width >= 38rem) {
+  .workspace-dialog .preset-editor-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-dialog .preset-editor-fields :deep(.ui-form-field),
+  .workspace-dialog .preset-editor :deep(.packaging-format) {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-8);
+  }
+
+  .workspace-dialog .preset-editor-fields :deep(.field-control),
+  .workspace-dialog .preset-editor :deep(.packaging-format .field-control) {
+    margin-top: 0;
+    min-width: 0;
+  }
+}
+
+@media (height <= 48rem) {
+  .workspace-dialog .preset-editor :deep(.settings-card.is-framed) {
+    gap: var(--space-8);
+    padding-block: var(--space-12);
+  }
 }
 </style>

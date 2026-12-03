@@ -25,7 +25,7 @@ export function useParsePage() {
         return;
       }
       navigationStack.value.push(parse.rememberDetail(parent));
-      parse.openDetail(tree);
+      parse.openDetail(tree, sectionId);
       parse.autoParsePages(tree.source.id);
     });
   };

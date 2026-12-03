@@ -64,7 +64,7 @@ interface SourceOutcome {
   detail: string
 }
 
-type SectionView = { id: string; page: number }
+type SectionView = { id: string; page: number; fromVideo?: boolean }
 
 export interface DetailLocation {
   sourceId: string
@@ -238,11 +238,12 @@ export const useParseStore = defineStore('parse', {
         selected: [...(this.selectionBySource[sourceId] ?? [])],
       }
     },
-    openDetail(tree: NormalizedSourceTree) {
+    openDetail(tree: NormalizedSourceTree, sectionId?: string) {
       const id = tree.source.id
-      if (!this.sources[id]) this.upsertSource(tree)
+      if (!this.sources[id] || tree.source.kind === 'video' || sectionId) this.upsertSource(tree)
       this.activeSourceId = id
-      delete this.sectionViews[id]
+      if (sectionId) this.sectionViews[id] = { id: sectionId, page: 1, fromVideo: true }
+      else delete this.sectionViews[id]
       this.resultPageBySource[id] = 1
       this.clearSelection(id)
     },
@@ -274,6 +275,11 @@ export const useParseStore = defineStore('parse', {
       this.errorDetailsBySource[sourceId] = commandDiagnostic(error, `操作: ${operation}\n来源: ${this.sources[sourceId].source.title}\n链接: ${this.sources[sourceId].source.input}`)
     },
     setNotice(message: string, tone: NoticeTone = 'info', actionLabel?: string, detail?: string) {
+      if (!actionLabel && !detail && (tone === 'success' || tone === 'info')) {
+        this.clearNotice()
+        useUiStore().pushToast(message, tone)
+        return
+      }
       this.notice = { message, tone, actionLabel, detail }
       if (this.noticeTimer !== null && typeof window !== 'undefined') {
         window.clearTimeout(this.noticeTimer)
@@ -324,7 +330,7 @@ export const useParseStore = defineStore('parse', {
           try {
             const tree = await parseCreateSource({
               input: sourceInput,
-              fetch_streams: false,
+              fetch_streams: !batch && options.singleVideo === true,
               expand_video_collection: !batch && !options.singleVideo && options.expandVideoCollection !== false,
             }, operationId)
             outcomes.push({ input: sourceInput, tree, error: null, detail: '' })
@@ -618,7 +624,9 @@ export const useParseStore = defineStore('parse', {
           for (let start = 0; start < pending.length && !stopped();) {
             const first = parts.get(pending[start])
             let end = start + 1
-            if (byPost || first?.part.cid != null) {
+            // Keep page boundaries for loading, but publish each resolved collection video immediately.
+            const resolvePerVideo = tree.source.kind === 'collection' || tree.source.kind === 'series'
+            if (!resolvePerVideo && (byPost || first?.part.cid != null)) {
               const firstPosition = first?.item.nfo_metadata?.index
               const endOfPage = byPost && firstPosition ? Math.ceil(firstPosition / batchSize) * batchSize : Infinity
               while (end < pending.length && end - start < batchSize) {
@@ -702,8 +710,9 @@ export const useParseStore = defineStore('parse', {
     leaveCollectionSection() {
       const id = this.activeSourceId
       if (!id || !this.activeCollectionSection) return false
+      const fromVideo = this.sectionViews[id]?.fromVideo
       delete this.sectionViews[id]
-      return true
+      return !fromVideo
     },
     autoParsePages(sourceId: string) {
       if (hasMultipleCollectionSections(this.sources[sourceId])) return

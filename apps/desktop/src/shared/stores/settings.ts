@@ -237,6 +237,11 @@ export const useSettingsStore = defineStore('settings', {
       return this.checkEnvironment()
     },
     setNotice(message: string, tone: NoticeTone = 'info') {
+      if (tone === 'success' || tone === 'info') {
+        this.clearNotice()
+        useUiStore().pushToast(message, tone)
+        return
+      }
       this.notice = { message, tone }
       if (this.noticeTimer !== null && typeof window !== 'undefined') {
         window.clearTimeout(this.noticeTimer)

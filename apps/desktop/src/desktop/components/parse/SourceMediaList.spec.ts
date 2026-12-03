@@ -37,7 +37,7 @@ describe('source list virtualization', () => {
     expect(wrapper.findAllComponents(MediaListRow).length).toBeLessThan(30);
     expect(wrapper.findComponent(UiCheckbox).props('modelValue')).toBe(true);
     const scroll = wrapper.get('.source-list-body');
-    Object.defineProperty(scroll.element, 'scrollTop', { value: 1040000 - 600, configurable: true });
+    Object.defineProperty(scroll.element, 'scrollTop', { value: Number.MAX_SAFE_INTEGER, configurable: true });
     Object.defineProperty(scroll.element, 'clientHeight', { value: 600, configurable: true });
     await scroll.trigger('scroll');
     const last = wrapper.findAllComponents(MediaListRow).at(-1)!;

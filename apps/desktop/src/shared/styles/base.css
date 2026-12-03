@@ -132,6 +132,134 @@ select:focus-visible {
   overflow: hidden;
 }
 
+.detail-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: var(--space-8);
+  min-height: 3.125rem;
+  padding: 0.25rem var(--space-12);
+  background: var(--detail-tint);
+  border-bottom: 1px solid var(--detail-edge);
+}
+
+.workspace-canvas .detail-list-heading {
+  padding-inline: 1.125rem;
+  border: 0;
+  background: transparent;
+}
+
+.detail-list-heading h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--color-text-strong);
+  font-size: var(--font-14);
+  font-weight: 600;
+}
+
+.detail-list-heading h3 .iconify {
+  font-size: 1.125rem;
+  color: var(--color-muted);
+}
+
+:root {
+  --workspace-edge: light-dark(#e2e4ef, #414653);
+  --workspace-muted: light-dark(#5c637c, #b9bfd2);
+  --workspace-shadow: light-dark(rgb(65 68 113 / 6%), rgb(0 0 0 / 16%));
+  --workspace-panel: color-mix(in srgb, var(--detail-surface) 78%, transparent);
+  --workspace-radius: 1.125rem;
+  --workspace-elevation: 0 3px 12px var(--workspace-shadow);
+  --workspace-highlight: linear-gradient(110deg, light-dark(#fff3f7, #352730), light-dark(#eff3ff, #252d40));
+}
+
+.workspace-canvas {
+  background:
+    radial-gradient(ellipse at 95% 0%, light-dark(#e9eefb, #262d3a), transparent 64%),
+    radial-gradient(ellipse at 2% 85%, light-dark(#fff0f5, #29232b), transparent 58%), light-dark(#f5f6fb, #191c23);
+}
+
+.workspace-canvas > .page-grid {
+  background: transparent;
+}
+
+.workspace-scroll {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-inline-end: var(--space-12);
+}
+
+.workspace-canvas .settings-card:not(.settings-card .settings-card, .disclosure-card .settings-card),
+.workspace-surface {
+  border: 1px solid var(--workspace-edge);
+  border-radius: var(--workspace-radius);
+  background: var(--workspace-panel);
+  box-shadow: var(--workspace-elevation);
+}
+
+.workspace-tabs {
+  --tab-radius: 0.75rem;
+
+  padding: 0.625rem 0.875rem;
+}
+
+.workspace-canvas .detail-card.workspace-surface {
+  display: grid;
+  grid-template-columns: clamp(13rem, 33%, 21rem) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(1rem, 2.5cqi, 2rem);
+  padding: clamp(1rem, 2.25cqi, 1.5rem);
+}
+
+.workspace-canvas .detail-card > .detail-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-12);
+  box-shadow: var(--shadow-panel);
+}
+
+.workspace-canvas .detail-card.collection-summary {
+  flex: none;
+  grid-template-columns: clamp(8rem, 21%, 12rem) minmax(0, 1fr);
+  padding: var(--space-12) var(--space-16);
+}
+
+.workspace-canvas .detail-card.collection-summary > .detail-cover {
+  aspect-ratio: 16 / 9;
+}
+
+@container detail-page (width < 34rem) {
+  .workspace-canvas .detail-card.workspace-surface:not(.collection-summary) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-canvas .detail-card > .detail-cover {
+    aspect-ratio: 16 / 9;
+  }
+}
+
+.catalog-tile {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--workspace-edge);
+  border-radius: 1rem;
+  background: var(--detail-surface);
+  box-shadow: 0 2px 7px var(--workspace-shadow);
+}
+
+.catalog-tile:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--workspace-edge));
+  background: var(--detail-surface);
+}
+
+.catalog-tile.selected {
+  border-color: var(--color-accent);
+  background: linear-gradient(110deg, var(--detail-surface), var(--color-accent-faint));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
 .directory-row {
   min-width: 0;
   display: grid;

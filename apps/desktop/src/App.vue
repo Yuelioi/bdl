@@ -182,7 +182,7 @@ const initializeApp = async () => {
 
   if (recovery.auto_recovery_enabled) {
     await queue.resumeStartupRecovery()
-    queue.setNotice(`已自动恢复 ${recovery.task_ids.length} 个任务`, 'success')
+    ui.pushToast(`已自动恢复 ${recovery.task_ids.length} 个任务`, 'success')
     return
   }
 
@@ -388,7 +388,7 @@ watch(
         </template>
       </UiDialog>
 
-      <UiToastHost />
+      <UiToastHost v-if="isMobile" />
       <ClipboardMonitor />
   </UApp>
 </template>

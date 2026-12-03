@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { softwarePage, usageDisclaimer } from '../features/about/projectInfo';
 defineEmits<{ openLink: [url: string] }>();
 
 const links = [
@@ -19,9 +20,11 @@ const links = [
 
 <template>
   <div class="usage-notice">
-    <p class="usage-intro">
-      BDL 是用于解析、选择和下载 Bilibili 内容的本地工具。继续使用前，请确认你理解以下使用边界。
-    </p>
+    <button type="button" class="usage-section usage-help" @click="$emit('openLink', softwarePage.url)">
+      <UIcon :name="softwarePage.icon" aria-hidden="true" />
+      <span class="usage-help-copy"><strong>使用帮助</strong><span>在软件分发站查看 BDL 使用说明与常见问题</span></span>
+      <UIcon name="i-tabler-external-link" aria-hidden="true" />
+    </button>
 
     <section class="usage-section usage-section-free">
       <UIcon name="i-tabler-gift" aria-hidden="true" />
@@ -39,12 +42,9 @@ const links = [
       </div>
     </section>
 
-    <section class="usage-copy">
-      <strong>使用责任与免责声明</strong>
-      <p>
-        BDL 不提供或托管视频内容。你应自行确认下载、保存、转换和使用内容具有合法授权，并遵守所在地法律法规、Bilibili
-        平台规则及内容权利人的要求。因具体使用方式产生的版权、账号、数据或其他风险由使用者自行承担。
-      </p>
+    <section class="usage-section usage-disclaimer">
+      <UIcon name="i-tabler-license" aria-hidden="true" />
+      <div><strong>{{ usageDisclaimer.title }}</strong><p>{{ usageDisclaimer.text }}</p></div>
     </section>
 
     <section class="usage-links" aria-label="作者与项目链接">
@@ -70,13 +70,15 @@ const links = [
 
 <style scoped>
 .usage-notice {
+  --help-surface: #edf5ff;
+  --help-ink: #245e9b;
+
   display: grid;
   gap: var(--space-12);
 }
 
-.usage-intro,
 .usage-section p,
-.usage-copy p {
+.usage-help-copy > span {
   margin: 0;
   color: var(--color-muted);
   font-size: var(--font-13);
@@ -91,44 +93,72 @@ const links = [
   border-radius: var(--radius-8);
 }
 
-.usage-section > svg {
+.usage-section > .iconify {
   width: 1.25rem;
   height: 1.25rem;
   margin-top: 0.0625rem;
 }
 
 .usage-section > div,
-.usage-copy {
+.usage-help-copy {
   min-width: 0;
   display: grid;
   gap: var(--space-4);
 }
 
-.usage-section strong,
-.usage-copy strong {
+.usage-section strong {
   color: var(--color-text-strong);
   font-size: var(--font-13);
 }
 
 .usage-section-free {
-  background: var(--color-info-soft);
+  background: var(--color-accent-faint);
 }
 
-.usage-section-free > svg {
-  color: var(--color-info);
+.usage-section-free > .iconify {
+  color: var(--color-accent-strong);
 }
 
 .usage-section-abuse {
   background: var(--color-danger-soft);
 }
 
-.usage-section-abuse > svg,
+.usage-section-abuse > .iconify,
 .usage-section-abuse strong {
   color: var(--color-danger);
 }
 
-.usage-copy {
-  padding: 0 var(--space-4);
+.usage-disclaimer {
+  background: var(--color-warning-soft);
+}
+
+.usage-disclaimer > .iconify {
+  color: var(--color-warning);
+}
+
+.usage-help {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  align-items: center;
+  border: 1px solid transparent;
+  background: var(--help-surface);
+  color: var(--help-ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+.usage-help:is(:hover, :focus-visible) {
+  border-color: var(--help-ink);
+}
+
+:root[data-theme='dark'] .usage-notice {
+  --help-surface: #203249;
+  --help-ink: #9bcaff;
+}
+
+.usage-help > .iconify:last-child {
+  width: 1rem;
+  height: 1rem;
 }
 
 .usage-links {

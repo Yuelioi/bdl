@@ -20,7 +20,7 @@ const savedDirectory = computed(() =>
 );
 </script>
 <template>
-  <footer class="parse-download-summary" :class="{ 'is-mobile': mobile }" aria-label="下载操作">
+  <footer class="parse-download-summary" :class="mobile ? 'is-mobile' : 'workspace-surface'" aria-label="下载操作">
     <div v-if="!mobile" class="download-summary-details">
       <span class="truncate" :title="savedOutput"><strong>{{ savedPreset?.name || '下载预设' }}</strong> · {{ savedOutput }}</span>
       <span v-if="savedDirectory" class="download-summary-directory">
@@ -39,7 +39,6 @@ const savedDirectory = computed(() =>
   justify-content: space-between;
   gap: 1rem;
   padding-top: 0.75rem;
-  border-top: 1px solid var(--color-border);
 }
 
 .download-summary-details {
@@ -52,10 +51,25 @@ const savedDirectory = computed(() =>
 }
 
 .parse-download-summary:not(.is-mobile) {
-  padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--detail-edge);
-  border-radius: var(--radius-8);
-  background: var(--detail-surface);
+  flex-wrap: wrap;
+  row-gap: var(--space-10);
+  padding: 0.625rem 0.875rem;
+}
+
+.workspace-surface .download-summary-details {
+  flex: 1 1 11rem;
+  color: var(--workspace-muted);
+}
+
+.parse-download-summary:not(.is-mobile) > :slotted(.download-summary-actions) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .download-summary-details strong {
@@ -70,6 +84,7 @@ const savedDirectory = computed(() =>
 }
 
 .parse-download-summary.is-mobile {
+  border-top: 1px solid var(--color-border);
   display: block;
   container-type: inline-size;
   padding-block: var(--space-8);

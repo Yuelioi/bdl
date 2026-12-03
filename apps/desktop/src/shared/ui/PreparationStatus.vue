@@ -37,6 +37,8 @@ const transfer = computed(() => {
   if (batch?.jobIds.has(job.id) && batch.taskIds.size) return { ids: [...batch.taskIds], title: `本批下载 · ${batch.jobIds.size} 个视频` }
   return job.created_task_ids?.length ? { ids: job.created_task_ids, title: job.title } : null
 })
+const singleInQueue = computed(() => ui.activeTab === 'transfer' && visibleJobs.value.length === 1 &&
+  transfer.value?.ids.length === 1 && !current.value?.skipped_existing)
 const canPause = (job: PreparationJob) => ['queued', 'preparing', 'paused'].includes(job.status)
 function togglePause(job: PreparationJob) {
   selectedId.value = job.id;
@@ -48,7 +50,7 @@ onUnmounted(() => preparations.stop())
 </script>
 
 <template>
-  <section v-if="current || preparations.error" class="preparation-status" :class="{ 'preparation-mobile': mobile }" aria-label="下载任务准备">
+  <section v-if="(current && !singleInQueue) || preparations.error" class="preparation-status" :class="{ 'preparation-mobile': mobile }" aria-label="下载任务准备">
     <BatchTransferStatus v-if="transfer" v-bind="transfer" />
     <div v-else class="min-w-0 flex-1">
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2" role="status">
@@ -56,10 +58,11 @@ onUnmounted(() => preparations.stop())
         <span v-if="current" class="truncate text-xs text-(--color-muted)" :title="current.title">{{ current.title }}</span>
       </div>
       <p v-if="current" class="m-0 text-xs tabular-nums">
-        <template v-if="canPause(current)">已准备 {{ current.processed }} / {{ current.total }} 项</template>
+        <template v-if="canPause(current)">已准备 {{ current.processed }} / {{ current.total }} 项 · 已加入 {{ current.created }} 个任务</template>
         <template v-else-if="current.status === 'completed'">已加入队列 {{ current.created }} 项<template v-if="current.skipped_existing"> · 已跳过 {{ current.skipped_existing }} 项</template></template>
         <template v-else-if="current.status === 'awaiting_confirmation'">{{ current.duplicates.length }} 项重复，等待处理</template>
         <template v-else-if="current.error">{{ problemMessage(current.error) }}</template>
+        <template v-if="current.created && !canPause(current) && current.status !== 'completed'"> · 已加入 {{ current.created }} 个任务</template>
       </p>
       <p v-if="current && preparations.error" class="m-0 text-xs text-(--color-danger)">{{ preparations.error }}</p>
       <progress v-if="current && canPause(current) && current.total > 0" class="batch-progress" aria-label="任务准备进度" :value="current.processed" :max="current.total" />
@@ -72,17 +75,17 @@ onUnmounted(() => preparations.stop())
     <UiButton
       v-if="current && canPause(current)" size="compact" variant="secondary" :disabled="preparations.busyIds.includes(current.id)"
       @click="togglePause(current)">
-      <UIcon :name="current.status === 'paused' ? 'i-tabler-player-play' : 'i-tabler-player-pause'" aria-hidden="true" />
+      <UIcon :name="current.status === 'paused' ? 'i-tabler-download' : 'i-tabler-player-pause'" aria-hidden="true" />
       {{ current.status === 'paused' ? '继续添加' : '暂停添加' }}
     </UiButton>
     <UiButton
       v-if="current && canPause(current)" size="compact" variant="ghost" :disabled="preparations.busyIds.includes(current.id)"
-      @click="preparations.act(current.id, 'cancel')">停止添加</UiButton>
-    <UiButton v-if="current?.status === 'completed' && ui.activeTab !== 'transfer'" size="compact" variant="secondary" @click="ui.setTab('transfer')">查看队列</UiButton>
+      :title="current.created ? '已加入队列的任务会继续下载' : undefined" @click="preparations.act(current.id, 'cancel')">停止添加</UiButton>
+    <UiButton v-if="current && (current.status === 'completed' || current.created > 0) && ui.activeTab !== 'transfer'" size="compact" variant="secondary" @click="ui.setTab('transfer')">查看队列</UiButton>
     <UiButton v-if="current?.status === 'completed' && visibleJobs.length === 1" size="compact" variant="ghost" @click="preparations.lastCompletedId = null">关闭</UiButton>
     <UiButton v-if="preparations.error || (current && attentionJobs.some(job => job.id === current.id))" size="compact" variant="secondary" @click="open = true">查看详情</UiButton>
   </section>
-  <UiDialog v-model="open" title="添加下载任务">
+  <UiDialog v-model="open" title="添加下载任务" workspace-icon="i-tabler-download">
     <UiInlineNotice v-if="preparations.error" tone="danger">
       {{ preparations.error }}
       <ErrorDetails v-if="preparations.detail" :detail="preparations.detail" @open-settings="open = false" />

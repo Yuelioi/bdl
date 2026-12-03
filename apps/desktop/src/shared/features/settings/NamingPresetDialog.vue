@@ -78,6 +78,7 @@ const save = async () => {
     v-model="open"
     :title="mode === 'edit' ? '编辑命名预设' : mode === 'copy' ? '复制命名预设' : '新增命名预设'"
     description="保存后可在下载时直接选择"
+    workspace-icon="i-tabler-file-text"
     :dismissible="!saving"
     :show-close="!saving"
   >

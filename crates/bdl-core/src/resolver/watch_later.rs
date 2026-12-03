@@ -29,7 +29,11 @@ fn normalize(data: ToViewListData) -> NormalizedSourceTree {
         .map(|v| {
             let key = format!("watch_later:{}", v.aid);
             NormalizedItem {
-                statistics: None,
+                statistics: Some(crate::model::VideoStatistics {
+                    view: i64::try_from(v.stat.view).ok(),
+                    danmaku: i64::try_from(v.stat.danmaku).ok(),
+                    favorite: i64::try_from(v.stat.favorite).ok(),
+                }),
                 list_structure: if v
                     .season_title
                     .as_deref()

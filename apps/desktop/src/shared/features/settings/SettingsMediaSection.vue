@@ -7,7 +7,7 @@ const { form } = defineProps<{ form: SettingsForm }>();
 </script>
 
 <template>
-  <SettingsCard title="影音偏好">
+  <SettingsCard title="影音偏好" icon="i-tabler-movie">
     <template #title-actions>
       <UPopover :content="{ align: 'start', sideOffset: 6, collisionPadding: 12 }">
         <UiIconButton icon="?" label="画质与编码说明" size="compact" variant="secondary" />

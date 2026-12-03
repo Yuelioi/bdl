@@ -2,10 +2,17 @@
 import { computed } from 'vue'
 import { selectsWholePosts } from '../features/parse/parseResultTree'
 import { useParseStore } from '../stores/parse'
+import { useUiStore } from '../stores/ui'
 import ErrorDetails from './ErrorDetails.vue'
 import BatchTransferStatus from './BatchTransferStatus.vue'
 import UiButton from './Button.vue'
 const parse = useParseStore()
+const ui = useUiStore()
+const singleInQueue = computed(() => {
+  const job = parse.backgroundJob
+  return ui.activeTab === 'transfer' && job?.status === 'completed' && job.createdTaskIds.length === 1 &&
+    !job.skipped && !job.failures.length
+})
 const total = computed(() => {
   const source = parse.backgroundJob && parse.sources[parse.backgroundJob.sourceId]?.source
   return source && selectsWholePosts(source.kind) ? source.total_count : null
@@ -13,7 +20,7 @@ const total = computed(() => {
 </script>
 
 <template>
-  <section v-if="parse.backgroundJob" class="flex shrink-0 flex-wrap items-center gap-3 border-b border-(--color-border) bg-(--color-surface) px-4 py-2" aria-label="后台添加下载">
+  <section v-if="parse.backgroundJob && !singleInQueue" class="flex shrink-0 flex-wrap items-center gap-3 border-b border-(--color-border) bg-(--color-surface) px-4 py-2" aria-label="后台添加下载">
     <div class="grid min-w-0 flex-1 basis-full gap-1 sm:basis-0" role="status">
       <BatchTransferStatus v-if="parse.backgroundJob.status === 'completed' && parse.backgroundJob.createdTaskIds.length" :ids="parse.backgroundJob.createdTaskIds" :title="parse.backgroundJob.title" />
       <template v-else>

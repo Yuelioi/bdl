@@ -11,6 +11,7 @@ const {
   dismissible = true,
   centered = false,
   showClose = true,
+  workspaceIcon,
 } = defineProps<{
   title: string;
   description?: string;
@@ -19,19 +20,23 @@ const {
   dismissible?: boolean;
   centered?: boolean;
   showClose?: boolean;
+  workspaceIcon?: string;
 }>();
 
+const desktopIcon = computed(() => !isMobilePlatform() && workspaceIcon);
 const modalUi = computed(() => ({
   overlay: isMobilePlatform() && !centered
     ? 'bdl-dialog-overlay bdl-dialog-mobile-overlay bg-black/35 dark:bg-black/60'
     : 'bdl-dialog-overlay bg-black/35 dark:bg-black/60',
   content: [
     'bdl-dialog-content',
+    isMobilePlatform() ? '' : 'workspace-canvas workspace-dialog',
     size === 'wide' ? 'max-w-[57.5rem]' : size === 'compact' ? 'max-w-[24rem]' : 'max-w-[35rem]',
     fixedHeight ? 'bdl-dialog-fixed' : '',
   ].join(' '),
   header: 'min-w-0 shrink-0 px-5 py-4 sm:px-5 sm:py-4',
-  wrapper: 'min-w-0 flex-1 pr-8',
+  wrapper: desktopIcon.value ? 'dialog-with-icon min-w-0 flex-1 pr-8' : 'min-w-0 flex-1 pr-8',
+  close: 'rounded-full',
   title: 'min-w-0 truncate text-(length:--font-16) font-semibold',
   description: 'truncate text-(length:--font-12)',
   body: fixedHeight
@@ -52,6 +57,9 @@ const modalUi = computed(() => ({
     close-icon="i-tabler-x"
     :close="showClose ? { color: 'neutral', variant: 'ghost', size: 'sm' } : false"
   >
+    <template v-if="desktopIcon" #title>
+      <span class="dialog-heading-icon" aria-hidden="true"><UIcon :name="desktopIcon" /></span>{{ title }}
+    </template>
     <template #body>
       <div class="dialog-body" :class="{ 'dialog-body-fixed': fixedHeight }">
         <slot />
@@ -85,6 +93,44 @@ const modalUi = computed(() => ({
 
 .bdl-dialog-fixed {
   height: 40rem;
+}
+
+.bdl-dialog-content.workspace-dialog {
+  border: 1px solid var(--workspace-edge);
+  border-radius: var(--workspace-radius);
+  box-shadow: 0 16px 56px light-dark(rgb(36 37 68 / 22%), rgb(0 0 0 / 44%));
+}
+
+.workspace-dialog > :is([data-slot='header'], [data-slot='footer']) {
+  border-color: var(--workspace-edge);
+  background: var(--workspace-panel);
+}
+
+.workspace-dialog > [data-slot='header'] .dialog-with-icon {
+  position: relative;
+  padding-inline-start: 2.875rem;
+}
+
+.workspace-dialog .dialog-heading-icon {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-size: 1.125rem;
+  inset-inline-start: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2.125rem;
+  height: 2.125rem;
+  padding: var(--space-8);
+  border-radius: var(--radius-12);
+  background: var(--color-accent-faint);
+  color: var(--color-accent-strong);
+}
+
+@media (height <= 40rem) {
+  .workspace-dialog > :is([data-slot='header'], [data-slot='body'], [data-slot='footer']) {
+    padding-block: var(--space-10);
+  }
 }
 
 .bdl-dialog-mobile-overlay {

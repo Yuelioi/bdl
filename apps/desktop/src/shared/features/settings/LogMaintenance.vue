@@ -72,7 +72,7 @@ onMounted(refresh);
         <p class="mb-0 mt-2">日志保留 30 天，每个任务最多 1000 条。操作错误最多保留 200 条，诊断文件保留最近 10 份。</p>
       </details>
     </div>
-    <UiDialog v-model="confirmationOpen" :title="pending === 'logs' ? '清理日志' : '清理诊断文件'" size="compact" :dismissible="!busy" :show-close="!busy">
+    <UiDialog v-model="confirmationOpen" :title="pending === 'logs' ? '清理日志' : '清理诊断文件'" workspace-icon="i-tabler-trash" size="compact" :dismissible="!busy" :show-close="!busy">
       <p v-if="pending === 'logs'">将删除操作错误记录，以及已完成、失败和已取消任务的日志。排队、暂停和运行中的任务日志保留，任务记录和下载文件不受影响。</p>
       <p v-else>将删除应用保存的诊断导出文件。如需反馈问题，请先保留需要的报告。</p>
       <template #footer>

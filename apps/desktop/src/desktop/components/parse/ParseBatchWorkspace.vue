@@ -50,7 +50,7 @@ const source = computed<NormalizedSourceTree>(() => ({
     </DetailToolbar>
 
     <SourceMediaList
-      class="batch-media-list min-h-0 flex-1"
+      class="batch-media-list workspace-surface min-h-0 flex-1"
       label="批量解析结果"
       selection-label="全选全部"
       :source="source"

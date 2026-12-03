@@ -22,7 +22,7 @@ const mobilePages = {
 const activePageComponent = computed(() => (mobile ? mobilePages : desktopPages)[ui.activeTab]);
 </script>
 <template>
-  <section class="main-region" :data-page="ui.activeTab" :class="{ 'workspace-mobile': mobile }">
+  <section class="main-region" :data-page="ui.activeTab" :class="{ 'workspace-mobile': mobile, 'workspace-canvas': !mobile }">
     <div class="workspace-status">
       <PreparationStatus :show-active="['parse', 'library', 'transfer'].includes(ui.activeTab)" />
       <BackgroundParseStatus />

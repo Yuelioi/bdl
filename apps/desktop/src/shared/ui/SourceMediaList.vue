@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { VideoRequest } from '../utils/sourceMedia';
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
-import { calculateVirtualWindow } from '../utils/virtualWindow';
+import { computed, ref, watch } from 'vue';
+import MediaCardGrid from './MediaCardGrid.vue';
 import type { NormalizedSourceTree } from '../api/dto';
 import MediaListRow from './MediaListRow.vue';
+import MediaListHeading from './MediaListHeading.vue';
 import UiCheckbox from './Checkbox.vue';
 import { useQueueStore } from '../stores/queue';
 import { useUiStore } from '../stores/ui';
@@ -41,37 +42,10 @@ const selection = computed<boolean | 'indeterminate'>(() => {
   return count === 0 ? false : count === allIds.value.length ? true : 'indeterminate';
 });
 const media = computed(() => sourceMediaByPart(props.source, props.fallbackOwner));
-const catalog = computed(() => ['collection', 'series'].includes(props.source.source.kind) && !props.compact);
-
-const rowStride = 70;
-const scrollElement = ref<HTMLElement | null>(null);
-const scrollOffset = ref(0);
-const viewportSize = ref(600);
-const listWindow = computed(() =>
-  calculateVirtualWindow(props.rows.length, scrollOffset.value, viewportSize.value, rowStride),
-);
-let observer: ResizeObserver | undefined;
-onMounted(() => {
-  if (!scrollElement.value || typeof ResizeObserver === 'undefined') return;
-  observer = new ResizeObserver(() => {
-    viewportSize.value = scrollElement.value?.clientHeight || 600;
-  });
-  observer.observe(scrollElement.value);
-});
-onBeforeUnmount(() => observer?.disconnect());
-function updateViewport() {
-  if (!scrollElement.value) return;
-  scrollOffset.value = scrollElement.value.scrollTop;
-  viewportSize.value = scrollElement.value.clientHeight;
+const listWindow = ref({ start: 0, end: 0 });
+function setRange(start: number, end: number) {
+  listWindow.value = { start, end };
 }
-watch(
-  () => props.source.source.id,
-  () => {
-
-    scrollOffset.value = 0;
-    if (scrollElement.value) scrollElement.value.scrollTop = 0;
-  },
-);
 const partIndices = computed(
   () =>
     new Map(
@@ -88,9 +62,10 @@ const entries = computed(() =>
     return {
       ...row,
       index: listWindow.value.start + offset,
-      partIndex: props.compact && !selectsWholePosts(props.source.source.kind)
-        ? partIndices.value.get(row.partIds[0] ?? '')
-        : undefined,
+      partIndex:
+        props.compact && !selectsWholePosts(props.source.source.kind)
+          ? partIndices.value.get(row.partIds[0] ?? '')
+          : undefined,
       details,
       completed,
       selected: props.selectedRowIds
@@ -114,7 +89,10 @@ watch(
 );
 async function play(entry: (typeof entries.value)[number]) {
   if (entry.completed) {
-    await queue.openFile(entry.completed.id, entry.details?.wholePost ? undefined : entry.details?.part.cid ?? undefined);
+    await queue.openFile(
+      entry.completed.id,
+      entry.details?.wholePost ? undefined : (entry.details?.part.cid ?? undefined),
+    );
   } else if (entry.details?.url) {
     try {
       await openExternalUrl(entry.details.url);
@@ -126,40 +104,30 @@ async function play(entry: (typeof entries.value)[number]) {
 </script>
 
 <template>
-  <section class="source-media-list" :class="{ 'catalog-panel': catalog }" :style="{ '--media-row-stride': rowStride + 'px' }" :aria-label="label || '解析结果'">
-    <div class="source-list-toolbar" :class="{ 'detail-list-heading': contentType(source) }">
-      <h3 v-if="contentType(source)"><UIcon name="i-tabler-list-details" aria-hidden="true" />视频列表</h3>
+  <section class="source-media-list" :aria-label="label || '解析结果'">
+    <MediaListHeading>
       <UiCheckbox
+        select-all
         :model-value="selection"
         :label="selectionLabel || '全选已加载'"
         :disabled="disabled || !rows.length"
         @update:model-value="emit('toggleAll')"
       />
-      <span v-if="!hideSelectionCount && selectedIds.length" class="selected-count">已选 {{ selectedIds.length }} 项</span>
-    </div>
-    <div v-if="catalog && rows.length" class="catalog-labels" aria-hidden="true">
-      <span class="catalog-name">视频 / 作者</span>
-      <span><UIcon name="i-tabler-calendar-event" aria-hidden="true" />发布日期</span>
-      <span class="catalog-quantity"><UIcon name="i-tabler-clock" aria-hidden="true" />时长</span>
-    </div>
-    <div
-      ref="scrollElement"
+      <span v-if="!hideSelectionCount && selectedIds.length" class="selected-count"
+        >已选 {{ selectedIds.length }} 项</span
+      >
+    </MediaListHeading>
+    <MediaCardGrid
+      :key="source.source.id"
       class="source-list-body"
-      role="list"
-      :aria-label="label || '解析结果'"
-      @scroll="updateViewport"
+      :label="label || '解析结果'"
+      :count="rows.length"
+      @range="setRange"
     >
-      <div
-        v-if="listWindow.virtualized"
-        class="source-list-spacer"
-        aria-hidden="true"
-        :style="{ height: `${listWindow.offset}px` }"
-      />
       <MediaListRow
         v-for="entry in entries"
         :key="entry.id"
         class="source-media-row"
-        :class="{ 'is-virtual': listWindow.virtualized }"
         :aria-posinset="entry.index + 1"
         :aria-setsize="rows.length"
         :title="entry.title"
@@ -169,13 +137,14 @@ async function play(entry: (typeof entries.value)[number]) {
         :secondary="entry.details?.secondary || entry.meta"
         :owner-avatar="entry.details?.item.owner_avatar_url"
         :published="entry.details?.published"
-        :catalog="catalog ? 'video' : undefined"
+        :illustration="contentType(source)"
+        :play-count="entry.details?.item.statistics?.view"
         :duration="entry.details?.duration"
         :size-label="compact ? null : entry.size"
         :selected="entry.selected"
         :disabled="disabled"
-        :detail-url="canOpenVideo && entry.details?.wholePost ? entry.details.url : null"
-        @parse="emit('openVideo', { url: $event, action: 'video' })"
+        :enter="!!(canOpenVideo && entry.details?.wholePost && entry.details.url)"
+        @open="entry.details?.url && emit('openVideo', { url: entry.details.url, action: 'video' })"
         :playable="!entry.details?.wholePost && Boolean(entry.completed || entry.details?.url)"
         :playback-label="entry.completed ? `播放本地文件 ${entry.title}` : `播放 ${entry.title}`"
         @toggle="!disabled && emit('toggle', entry.id)"
@@ -183,13 +152,7 @@ async function play(entry: (typeof entries.value)[number]) {
       >
         <template v-if="$slots.actions" #actions><slot name="actions" :row="entry" /></template>
       </MediaListRow>
-      <div
-        v-if="listWindow.virtualized"
-        class="source-list-spacer"
-        aria-hidden="true"
-        :style="{ height: `${(rows.length - listWindow.end) * rowStride}px` }"
-      />
-    </div>
+    </MediaCardGrid>
   </section>
 </template>
 
@@ -201,42 +164,8 @@ async function play(entry: (typeof entries.value)[number]) {
   flex-direction: column;
 }
 
-.source-list-toolbar {
-  min-height: 2rem;
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.125rem var(--space-8) 0.375rem;
-  color: var(--color-muted);
-  font-size: var(--font-12);
-}
-
 .selected-count {
-  color: var(--color-accent-strong);
-}
-
-.source-list-body {
-  min-height: 0;
-  flex: 1;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  scrollbar-gutter: stable;
-  padding-inline-end: var(--space-8);
-}
-
-.source-media-row {
-  flex-shrink: 0;
-  min-height: calc(var(--media-row-stride) - 4px);
-  margin-block: 2px;
-}
-
-.source-media-row.is-virtual {
-  height: calc(var(--media-row-stride) - 4px);
-}
-
-.source-list-spacer {
-  flex-shrink: 0;
+  color: var(--workspace-muted);
+  font-size: var(--font-12);
 }
 </style>

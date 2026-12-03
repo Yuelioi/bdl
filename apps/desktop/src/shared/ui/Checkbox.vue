@@ -1,20 +1,38 @@
 <script setup lang="ts">
+import UiButton from './Button.vue';
+import SelectionMark from './SelectionMark.vue';
+
 const model = defineModel<boolean | 'indeterminate'>({ default: false });
 const {
   label,
   disabled = false,
   compact = false,
+  selectAll = false,
   onCover = false,
 } = defineProps<{
   label: string;
   disabled?: boolean;
   compact?: boolean;
+  selectAll?: boolean;
   onCover?: boolean;
 }>();
 </script>
 
 <template>
+  <UiButton
+    v-if="selectAll"
+    class="selection-toggle"
+    variant="secondary"
+    role="checkbox"
+    :aria-checked="model === 'indeterminate' ? 'mixed' : model"
+    :disabled
+    @click="model = model !== true"
+  >
+    <SelectionMark :checked="model" />
+    {{ label }}
+  </UiButton>
   <UCheckbox
+    v-else
     v-model="model"
     class="ui-checkbox"
     :class="{ compact, 'on-cover': onCover }"
@@ -27,7 +45,7 @@ const {
     :ui="{
       root: compact ? 'items-center gap-0' : 'items-center gap-2',
       container: 'h-4',
-      base: 'ui-checkbox-box size-4 rounded-[0.25rem]',
+      base: 'ui-checkbox-box size-4 rounded-md',
       wrapper: 'ms-0',
       label: compact ? 'sr-only' : 'ui-checkbox-label leading-5 font-semibold text-(--color-text)',
       icon: 'size-3',
@@ -61,6 +79,17 @@ const {
   background: var(--color-accent);
   color: var(--color-on-accent);
   box-shadow: none;
+}
+
+.selection-toggle.ui-button {
+  min-width: 0;
+  gap: var(--space-8);
+  padding: 0.25rem 0.75rem 0.25rem 0.375rem;
+}
+
+.selection-toggle:not([aria-checked='false']) {
+  border-color: color-mix(in srgb, var(--color-accent) 46%, var(--workspace-edge));
+  background: var(--color-accent-faint);
 }
 
 /* Anchor the control to the photograph; keep its touch area separate from navigation. */

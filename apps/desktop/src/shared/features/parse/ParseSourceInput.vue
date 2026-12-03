@@ -131,6 +131,7 @@ const paste = (event: ClipboardEvent) => {
       :disabled="busy && stopping"
       :aria-label="busy ? primaryLabel : '开始解析'"
     >
+      <UIcon v-if="!mobile" :name="busy ? 'i-tabler-player-stop' : 'i-tabler-arrow-right'" aria-hidden="true" />
       {{ primaryLabel }}
     </UiButton>
   </form>
@@ -213,5 +214,54 @@ const paste = (event: ClipboardEvent) => {
   background: var(--color-surface);
   padding-inline: var(--space-8);
   font-size: var(--font-12);
+}
+
+.parse-source-input:not(.is-mobile) {
+  align-items: start;
+  padding: clamp(1rem, 4cqi, 2rem);
+  gap: 1rem 0.625rem;
+}
+
+.parse-source-input:not(.is-mobile) .source-input-control :deep(:is(input, textarea)),
+.parse-source-input:not(.is-mobile) .source-submit {
+  min-height: 2.875rem;
+  border-radius: 0.8125rem;
+  font-size: var(--font-14);
+}
+
+.parse-source-input:not(.is-mobile) .source-submit {
+  padding-inline: 1.125rem;
+}
+
+.parse-source-input:not(.is-mobile) .source-range :deep([role='combobox']),
+.parse-source-input:not(.is-mobile) .source-input-actions > button {
+  min-height: 2rem;
+  border: 1px solid var(--workspace-edge);
+  border-radius: 999px;
+  padding-inline: 0.75rem;
+  background: var(--detail-surface);
+  color: var(--workspace-muted);
+}
+
+.parse-source-input:not(.is-mobile) .source-input-actions > button:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent-strong);
+}
+
+.parse-source-input:not(.is-mobile) .source-range :deep([role='combobox']) {
+  padding-inline-end: 1.875rem;
+}
+
+@container parse-entry (max-width: 30rem) {
+  .parse-source-input:not(.is-mobile) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .source-input-tools,
+  .source-submit {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 </style>

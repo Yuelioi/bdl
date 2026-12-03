@@ -1,11 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use bpi_rs::BpiClient;
 use bpi_rs::fav::info::{CollectedFolderItem, CreatedFolderItem, CreatedFolderListData};
-use bpi_rs::fav::{FavCollectedListParams, FavCreatedListParams};
+use bpi_rs::fav::{FavCollectedListParams, FavCreatedListParams, FavResourceInfosParams};
 use bpi_rs::ids::Mid;
 use bpi_rs::login::LoginNav;
 use bpi_rs::login::LoginQrPollParams;
+use bpi_rs::user::UserCardsParams;
 use qrcode::QrCode;
 use qrcode::render::svg;
 use serde::{Deserialize, Serialize};
@@ -201,14 +203,41 @@ pub async fn account_library_page(
                 .map_err(|error| BdlError::Account {
                     message: error.to_string(),
                 })?;
-            let data = client
+            let mut data = client
                 .fav()
                 .collected_list(params)
                 .await
                 .map_err(|error| crate::error::bpi_error(error))?;
+            load_collection_avatars(&client, &mut data.list).await;
             Ok(AccountLibraryPage::from_collected(
                 page, page_size, data.count, data.list,
             ))
+        }
+    }
+}
+
+async fn load_collection_avatars(client: &BpiClient, folders: &mut [CollectedFolderItem]) {
+    let missing = folders
+        .iter()
+        .filter(|folder| folder.state != 1 && folder.upper.face.trim().is_empty())
+        .filter_map(|folder| Mid::new(folder.upper.mid).ok())
+        .collect::<BTreeSet<_>>();
+    let Ok(params) = UserCardsParams::new(missing) else {
+        return;
+    };
+    // The subscription list is already complete. Bound the time spent on its optional portraits.
+    let users = client.user();
+    let Ok(Ok(cards)) = tokio::time::timeout(Duration::from_secs(2), users.cards(params)).await
+    else {
+        return;
+    };
+    let faces: BTreeMap<_, _> = cards.into_iter().map(|c| (c.mid.get(), c.face)).collect();
+    for folder in folders {
+        if folder.state != 1
+            && folder.upper.face.trim().is_empty()
+            && let Some(face) = faces.get(&folder.upper.mid)
+        {
+            folder.upper.face.clone_from(face);
         }
     }
 }
@@ -235,6 +264,8 @@ pub struct PlaybackEntry {
     pub owner_mid: Option<String>,
     pub owner_avatar_url: Option<String>,
     pub viewed_at: u64,
+    pub duration_seconds: Option<u32>,
+    pub play_count: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -278,7 +309,7 @@ pub async fn playback_history_page(
         && !next.business.is_empty()
         && cursor.as_ref() != Some(&next))
     .then_some(next);
-    let items = page
+    let mut items: Vec<_> = page
         .list
         .into_iter()
         .filter_map(|row| {
@@ -322,10 +353,38 @@ pub async fn playback_history_page(
                 owner_mid: row.author_mid.map(|mid| mid.to_string()),
                 owner_avatar_url: row.author_face.and_then(normalize_remote_url),
                 viewed_at: row.view_at,
+                duration_seconds: row.duration.filter(|seconds| *seconds > 0),
+                play_count: None,
             })
         })
         .collect();
+    load_history_play_counts(&client, &mut items).await;
     Ok(PlaybackHistoryPage { items, next_cursor })
+}
+
+async fn load_history_play_counts(client: &BpiClient, items: &mut [PlaybackEntry]) {
+    let resources = items
+        .iter()
+        .filter_map(|item| item.aid)
+        .map(|aid| format!("{aid}:2"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let Ok(params) = FavResourceInfosParams::new(resources) else {
+        return;
+    };
+    let fav = client.fav();
+    let Ok(Ok(videos)) =
+        tokio::time::timeout(Duration::from_secs(2), fav.resource_infos(params)).await
+    else {
+        return;
+    };
+    let counts: BTreeMap<_, _> = videos
+        .into_iter()
+        .map(|v| (v.id, v.cnt_info.play))
+        .collect();
+    for item in items {
+        item.play_count = item.aid.and_then(|aid| counts.get(&aid).copied());
+    }
 }
 
 fn favorite_source_url(mid: u64, media_id: u64, kind: AccountLibraryFolderKind) -> String {

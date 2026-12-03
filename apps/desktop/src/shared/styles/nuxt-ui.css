@@ -26,8 +26,8 @@
   --ui-color-primary-300: #ffa4bf;
   --ui-color-primary-400: #ff8aac;
   --ui-color-primary-500: var(--brand-pink);
-  --ui-color-primary-600: #d24e75;
-  --ui-color-primary-700: #a93456;
+  --ui-color-primary-600: var(--color-accent-hover);
+  --ui-color-primary-700: #bf4266;
   --ui-color-primary-800: #832b48;
   --ui-color-primary-900: #602338;
   --ui-color-primary-950: #321520;
@@ -72,10 +72,29 @@
   border-color: var(--color-danger);
 }
 
+.bdl-menu {
+  border-radius: var(--workspace-radius);
+  padding: var(--space-4);
+  background: var(--color-surface-raised);
+  box-shadow:
+    0 0 0 1px var(--workspace-edge),
+    0 8px 28px light-dark(rgb(36 37 68 / 14%), rgb(0 0 0 / 38%));
+}
+
+.bdl-menu-item {
+  min-height: var(--height-button);
+  padding-inline: var(--space-10);
+  border-radius: var(--radius-12);
+}
+
+.bdl-menu-item::before {
+  border-radius: inherit;
+}
+
 .bdl-select-content {
   overflow: hidden;
   border: 0.0625rem solid var(--color-border-strong);
-  border-radius: var(--radius-8);
+  border-radius: var(--workspace-radius);
   background: var(--color-surface-raised);
   padding: var(--space-4);
   box-shadow:
@@ -85,7 +104,7 @@
 
 .bdl-select-item {
   min-height: 2.25rem;
-  border-radius: var(--radius-6);
+  border-radius: var(--radius-12);
   color: var(--color-text);
   padding-inline: var(--space-10);
 }

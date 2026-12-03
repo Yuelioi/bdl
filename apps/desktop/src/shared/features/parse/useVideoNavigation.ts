@@ -1,12 +1,10 @@
 import { onDeactivated, onBeforeUnmount, ref } from 'vue';
-import { parseCreateSource, parseCancel } from '../../api/tauri';
+import { parseCreateSource, parseCancel, parseLoadSection } from '../../api/tauri';
 import type { NormalizedSourceTree } from '../../api/dto';
-import { useParseStore } from '../../stores/parse';
 import type { VideoRequest } from '../../utils/sourceMedia';
 import { useUiStore } from '../../stores/ui';
 
 export function useVideoNavigation() {
-  const parse = useParseStore();
   const lookupId = ref('');
   const ui = useUiStore();
   function invalidateLookup() {
@@ -21,11 +19,9 @@ export function useVideoNavigation() {
     const url = request.url.replace(/\?p=\d+$/, '');
     const operation = crypto.randomUUID();
     lookupId.value = operation;
-    const resolve = (expand: boolean) =>
-      parseCreateSource({ input: url, fetch_streams: false, expand_video_collection: expand }, operation);
     try {
       const findCollection = request.action === 'collection';
-      const tree = await resolve(findCollection);
+      let tree = await parseCreateSource({ input: url, fetch_streams: !findCollection, expand_video_collection: findCollection }, operation);
       if (lookupId.value !== operation) return;
       if (findCollection && tree.source.kind === 'video') {
         ui.pushToast('没有找到所属合集', 'info');
@@ -45,15 +41,11 @@ export function useVideoNavigation() {
         ui.pushToast('来源中的合集目录已变化，请重新解析视频。', 'warning');
         return;
       }
+      if (section?.section_count != null && section.items.length < section.section_count) {
+        tree = await parseLoadSection({ source_id: tree.source.id, snapshot: tree, operation_id: operation }, section.id);
+        if (lookupId.value !== operation) return;
+      }
       enter(tree, url, section?.id);
-      if (!section || lookupId.value !== operation || parse.activeSourceId !== tree.source.id) return;
-      if (
-        section.section_count != null &&
-        section.items.length < section.section_count &&
-        !(await parse.loadSection(tree.source.id, section.id))
-      )
-        return;
-      if (lookupId.value === operation) parse.enterCollectionSection(tree.source.id, section.id);
     } catch (error) {
       if (lookupId.value === operation) ui.pushToast(error instanceof Error ? error.message : String(error), 'danger');
     } finally {

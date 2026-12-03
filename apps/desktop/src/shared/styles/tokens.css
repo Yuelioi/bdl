@@ -5,8 +5,8 @@
   color-scheme: light;
 
   --brand-pink: #fb7299;
-  --color-primary-button: #d33865;
-  --color-primary-button-hover: #c12e58;
+  --color-primary-button: var(--brand-pink);
+  --color-primary-button-hover: var(--color-accent-hover);
   --detail-rule: #e9e9ec;
   --detail-rail: #eaeaec;
   --detail-tint: #fdfdfd;
@@ -28,10 +28,10 @@
   --color-text-muted: var(--color-muted);
   --color-dimmed: oklch(0.63 0.006 260);
   --color-accent: var(--brand-pink);
-  --color-accent-strong: #a93456;
+  --color-accent-strong: #bf4266;
   --color-accent-soft: #ffdae5;
   --color-accent-faint: #fff1f5;
-  --color-focus-outline: #d24e75;
+  --color-focus-outline: var(--color-accent-strong);
   --color-accent-hover: #f5638d;
   --color-on-danger: #fff;
   --color-on-accent: #321520;
@@ -70,6 +70,7 @@
   --radius-6: 0.375rem;
   --radius-8: 0.5rem;
   --radius-12: 0.75rem;
+  --radius-action: 999px;
   --font-11: 0.6875rem;
   --font-12: 0.75rem;
   --font-13: 0.8125rem;

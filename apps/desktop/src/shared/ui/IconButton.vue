@@ -63,6 +63,7 @@ const sizeClass = computed(() => `size-${props.size}`)
 
 <style scoped>
 .ui-icon-button {
+  border-radius: var(--radius-action);
   width: var(--height-button);
   height: var(--height-button);
   min-width: var(--height-button);

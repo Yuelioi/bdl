@@ -116,7 +116,7 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
   display: grid;
   grid-area: 1 / 1;
   place-items: end center;
-  background: light-dark(#f0f3f7, #25272f);
+  background: linear-gradient(125deg, light-dark(#fff1f6, #30242d), light-dark(#e9efff, #252d40));
 }
 
 .preview-surface + .preview-surface {
@@ -141,7 +141,7 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
   overflow: hidden;
   border: 1px solid light-dark(#cbd0db, #4c4e5c);
   border-bottom: 0;
-  border-radius: 4px 4px 0 0;
+  border-radius: 0.5rem 0.5rem 0 0;
   background: light-dark(#dadde5, #42444f);
 }
 
@@ -151,12 +151,14 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
 }
 
 .preview-window i:nth-child(2) {
-  background: light-dark(#eef0f5, #292b34);
+  background: linear-gradient(var(--color-accent), var(--color-accent)) center 18% / 70% 15% no-repeat,
+    light-dark(white, #23242c);
 }
 
 .preview-window i:last-child {
-  border-top: 3px solid var(--color-accent);
-  background: light-dark(white, #1e2027);
+  background: linear-gradient(light-dark(white, #353846), light-dark(white, #353846)) center 18% / 82% 24% no-repeat,
+    linear-gradient(light-dark(white, #353846), light-dark(white, #353846)) center bottom / 82% 48% no-repeat,
+    linear-gradient(125deg, light-dark(#ffe8f0, #382932), light-dark(#e3eaff, #242d41));
 }
 
 .theme-caption {

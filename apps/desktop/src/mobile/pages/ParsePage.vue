@@ -43,17 +43,19 @@ useMobileBack('parse', () => {
       <div class="mobile-detail-copy"><h2>{{ parse.isBatch ? '批量解析结果' : '解析结果' }}</h2></div>
     </header>
     <template v-else-if="activeStage !== 'content'">
-      <header class="mobile-page-heading parse-entry-heading">
-        <h2>解析链接</h2>
-        <UiButton
-          v-if="parse.activeSource"
-          class="parse-results-button"
-          variant="ghost"
-          :disabled="createLoading"
-          @click="activeStage = 'content'"
-        >查看结果</UiButton>
-      </header>
-      <p class="parse-entry-hint">支持视频、合集、收藏夹、UP 主空间、番剧和课程。</p>
+      <div class="parse-entry-intro">
+        <header class="mobile-page-heading parse-entry-heading">
+          <h2>解析链接</h2>
+          <UiButton
+            v-if="parse.activeSource"
+            class="parse-results-button"
+            variant="ghost"
+            :disabled="createLoading"
+            @click="activeStage = 'content'"
+          >查看结果</UiButton>
+        </header>
+        <p class="parse-entry-hint">支持视频、合集、收藏夹、UP 主空间、番剧和课程。</p>
+      </div>
       <ParseSourceInput
         v-model:mode="inputMode"
         v-model:input="parse.input"
@@ -96,6 +98,21 @@ useMobileBack('parse', () => {
 
 .mobile-parse-page.parse-entry {
   overflow-y: auto;
+}
+
+.parse-entry-intro {
+  position: relative;
+  flex: none;
+  padding-inline-end: clamp(5rem, 24vw, 8rem);
+}
+
+.parse-entry-intro::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: clamp(4.5rem, 21vw, 7rem);
+  background: url('../../assets/2233/home.webp') right center / contain no-repeat;
+  pointer-events: none;
 }
 
 .parse-entry-heading {

@@ -547,6 +547,7 @@ export interface PlaybackCursor {
   business: string;
 }
 interface LibraryVideoMetadata {
+  play_count?: number | null;
   duration_seconds?: number | null;
   bvid?: string | null;
   aid?: number | null;

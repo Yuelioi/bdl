@@ -39,7 +39,8 @@ const insertVariable = async (name: string) => {
 
   await nextTick();
   const cursor = start + token.length;
-  inputRef.value?.focus();
+  // Keep focus in the variable picker so Escape closes it before the editor.
+  if (!variableMenuOpen.value) inputRef.value?.focus();
   inputRef.value?.setSelectionRange(cursor, cursor);
 };
 </script>

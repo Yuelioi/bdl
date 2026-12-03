@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiToastHost from '../../shared/ui/ToastHost.vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useUiStore, type AppTab } from '../../shared/stores/ui';
 import { useUpdateStore } from '../../shared/stores/update';
@@ -33,7 +34,8 @@ const { transferBadgeCount } = useNavigationStatus();
         <strong data-tauri-drag-region>BDL</strong>
         <span class="titlebar-version tabular-nums" data-tauri-drag-region>v{{ updater.currentVersion }}</span>
       </div>
-      <div class="titlebar-actions">
+      <UiToastHost titlebar />
+      <div class="titlebar-actions" @dblclick.stop>
         <UButton
           variant="ghost"
           color="neutral"
@@ -46,6 +48,7 @@ const { transferBadgeCount } = useNavigationStatus();
           <UIcon name="i-tabler-arrow-up-circle" aria-hidden="true" />
           可更新至 v{{ updater.availableVersion }}
         </UButton>
+        <AppAccountMenu />
         <div v-if="!isMacOs" class="window-controls" aria-label="窗口控制">
           <UButton
             variant="ghost"
@@ -108,7 +111,6 @@ const { transferBadgeCount } = useNavigationStatus();
           </span>
         </UButton>
       </nav>
-      <AppAccountMenu />
     </aside>
 
     <slot />

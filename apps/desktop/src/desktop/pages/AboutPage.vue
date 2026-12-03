@@ -17,24 +17,14 @@ const update = useUpdateStore();
   </section>
 </template>
 <style scoped>
-.about-updates {
-  padding-block: var(--space-16);
-}
-
 .about-updates :deep(.settings-block) {
   display: grid;
-  gap: var(--space-12);
+  gap: var(--space-16);
 }
 
 .about-page {
-  align-content: start;
+  place-content: start center;
   overflow: auto;
-  padding: var(--space-lg);
-}
-
-@media (width <= 720px) {
-  .about-page {
-    padding: 1.5rem;
-  }
+  grid-template-columns: minmax(0, 70rem);
 }
 </style>
