@@ -1,28 +1,22 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { defineAsyncComponent } from 'vue';
 import { useUiStore } from '../shared/stores/ui';
 import BackgroundParseStatus from '../shared/ui/BackgroundParseStatus.vue';
 import PreparationStatus from '../shared/ui/PreparationStatus.vue';
 const { mobile = false } = defineProps<{ mobile?: boolean }>();
 const ui = useUiStore();
-const desktopPages = {
-  parse: defineAsyncComponent(() => import('../desktop/pages/ParsePage.vue')),
-  library: defineAsyncComponent(() => import('../desktop/pages/LibraryPage.vue')),
-  transfer: defineAsyncComponent(() => import('../desktop/pages/TransferPage.vue')),
-  settings: defineAsyncComponent(() => import('../desktop/pages/SettingsPage.vue')),
-  about: defineAsyncComponent(() => import('../desktop/pages/AboutPage.vue')),
+const pages = {
+  parse: defineAsyncComponent(() => import('./pages/ParsePage.vue')),
+  library: defineAsyncComponent(() => import('./pages/LibraryPage.vue')),
+  transfer: defineAsyncComponent(() => import('./pages/TransferPage.vue')),
+  settings: mobile
+    ? defineAsyncComponent(() => import('../mobile/pages/PersonalPage.vue'))
+    : defineAsyncComponent(() => import('./pages/SettingsPage.vue')),
+  about: defineAsyncComponent(() => import('./pages/AboutPage.vue')),
 };
-const mobilePages = {
-  parse: defineAsyncComponent(() => import('../mobile/pages/ParsePage.vue')),
-  library: defineAsyncComponent(() => import('../mobile/pages/LibraryPage.vue')),
-  transfer: defineAsyncComponent(() => import('../mobile/pages/TransferPage.vue')),
-  settings: defineAsyncComponent(() => import('../mobile/pages/PersonalPage.vue')),
-  about: defineAsyncComponent(() => import('../mobile/pages/AboutPage.vue')),
-};
-const activePageComponent = computed(() => (mobile ? mobilePages : desktopPages)[ui.activeTab]);
 </script>
 <template>
-  <section class="main-region" :data-page="ui.activeTab" :class="{ 'workspace-mobile': mobile, 'workspace-canvas': !mobile }">
+  <section class="main-region workspace-canvas" :data-page="ui.activeTab">
     <div class="workspace-status">
       <PreparationStatus :show-active="['parse', 'library', 'transfer'].includes(ui.activeTab)" />
       <BackgroundParseStatus />
@@ -30,7 +24,7 @@ const activePageComponent = computed(() => (mobile ? mobilePages : desktopPages)
     <Suspense>
       <Transition name="workspace" mode="out-in">
         <KeepAlive>
-          <component :is="activePageComponent" :key="ui.activeTab" />
+          <component :is="pages[ui.activeTab]" :key="ui.activeTab" />
         </KeepAlive>
       </Transition>
       <template #fallback>
@@ -110,8 +104,7 @@ const activePageComponent = computed(() => (mobile ? mobilePages : desktopPages)
   }
 }
 
-.main-region.workspace-mobile {
-  grid-area: workspace;
-  padding: 0;
+.phone-shell .main-region {
+  grid-column: 1;
 }
 </style>

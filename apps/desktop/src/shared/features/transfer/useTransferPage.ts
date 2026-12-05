@@ -1,5 +1,5 @@
-import { ref } from 'vue';
-import { computed, type ComputedRef } from 'vue';
+import { useParseStore } from '../../stores/parse';
+import { computed, ref, type ComputedRef } from 'vue';
 import { sourceReference, useQueueStore, type QueueFilter } from '../../stores/queue';
 import { createTransferTaskView } from '../../stores/transferView';
 import { useUiStore } from '../../stores/ui';
@@ -47,15 +47,7 @@ export function useTransferPage() {
       }
     },
   });
-  const {
-    taskDetailOpen,
-    selectedLogs,
-    selectedLogsLoading,
-    selectedProgress,
-    selectedDetailTitle,
-    openTaskDetail,
-    refreshSelectedLogs,
-  } = useTransferTaskDetail(queue);
+  const detail = useTransferTaskDetail(queue);
   const { runTaskAction: handleTaskAction } = useTransferTaskActions(queue, {
     openDeletionDialog: (taskId) => removal.show([taskId]),
   });
@@ -95,21 +87,40 @@ export function useTransferPage() {
       speed: (taskId) => queue.taskTransferProgress(taskId)?.speedBytesPerSecond ?? 0,
     });
   });
+  const parse = useParseStore();
+  const covers = computed(() => {
+    const byCid = new Map<number, string | null | undefined>();
+    for (const source of Object.values(parse.sources)) {
+      for (const group of source.groups) {
+        for (const item of group.items) {
+          for (const part of item.parts) {
+            if (part.cid != null) byCid.set(part.cid, item.cover_url);
+          }
+        }
+      }
+    }
+    return byCid;
+  });
   const rowViews = new WeakMap<(typeof queue.tasks)[number], TransferTaskRow>();
   const taskRow = (task: (typeof queue.tasks)[number]) => {
     let row = rowViews.get(task);
     if (!row) {
       row = {
         id: task.id,
-        view: computed(() => createTransferTaskView(
-          task,
-          queue.taskProgress(task),
-          queue.logsByTask[task.id] ?? [],
-          queue.taskTransferProgress(task.id),
-          transferCapabilities,
-          queue.taskStageProgress(task),
-          queue.outputSizesByTask[task.id]?.path === task.output_path ? queue.outputSizesByTask[task.id]?.bytes ?? null : null,
-        )),
+        view: computed(() => {
+          const view = createTransferTaskView(
+            task,
+            queue.taskProgress(task),
+            queue.logsByTask[task.id] ?? [],
+            queue.taskTransferProgress(task.id),
+            transferCapabilities,
+            queue.taskStageProgress(task),
+            queue.outputSizesByTask[task.id]?.path === task.output_path ? queue.outputSizesByTask[task.id]?.bytes ?? null : null,
+          );
+          view.coverUrl ??= (task.refresh_intent ? covers.value.get(task.refresh_intent.cid) : undefined)
+            ?? task.resources.find(resource => resource.intent === 'cover')?.cover_url;
+          return view;
+        }),
       };
       rowViews.set(task, row);
     }
@@ -229,13 +240,7 @@ export function useTransferPage() {
     ui,
     taskSearch,
     transferSort,
-    taskDetailOpen,
-    selectedLogs,
-    selectedLogsLoading,
-    selectedProgress,
-    selectedDetailTitle,
-    openTaskDetail,
-    refreshSelectedLogs,
+    ...detail,
     handleTaskAction,
     queueFilter,
     tabs,

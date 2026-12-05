@@ -18,7 +18,6 @@ const props = defineProps<{
   source?: NormalizedSourceTree | null;
   folder?: LibraryContentSource;
   folderTotal?: number | null;
-  mobile?: boolean;
 }>();
 const parse = useParseStore();
 const sourceType = computed(() => contentType(props.source));
@@ -97,26 +96,13 @@ const parsingDirectory = computed(
   () =>
     props.source && hasMultipleCollectionSections(props.source) && parse.pacedParsingBySource[props.source.source.id],
 );
-const singleCard = computed(() => !props.mobile && isSingleVideo(props.source));
+const singleCard = computed(() => isSingleVideo(props.source));
 </script>
 <template>
-  <div
-    :class="{
-      'source-detail-layout': !mobile || !!type,
-      'source-detail-stack': mobile && !type,
-      'phone-detail': mobile && type,
-      'single-card-layout': singleCard,
-    }"
-  >
+  <div class="source-detail-layout" :class="{ 'single-card-layout': singleCard }">
     <slot name="toolbar" />
-    <div v-if="mobile && source && type" class="detail-overview">
-      <div class="detail-source-card">
-        <DetailArtwork class="detail-sleeve" :src="cover" sleeve="cover" :type="type" />
-      </div>
-      <DetailSourceHeading class="detail-heading" :heading="heading" compact />
-    </div>
     <section
-      v-if="!mobile && !singleCard && (source || folder)"
+      v-if="!singleCard && (source || folder)"
       class="detail-card collection-summary workspace-surface"
     >
       <DetailArtwork v-if="type" class="detail-cover" :src="cover" sleeve="corner" :type="type" />
@@ -152,7 +138,12 @@ const singleCard = computed(() => !props.mobile && isSingleVideo(props.source));
 <style scoped>
 .source-detail-layout {
   --color-surface: var(--detail-surface);
+  --detail-edge: var(--workspace-edge);
+  --detail-rule: var(--workspace-edge);
+  --detail-tint: transparent;
+  --color-muted: var(--workspace-muted);
 
+  container: detail-page / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
@@ -209,77 +200,31 @@ const singleCard = computed(() => !props.mobile && isSingleVideo(props.source));
   flex: none;
 }
 
-.source-detail-layout:not(.phone-detail)
+.source-detail-layout
   .source-detail-content
   > :deep(:is(.sections-view, .media-results-card, .source-media-list)) {
-  min-height: 12rem;
+  min-height: clamp(7.5rem, 30dvh, 12rem);
 }
 
-.source-detail-layout:not(.phone-detail) {
-  container: detail-page / inline-size;
 
-  --detail-edge: var(--workspace-edge);
-  --detail-rule: var(--workspace-edge);
-  --detail-tint: transparent;
-  --color-muted: var(--workspace-muted);
-}
+@container detail-page (width < 34rem) {
+  .workspace-canvas .detail-card.collection-summary {
+    grid-template-columns: clamp(5rem, 26cqi, 7rem) minmax(0, 1fr);
+    gap: var(--space-10);
+    padding: var(--space-8);
+  }
 
-.source-detail-stack,
-.source-detail-stack > .source-detail-content {
-  display: contents;
-}
+  .workspace-canvas .detail-card.collection-summary > .detail-cover {
+    aspect-ratio: 4 / 3;
+  }
 
-.phone-detail {
-  --media-list-title-size: var(--font-13);
-  --media-list-meta-size: var(--font-12);
-  --media-list-secondary: var(--color-muted);
+  .collection-info {
+    gap: var(--space-4);
+  }
 
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-12);
-  overflow: auto;
-}
-
-.phone-detail .detail-overview {
-  border: 1px solid var(--detail-edge);
-  border-radius: var(--radius-12);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-panel);
-  gap: 0;
-  margin-inline: var(--space-4);
-  display: grid;
-  grid-template-columns: clamp(5.5rem, 28vw, 7.5rem) minmax(0, 1fr);
-  align-items: stretch;
-  flex: none;
-}
-
-.phone-detail .detail-source-card,
-.phone-detail .detail-heading {
-  grid-area: auto;
-  margin: 0;
-}
-
-.phone-detail .detail-heading {
-  display: grid;
-  border: 0;
-  box-shadow: none;
-}
-
-.phone-detail .detail-sleeve {
-  width: 100%;
-  align-self: stretch;
-  max-height: none;
-  aspect-ratio: 416 / 559;
-  border-radius: calc(var(--radius-12) - 1px) 0 0 calc(var(--radius-12) - 1px);
-  border: 0;
-  border-inline-end: 1px solid var(--detail-edge);
-  box-shadow: none;
-}
-
-.phone-detail .source-detail-content {
-  flex: 0 0 auto;
-  max-height: none;
+  .parse-progress {
+    gap: var(--space-4);
+  }
 }
 </style>
 
@@ -303,24 +248,10 @@ const singleCard = computed(() => !props.mobile && isSingleVideo(props.source));
   color: var(--color-muted);
 }
 
-.mobile.media-results-card,
-.mobile-detail-list,
-.phone-detail .sections-view:has(> .detail-list-heading) {
-  border: 1px solid var(--detail-edge);
-  border-radius: var(--radius-8);
-  background: var(--color-surface);
-  overflow: hidden;
-}
-
 :is(.source-detail-layout .source-media-list, .batch-media-list) {
   flex: 0 1 auto;
   max-height: 100%;
   overflow: hidden;
-}
-
-.source-detail-layout .mobile-results {
-  border: 0;
-  border-radius: 0;
 }
 
 .media-results-card {

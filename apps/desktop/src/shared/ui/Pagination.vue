@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import UiButton from './Button.vue';
-import { isMobilePlatform } from '../platform/environment';
+import CompactPagination from './CompactPagination.vue';
+import { usePhoneLayout } from './phoneLayout';
 import { usePagination, type PaginationProps } from './usePagination';
 const props = withDefaults(defineProps<PaginationProps>(), { itemsPerPage: 20, disabled: false, label: '分页' });
-const desktop = !isMobilePlatform();
+const phone = usePhoneLayout();
 const emit = defineEmits<{ 'update:page': [page: number] }>();
 const { pageCount, targetPage, validTarget, jump } = usePagination(props, (page) => emit('update:page', page));
 </script>
 <template>
-  <nav class="ui-pagination" :class="{ 'desktop-pagination': desktop }" :aria-label="label">
+  <CompactPagination v-if="phone" v-bind="props" @update:page="emit('update:page', $event)" />
+  <nav v-else class="ui-pagination desktop-pagination" :aria-label="label">
     <UPagination
       class="page-buttons"
       :page
@@ -22,7 +24,7 @@ const { pageCount, targetPage, validTarget, jump } = usePagination(props, (page)
       variant="ghost"
       active-color="primary"
       active-variant="soft"
-      :ui="{ item: 'page-number', ellipsis: 'page-gap' }"
+      :ui="{ item: 'page-number pagination-disc', first: 'pagination-disc', prev: 'pagination-disc', next: 'pagination-disc', last: 'pagination-disc', ellipsis: 'page-gap' }"
       @update:page="emit('update:page', $event)"
     />
     <form class="page-jump" @submit.prevent="jump">
@@ -72,32 +74,8 @@ const { pageCount, targetPage, validTarget, jump } = usePagination(props, (page)
   border-end-start-radius: 0;
 }
 
-.page-buttons :deep(button) {
-  min-width: 1.75rem;
-  height: 1.75rem;
-  justify-content: center;
-  border-radius: var(--radius-action);
-  background: transparent;
-}
-
-.desktop-pagination .page-buttons :deep(button) {
-  border: 1px solid var(--workspace-edge);
-  background: var(--color-surface);
-}
-
-.desktop-pagination .page-buttons :deep(button[aria-current='page']) {
-  border-color: var(--color-accent);
-  background: var(--color-accent-soft);
-}
-
 .page-buttons :deep(button:hover:not(:disabled, [aria-current='page'])) {
   background: var(--color-hover-surface);
-}
-
-.ui-pagination :deep([aria-current='page']) {
-  color: var(--color-accent-strong);
-  background: var(--color-accent-soft);
-  font-weight: 650;
 }
 
 @container media-results (max-width: 39rem) {

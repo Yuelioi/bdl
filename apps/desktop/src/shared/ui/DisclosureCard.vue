@@ -82,4 +82,15 @@ details[open] > summary .disclosure-chevron {
   gap: var(--space-16);
   padding: var(--space-16);
 }
+
+@container detail-page (width < 34rem) {
+  summary {
+    min-height: 2.875rem;
+    padding: var(--space-8) var(--space-12);
+  }
+
+  .disclosure-body {
+    padding: var(--space-12);
+  }
+}
 </style>

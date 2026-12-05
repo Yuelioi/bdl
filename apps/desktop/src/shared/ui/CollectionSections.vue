@@ -1,23 +1,22 @@
 <script setup lang="ts">
 import type { VideoRequest } from '../utils/sourceMedia';
-import { computed, type Component, onDeactivated, onUnmounted, ref, watch } from 'vue';
+import { computed, onDeactivated, onUnmounted, ref, watch } from 'vue';
 import type { LibraryContentSource, NormalizedGroup, NormalizedItem, NormalizedSourceTree } from '../api/dto';
 import { groupPartIds } from '../features/parse/collectionSections';
 import { selectableParts } from '../features/parse/parseResultTree';
 import { useParseStore } from '../stores/parse';
 import MediaCardGrid from './MediaCardGrid.vue';
 import MediaListRow from './MediaListRow.vue';
-import CompactMediaRow from './CompactMediaRow.vue';
+import { usePhoneLayout } from './phoneLayout';
 import MediaListHeading from './MediaListHeading.vue';
 import UiCheckbox from './Checkbox.vue';
 import SourceMediaList from './SourceMediaList.vue';
 import UiPagination from './Pagination.vue';
 
+const phone = usePhoneLayout();
 const props = defineProps<{
   source: NormalizedSourceTree;
   folder?: LibraryContentSource;
-  mobile?: boolean;
-  pagination?: Component;
   canOpenVideo?: boolean;
   disabled?: boolean;
 }>();
@@ -125,19 +124,14 @@ async function toggleVisible() {
     selectingGroups.value = false;
   }
 }
-defineExpose({
-  visibleSelection,
-  toggleVisible,
-  selectionBusy: computed(() => !!pending.value || selectingGroups.value),
-});
 </script>
 <template>
   <section
     class="sections-view"
-    :class="{ mobile, 'media-results-card': !!section, 'workspace-surface': section && !mobile }"
+    :class="{ 'media-results-card': !!section, 'workspace-surface': !!section }"
     :aria-label="section ? '分组视频' : '合集分组'"
   >
-    <div v-if="!section" class="directory-panel" :class="{ 'workspace-surface': !mobile }">
+    <div v-if="!section" class="directory-panel workspace-surface">
       <MediaListHeading title="合集目录" icon="i-tabler-folders">
         <UiCheckbox
           select-all
@@ -147,26 +141,7 @@ defineExpose({
           @update:model-value="toggleVisible"
         />
       </MediaListHeading>
-      <div v-if="mobile" class="directory-rows" role="list" aria-label="合集目录">
-        <CompactMediaRow
-          v-for="group in groups"
-          :key="group.id"
-          :title="group.title"
-          :cover="group.section_cover_url"
-          role="listitem"
-          fallback-icon="i-tabler-folders"
-          :note="groupNote(group)"
-          selectable
-          separate-selection
-          opens
-          :selected="groupChecked(group)"
-          :disabled="busy || selectingGroups"
-          :selection-disabled="group.section_count === 0"
-          @toggle="activate(group, true)"
-          @activate="activate(group, false)"
-        />
-      </div>
-      <MediaCardGrid v-else label="合集目录">
+      <MediaCardGrid label="合集目录" :compact="phone">
         <MediaListRow
           v-for="group in groups"
           :key="group.id"
@@ -184,25 +159,8 @@ defineExpose({
       </MediaCardGrid>
     </div>
     <template v-else>
-      <MediaListHeading v-if="mobile">
-        <UiCheckbox
-          select-all
-          label="全选本页"
-          :model-value="visibleSelection"
-          :disabled="busy || !rows.length"
-          @update:model-value="toggleVisible"
-        />
-      </MediaListHeading>
-      <slot
-        v-if="rows.length"
-        name="videos"
-        :rows="rows"
-        :toggle="toggleItem"
-        :page="page"
-        :selection="checked(visibleIds)"
-        :toggle-all="() => parse.togglePartIds(source.source.id, visibleIds)"
-      >
-        <SourceMediaList
+      <SourceMediaList
+          v-if="rows.length"
           :key="page"
           class="min-h-0 flex-1"
           label="分组内容"
@@ -218,11 +176,9 @@ defineExpose({
           @toggle-all="parse.togglePartIds(source.source.id, visibleIds)"
           @open-video="emit('openVideo', $event)"
         />
-      </slot>
       <p v-else class="text-muted">这个分组暂无视频</p>
       <footer v-if="section.items.length > pageSize" class="media-list-footer">
-        <component
-          :is="pagination ?? UiPagination"
+        <UiPagination
           v-model:page="page"
           :total="section.items.length"
           :items-per-page="pageSize"
@@ -249,19 +205,4 @@ defineExpose({
   overflow: hidden;
 }
 
-.mobile .directory-panel {
-  border: 1px solid var(--detail-edge);
-  border-radius: var(--radius-8);
-  background: var(--color-surface);
-}
-
-.directory-rows {
-  overflow: auto;
-  min-height: 0;
-}
-
-.mobile.sections-view {
-  overflow: hidden;
-  border-radius: var(--radius-8);
-}
 </style>

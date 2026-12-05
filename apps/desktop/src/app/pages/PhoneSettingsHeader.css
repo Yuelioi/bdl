@@ -1,0 +1,55 @@
+.settings-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  min-height: 2.5rem;
+  padding: 0;
+}
+
+.settings-back,
+.settings-more {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--workspace-edge);
+  border-radius: 50%;
+  background: var(--detail-surface);
+  color: var(--workspace-muted);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.settings-back {
+  color: var(--color-accent-strong);
+  background: var(--color-accent-faint);
+  border-color: var(--color-accent-soft);
+}
+
+.settings-back:hover,
+.settings-more:is(:hover, [aria-expanded='true']) {
+  border-color: var(--color-accent-edge);
+  color: var(--color-accent-strong);
+}
+
+.settings-heading-copy,
+.settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.settings-heading-copy {
+  min-width: 0;
+  gap: 0.625rem;
+}
+.settings-heading h2 {
+  margin: 0;
+  font-size: var(--font-14);
+  color: var(--color-text);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}

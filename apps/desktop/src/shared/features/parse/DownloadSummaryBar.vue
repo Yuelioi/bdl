@@ -1,26 +1,24 @@
 <script setup lang="ts">
-import type { RunDownloadOptions } from './runDownloadOptions';
 import { computed } from 'vue';
-import { useSettingsStore } from '../../stores/settings';
 import { isMobilePlatform } from '../../platform/environment';
+import { useSettingsStore } from '../../stores/settings';
 import { workflowOutputs } from '../../utils/downloadWorkflow';
 
-const props = defineProps<{ mobile?: boolean; options?: RunDownloadOptions | null }>();
+defineProps<{ mobile?: boolean }>();
 const settings = useSettingsStore();
 const savedPreset = computed(() =>
-  settings.saved.download_presets.find((preset) => preset.id === (props.options?.downloadPresetId ?? settings.saved.selected_download_preset)),
+  settings.saved.download_presets.find((preset) => preset.id === settings.saved.selected_download_preset),
 );
 const savedOutput = computed(() =>
   savedPreset.value ? workflowOutputs(savedPreset.value.workflow).join('、') : '请选择下载预设',
 );
-const savedDirectory = computed(() =>
-  isMobilePlatform()
-    ? settings.saved.document_tree_output?.display_name || '选择导出目录'
-    : props.options?.downloadDir || settings.saved.download_dir || 'downloads',
+const savedDirectory = computed(() => isMobilePlatform()
+  ? settings.saved.document_tree_output?.display_name || '尚未选择保存目录'
+  : settings.saved.download_dir || 'downloads',
 );
 </script>
 <template>
-  <footer class="parse-download-summary" :class="mobile ? 'is-mobile' : 'workspace-surface'" aria-label="下载操作">
+  <footer class="parse-download-summary workspace-surface" :class="{ 'is-mobile': mobile }" aria-label="下载操作">
     <div v-if="!mobile" class="download-summary-details">
       <span class="truncate" :title="savedOutput"><strong>{{ savedPreset?.name || '下载预设' }}</strong> · {{ savedOutput }}</span>
       <span v-if="savedDirectory" class="download-summary-directory">
@@ -84,10 +82,9 @@ const savedDirectory = computed(() =>
 }
 
 .parse-download-summary.is-mobile {
-  border-top: 1px solid var(--color-border);
   display: block;
   container-type: inline-size;
-  padding-block: var(--space-8);
+  padding: var(--space-6) var(--space-8);
 }
 
 </style>

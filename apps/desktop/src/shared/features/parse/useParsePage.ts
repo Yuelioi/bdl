@@ -3,7 +3,7 @@ import type { VideoRequest } from '../../utils/sourceMedia';
 import { commandDiagnostic } from '../../utils/commandDiagnostic';
 import { useClipboardStore } from '../../stores/clipboard';
 import type { WorkflowStep } from '../../ui/WorkflowSteps.vue';
-import { computed, onActivated, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useParseStore, type DetailLocation } from '../../stores/parse';
 import { useUiStore } from '../../stores/ui';
 import { extractBilibiliInputs } from '../../utils/bilibiliLinks';
@@ -29,12 +29,7 @@ export function useParsePage() {
       parse.autoParsePages(tree.source.id);
     });
   };
-  const inputMode = ref<'batch' | 'single'>('batch');
-  const singleInput = ref('');
   const ui = useUiStore();
-  const downloadPlanner = useTemplateRef<{ openDialog: () => Promise<void>; downloadSaved: () => Promise<void> }>(
-    'download-planner',
-  );
   const createLoading = computed(() => Boolean(parse.loadingBySource.__create__));
   const hasResults = computed(() => Boolean(parse.activeSource));
   const activeStage = ref<'source' | 'content'>(hasResults.value ? 'content' : 'source');
@@ -44,14 +39,7 @@ export function useParsePage() {
   const acceptClipboard = () => {
     const links = clipboard.additions;
     if (!pageActive || !links.length) return;
-    parse.input = [
-      ...new Set(
-        [parse.input.trim(), ...(inputMode.value === 'single' ? [singleInput.value.trim()] : []), ...links].filter(
-          Boolean,
-        ),
-      ),
-    ].join('\n');
-    inputMode.value = 'batch';
+    parse.input = [...new Set([parse.input.trim(), ...links].filter(Boolean))].join('\n');
     activeStage.value = 'source';
     clipboard.additions = [];
   };
@@ -80,14 +68,9 @@ export function useParsePage() {
     if (createLoading.value) return;
 
     navigationStack.value = [];
-    const mode = inputMode.value;
     const draft = parse.input;
-    const parsed =
-      mode === 'single'
-        ? await parse.createSource(singleInput.value, { singleVideo: true })
-        : await parse.createSource();
-    if (parsed) {
-      if (mode === 'batch') submittedInput.value = draft;
+    if (await parse.createSource()) {
+      submittedInput.value = draft;
       activeStage.value = 'content';
     }
   };
@@ -101,25 +84,9 @@ export function useParsePage() {
       if (child && child !== parent.sourceId && !navigationStack.value.some(entry => entry.sourceId === child)) void parse.removeSource(child);
       return;
     }
-    if (inputMode.value === 'batch' && !parse.input) parse.input = submittedInput.value;
+    if (!parse.input) parse.input = submittedInput.value;
     submittedInput.value = '';
     activeStage.value = 'source';
-  };
-  const setSingleInput = (text: string) => {
-    const extracted = extractBilibiliInputs(text);
-    if (extracted.length > 1 || (extracted.length === 0 && text.trim().includes('\n'))) {
-      parse.setNotice('单个视频模式一次只解析一个链接，请只粘贴一个视频或切换到批量解析。', 'warning');
-      return;
-    }
-    singleInput.value = extracted[0] ?? text.trim();
-    parse.clearNotice();
-  };
-  const switchInputMode = (mode: 'batch' | 'single') => {
-    inputMode.value = mode;
-    parse.clearNotice();
-  };
-  const pasteSingleInput = (event: ClipboardEvent) => {
-    setSingleInput(event.clipboardData?.getData('text/plain') ?? '');
   };
   const pasteInput = async () => {
     try {
@@ -129,13 +96,9 @@ export function useParsePage() {
         return;
       }
 
-      if (inputMode.value === 'single') {
-        setSingleInput(text);
-      } else {
-        const extracted = extractBilibiliInputs(text);
-        parse.input = extracted.length > 0 ? extracted.join('\n') : text;
-        parse.clearNotice();
-      }
+      const extracted = extractBilibiliInputs(text);
+      parse.input = extracted.length > 0 ? extracted.join('\n') : text;
+      parse.clearNotice();
     } catch (error) {
       parse.setNotice(
         `读取剪贴板失败：${error instanceof Error ? error.message : String(error)}`,
@@ -144,13 +107,6 @@ export function useParsePage() {
         commandDiagnostic(error, '操作: 读取剪贴板'),
       );
     }
-  };
-  const openDownloadSettings = () => {
-    void downloadPlanner.value?.openDialog();
-  };
-  watch(inputMode, () => parse.clearNotice());
-  const downloadSelected = () => {
-    void downloadPlanner.value?.downloadSaved();
   };
   watch(hasResults, (available) => {
     activeStage.value = available ? 'content' : 'source';
@@ -162,8 +118,6 @@ export function useParsePage() {
   };
   return {
     parse,
-    inputMode,
-    singleInput,
     createLoading,
     activeStage,
     submittedInput,
@@ -171,11 +125,7 @@ export function useParsePage() {
     submitInput,
     returnToInput,
     navigateVideo, navigationStack, lookupId,
-    switchInputMode,
-    pasteSingleInput,
     pasteInput,
-    openDownloadSettings,
-    downloadSelected,
     runNoticeAction,
   };
 }

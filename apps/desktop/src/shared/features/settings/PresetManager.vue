@@ -14,7 +14,6 @@ import SettingsCard from './SettingsCard.vue';
 defineProps<{ rounded?: boolean }>();
 const activeKind = defineModel<'download' | 'naming'>('kind', { default: 'download' });
 const settings = useSettingsStore();
-const query = ref('');
 const deleting = ref('');
 const error = ref('');
 const tabs = [
@@ -61,11 +60,9 @@ const rows = computed(() => {
           number: p.number,
           active: p.id === activeNamingId.value,
         }));
-  const needle = query.value.trim().toLocaleLowerCase();
-  return items.filter((p) => !needle || `${p.name} ${p.summary}`.toLocaleLowerCase().includes(needle));
+  return items;
 });
 watch(activeKind, () => {
-  query.value = '';
   error.value = '';
 });
 const begin = (value: 'create' | 'edit' | 'copy', id = '') => {
@@ -109,17 +106,6 @@ const remove = async (id: string) => {
 <template>
   <section class="preset-manager" aria-label="预设管理">
     <FilterTabs v-model="activeKind" :tabs="tabs" :rounded="rounded">
-      <UInput
-        v-model="query"
-        icon="i-tabler-search"
-        placeholder="搜索"
-        aria-label="搜索预设"
-        color="neutral"
-        variant="soft"
-        size="sm"
-        class="filter-search"
-        type="search"
-      />
       <UiButton :disabled="Boolean(deleting) || atLimit" @click="begin('create')"
         >新增预设</UiButton
       >
@@ -165,7 +151,7 @@ const remove = async (id: string) => {
         </div>
         <p class="preset-manager-summary">{{ row.summary }}</p>
       </li>
-      <li v-if="!rows.length" class="preset-manager-empty">没有找到匹配的预设</li>
+      <li v-if="!rows.length" class="preset-manager-empty">暂无预设</li>
     </ul>
     <SettingsCard v-if="activeKind === 'naming'" class="naming-guide" title="目录怎么生成？" icon="i-tabler-sitemap" framed>
       <div class="naming-example" aria-label="示例路径">
@@ -208,8 +194,12 @@ const remove = async (id: string) => {
   list-style: none;
 }
 
+.preset-manager-list.workspace-surface {
+  padding: 0.625rem clamp(0.625rem, 2vw, 1rem);
+}
+
 .settings-section-body .preset-manager-list {
-  padding-inline: var(--space-16);
+  padding: 0 var(--space-16);
 }
 
 .preset-manager-row {

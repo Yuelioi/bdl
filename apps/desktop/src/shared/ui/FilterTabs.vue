@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import PhoneHeader from './PhoneHeader.vue';
 import UiTabs, { type TabItem } from './Tabs.vue';
 
 const model = defineModel<string>({ required: true });
-defineProps<{ tabs: TabItem[]; mobile?: boolean; rounded?: boolean }>();
+defineProps<{ tabs: TabItem[]; rounded?: boolean; headerTools?: boolean; showCounts?: boolean }>();
 </script>
 <template>
-  <div class="filter-bar" :class="{ 'mobile-filters': mobile, 'workspace-surface workspace-tabs': rounded }">
-    <UiTabs v-model="model" :tabs="tabs" :stretch="mobile" embedded class="filter-tabs" />
-    <div v-if="$slots.default" class="filter-tools"><slot /></div>
-    <div v-if="$slots.expanded" class="filter-expanded"><slot name="expanded" /></div>
+  <div class="filter-bar" :class="{ 'workspace-surface workspace-tabs': rounded }">
+    <UiTabs v-model="model" :tabs="tabs" embedded class="filter-tabs" :class="{ 'show-counts': showCounts }" />
+    <PhoneHeader v-if="$slots.default" :inline="!headerTools" v-slot="{ inHeader }">
+      <div class="filter-tools" :class="{ 'in-header': inHeader }"><slot /></div>
+    </PhoneHeader>
   </div>
 </template>
 <style scoped>
@@ -78,9 +80,45 @@ defineProps<{ tabs: TabItem[]; mobile?: boolean; rounded?: boolean }>();
   border-color: var(--color-accent);
 }
 
-@container filter-bar (max-width: 42rem) {
+.filter-tools.in-header {
+  --height-button: 2.25rem;
+
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+}
+
+.filter-tools.in-header :deep(.filter-search-box) {
+  flex: 1;
+  border: 1px solid var(--workspace-edge);
+  border-radius: var(--radius-action);
+  background: var(--detail-surface);
+}
+
+.filter-tools.in-header :deep(.filter-tool-button) {
+  flex: none;
+  border: 0;
+  background: transparent;
+  font-size: 1.0625rem;
+  width: var(--height-button);
+  padding: 0;
+}
+
+.filter-tools.in-header :deep(.filter-tool-label) {
+  display: none;
+}
+
+.filter-tools.in-header :deep(.filter-search-box:focus-within) {
+  border-color: var(--color-accent);
+}
+
+@container filter-bar (max-width: 38rem) {
   .filter-tools :deep(.filter-tool-label) {
     display: none;
+  }
+
+  .workspace-surface .filter-tools :deep(.filter-tool-button) {
+    width: var(--height-button);
+    padding: 0;
   }
 
   .filter-tools:has(.filter-search-box) {
@@ -92,33 +130,9 @@ defineProps<{ tabs: TabItem[]; mobile?: boolean; rounded?: boolean }>();
   }
 }
 
-.mobile-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.mobile-filters .filter-tabs {
-  width: 100%;
-}
-
-.mobile-filters .filter-tabs:only-child {
-  grid-column: 1 / -1;
-}
-
-@container filter-bar (max-width: 25rem) {
-  .mobile-filters .filter-tabs :deep([data-slot='leadingIcon']) {
+@container filter-bar (max-width: 26rem) {
+  .filter-tabs:not(.show-counts) :deep(.page-tab:not([data-state='active']) .tab-count) {
     display: none;
   }
-}
-
-@container filter-bar (max-width: 22rem) {
-  .mobile-filters .filter-tabs :deep(.tab-count) {
-    display: none;
-  }
-}
-
-.filter-expanded {
-  grid-column: 1 / -1;
-  min-width: 0;
 }
 </style>

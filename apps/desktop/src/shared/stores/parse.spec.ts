@@ -321,36 +321,27 @@ describe('parse store', () => {
     expect(api.parseCreateSource).toHaveBeenCalledWith({
       input: 'https://www.bilibili.com/video/av807178613/',
       fetch_streams: false,
-      expand_video_collection: true,
+      expand_video_collection: false,
     }, expect.any(String))
   })
 
-  it('single-video mode disables collection expansion and preserves the batch draft', async () => {
+  it('opens a video without replacing it with its parent collection', async () => {
     const parse = useParseStore()
-    parse.input = 'BV1xx411c7mD\nBV1xx411c7mE'
     api.parseCreateSource.mockResolvedValue(sourceTree('video:one', '单个视频'))
-    expect(await parse.createSource('BV1xx411c7mD', { singleVideo: true })).toBe(true)
-    expect(api.parseCreateSource).toHaveBeenCalledWith({ input: 'BV1xx411c7mD', fetch_streams: true, expand_video_collection: false }, expect.any(String))
-    expect(parse.input).toBe('BV1xx411c7mD\nBV1xx411c7mE')
+    expect(await parse.createSource('BV1xx411c7mD')).toBe(true)
+    expect(api.parseCreateSource).toHaveBeenCalledWith({ input: 'BV1xx411c7mD', fetch_streams: false, expand_video_collection: false }, expect.any(String))
+    expect(parse.activeSourceId).toBe('video:one')
     expect(parse.isBatch).toBe(false)
   })
 
-  it('single-video mode rejects multiple inputs and containers before making a request', async () => {
-    const parse = useParseStore()
-    for (const input of ['BV1xx411c7mD\nBV1xx411c7mE', 'https://space.bilibili.com/42/favlist?fid=7']) {
-      expect(await parse.createSource(input, { singleVideo: true })).toBe(false)
-    }
-    expect(api.parseCreateSource).not.toHaveBeenCalled()
-  })
-
-  it('single-video mode refuses a container returned for a short link', async () => {
+  it.each(['https://space.bilibili.com/42/lists/7?type=season', 'https://b23.tv/abc'])('opens a collection resolved from %s', async (input) => {
     const parse = useParseStore()
     const container = sourceTree('collection:42', '合集')
     container.source.kind = 'collection'
     api.parseCreateSource.mockResolvedValue(container)
-    expect(await parse.createSource('https://b23.tv/abc', { singleVideo: true })).toBe(false)
-    expect(parse.activeSource).toBeNull()
-    expect(parse.sourceOrder).toEqual([])
+    expect(await parse.createSource(input)).toBe(true)
+    expect(parse.activeSource?.source.kind).toBe('collection')
+    expect(parse.isBatch).toBe(false)
   })
 
   it('rejects an empty submission without treating an existing result as a new parse', async () => {
@@ -563,7 +554,15 @@ describe('parse store', () => {
     settings.loaded = true
     settings.saved.media_preferences.video = [{ quality: '80', codec: 'hevc' }]
     settings.saved.media_preferences.audio = ['30280']
-    parse.upsertSource(sourceTree('source:size-estimate', '大小估算'))
+    const tree = sourceTree('source:size-estimate', '大小估算')
+    parse.upsertSource(tree)
+    const prepared = structuredClone(tree)
+    prepared.groups[0]!.items[0]!.parts[0]!.cid = 123
+    prepared.groups[0]!.items[0]!.parts[0]!.streams.push({
+      id: 'audio', kind: 'audio', quality: { kind: 'best' }, codec: 'aac',
+      bandwidth: 128000, urls: [], headers: [], acquired_at: new Date().toISOString(),
+    })
+    api.selectionPrepare.mockResolvedValueOnce(prepared)
     api.selectionEstimateSize.mockResolvedValue({
       estimated_bytes: 123_456_789,
       estimated_parts: 1,
@@ -577,6 +576,8 @@ describe('parse store', () => {
       mediaPreferences: settings.saved.media_preferences,
     })
 
+    expect(api.selectionPrepare).toHaveBeenCalledWith(tree.source.id, ['part:source:size-estimate'], tree, expect.any(String))
+    expect(api.selectionEstimateSize.mock.calls[0]?.[1]).toEqual(prepared)
     expect(api.selectionEstimateSize.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
         quality: '64',
@@ -589,6 +590,8 @@ describe('parse store', () => {
       }),
     )
     expect(estimate.estimated_bytes).toBe(123_456_789)
+    await parse.estimateDownloadSizeForSources([tree.source.id])
+    expect(api.selectionPrepare).toHaveBeenCalledTimes(1)
   })
 
   it('reports existing final outputs skipped during task creation', async () => {

@@ -11,9 +11,10 @@ import UiTextField from '../../ui/TextField.vue';
 import { concurrentTaskOptions, globalSpeedLimitOptions, retryCountOptions } from './settingsCatalog';
 import type { SettingsForm } from './useSettingsForm';
 
-const { form, desktopPaths = true, group } = defineProps<{
+const { form, desktopPaths = true, phone = false, group } = defineProps<{
   form: SettingsForm;
   desktopPaths?: boolean;
+  phone?: boolean;
   group: 'saving' | 'tasks' | 'links';
 }>();
 const {
@@ -46,7 +47,7 @@ const speedLimitPreset = computed({
 
 <template>
   <section class="settings-block">
-    <SettingsCard v-if="group === 'saving'" title="保存位置" :framed="desktopPaths" :icon="desktopPaths ? 'i-tabler-folder' : undefined">
+    <SettingsCard v-if="group === 'saving'" title="保存位置" :framed="!phone" :icon="!phone ? 'i-tabler-folder' : undefined">
       <div v-if="!desktopPaths" class="mobile-directory-row">
         <span>{{ settings.draft.document_tree_output?.display_name ?? '尚未选择目录' }}</span>
         <UiButton
@@ -68,10 +69,10 @@ const speedLimitPreset = computed({
           选择
         </UiButton>
       </div>
-      <SettingsDuplicateNaming v-if="desktopPaths" :form="form" />
+      <SettingsDuplicateNaming v-if="!phone" :form="form" />
     </SettingsCard>
-    <SettingsOutputDefaults v-if="group === 'saving' && !desktopPaths" :form="form" />
-    <SettingsCard v-if="group === 'tasks'" title="速度与并发" :icon="desktopPaths ? 'i-tabler-gauge' : undefined">
+    <SettingsOutputDefaults v-if="group === 'saving' && phone" :form="form" />
+    <SettingsCard v-if="group === 'tasks'" title="速度与并发" :icon="!phone ? 'i-tabler-gauge' : undefined">
       <div class="settings-inline-grid settings-download-options">
         <UiSelect v-model="settingsConcurrentTasks" label="同时下载任务数" :options="concurrentTaskOptions" tall-menu>
           <template #value>{{ settingsConcurrentTasks }}</template>
@@ -88,9 +89,9 @@ const speedLimitPreset = computed({
           />
         </div>
       </div>
-      <SettingsTransferDetails v-if="!desktopPaths" :form="form" />
+      <SettingsTransferDetails v-if="phone" :form="form" />
     </SettingsCard>
-    <SettingsCard v-if="group === 'tasks'" title="重试与续传" :icon="desktopPaths ? 'i-tabler-refresh' : undefined">
+    <SettingsCard v-if="group === 'tasks'" title="重试与续传" :icon="!phone ? 'i-tabler-refresh' : undefined">
       <div class="settings-inline-grid settings-download-options">
         <UiSelect v-model="settingsRetryCount" label="失败自动重试次数" :options="retryCountOptions" />
       </div>

@@ -42,10 +42,10 @@ const description = computed(() => {
 
 <template>
   <article v-if="media" class="video-detail" :class="{ mobile }">
-    <section class="video-info" :class="{ 'workspace-surface detail-card': !mobile }" aria-label="视频信息">
-      <DetailArtwork v-if="!mobile" class="detail-cover" :src="heading?.cover" type="单集" sleeve="corner" />
+    <section class="video-info workspace-surface" :class="{ 'detail-card': !mobile }" aria-label="视频信息">
+      <DetailArtwork class="detail-cover" :src="heading?.cover" type="单集" sleeve="corner" />
       <div class="video-copy">
-        <DetailSourceHeading v-if="heading" :heading="heading">
+        <DetailSourceHeading v-if="heading" :heading="heading" :compact="mobile">
           <span v-if="media.published" class="publish-date">
             <UIcon name="i-tabler-calendar" aria-hidden="true" />发布于 <time :datetime="media.published">{{ media.published }}</time>
           </span>
@@ -79,7 +79,6 @@ const description = computed(() => {
               >
             </div>
           </div>
-          <p v-if="!description && !metrics.length && !localFile && !media.published" class="no-info">暂无视频信息</p>
         </div>
       </div>
     </section>
@@ -120,10 +119,22 @@ const description = computed(() => {
 }
 
 .mobile .video-info {
-  background: var(--color-surface);
-  border: 1px solid var(--detail-edge);
+  display: grid;
+  grid-template-columns: clamp(6rem, 30vw, 10rem) minmax(0, 1fr);
+  gap: var(--space-12);
+  align-items: center;
+  padding: var(--space-12);
+}
+
+.mobile .detail-cover {
+  width: 100%;
+  aspect-ratio: 4 / 3;
   border-radius: var(--radius-12);
-  box-shadow: var(--shadow-panel);
+  align-self: start;
+}
+
+.mobile .video-copy {
+  display: contents;
 }
 
 .publish-date,
@@ -136,13 +147,14 @@ const description = computed(() => {
 
 .info-body {
   display: grid;
-  gap: var(--space-12);
-  padding: clamp(0.875rem, 1.6vw, 1.5rem);
-}
-
-.workspace-surface .info-body {
   gap: var(--space-16);
   padding: var(--space-16) 0 0;
+}
+
+.mobile .info-body {
+  grid-column: 1 / -1;
+  padding: 0;
+  gap: var(--space-12);
 }
 
 .workspace-surface .publish-date {
@@ -160,6 +172,9 @@ const description = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-12) 0;
+  background: var(--workspace-highlight);
+  border-radius: var(--radius-12);
+  padding-block: var(--space-12);
 }
 
 .metrics > div {
@@ -169,14 +184,7 @@ const description = computed(() => {
 }
 
 .metrics > div:first-child {
-  padding-left: 0;
   border: 0;
-}
-
-.video-detail:not(.mobile) .metrics {
-  background: var(--workspace-highlight);
-  border-radius: var(--radius-12);
-  padding-block: var(--space-12);
 }
 
 .video-detail:not(.mobile) .metrics > div {

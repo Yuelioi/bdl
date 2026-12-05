@@ -64,6 +64,7 @@ select {
 
 button {
   cursor: pointer;
+  user-select: none;
 }
 
 button:disabled {
@@ -81,13 +82,19 @@ textarea::placeholder {
   color: var(--color-text-strong);
 }
 
+/* Native tap overlays obscure the pink pressed and selected states. */
+:where(button, a, input, select, textarea, [tabindex], [role='button']) {
+  -webkit-tap-highlight-color: transparent;
+}
+
 button:focus-visible,
 a:focus-visible,
 [tabindex]:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: none;
+  outline: 2px solid var(--color-focus-outline);
+  outline-offset: -2px;
   border-color: var(--color-accent);
 }
 
@@ -168,13 +175,14 @@ select:focus-visible {
   --workspace-edge: light-dark(#e2e4ef, #414653);
   --workspace-muted: light-dark(#5c637c, #b9bfd2);
   --workspace-shadow: light-dark(rgb(65 68 113 / 6%), rgb(0 0 0 / 16%));
-  --workspace-panel: color-mix(in srgb, var(--detail-surface) 78%, transparent);
+  --workspace-panel: var(--detail-surface);
   --workspace-radius: 1.125rem;
   --workspace-elevation: 0 3px 12px var(--workspace-shadow);
   --workspace-highlight: linear-gradient(110deg, light-dark(#fff3f7, #352730), light-dark(#eff3ff, #252d40));
 }
 
-.workspace-canvas {
+.workspace-canvas,
+.bdl-mobile-sheet {
   background:
     radial-gradient(ellipse at 95% 0%, light-dark(#e9eefb, #262d3a), transparent 64%),
     radial-gradient(ellipse at 2% 85%, light-dark(#fff0f5, #29232b), transparent 58%), light-dark(#f5f6fb, #191c23);
@@ -196,6 +204,33 @@ select:focus-visible {
   border-radius: var(--workspace-radius);
   background: var(--workspace-panel);
   box-shadow: var(--workspace-elevation);
+}
+
+button.workspace-nav-item[aria-current='page'] {
+  border-color: var(--color-accent-edge);
+  background: linear-gradient(110deg, var(--color-selected-surface), var(--detail-surface));
+  box-shadow: 0 2px 7px var(--workspace-shadow);
+  color: var(--color-text-strong);
+}
+
+button.workspace-nav-item[aria-current='page'] strong {
+  font-weight: 600;
+}
+
+button.workspace-nav-item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0.25rem;
+  top: 50%;
+  width: 0.1875rem;
+  height: 1.125rem;
+  transform: translateY(-50%);
+  border-radius: var(--radius-4);
+  background: var(--color-accent);
+}
+
+button.workspace-nav-item[aria-current='page'] [data-nav-icon] {
+  color: var(--color-accent-strong);
 }
 
 .workspace-tabs {
@@ -241,23 +276,26 @@ select:focus-visible {
 }
 
 .catalog-tile {
+  --tile-radius: 1rem;
+  --tile-cover-radius: calc(var(--tile-radius) - 0.25rem);
+
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--workspace-edge);
-  border-radius: 1rem;
+  border-radius: var(--tile-radius);
   background: var(--detail-surface);
   box-shadow: 0 2px 7px var(--workspace-shadow);
 }
 
-.catalog-tile:hover {
-  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--workspace-edge));
+.catalog-tile:is(:hover, :active, :has(:focus-visible)) {
+  border-color: var(--color-accent-edge);
   background: var(--detail-surface);
 }
 
 .catalog-tile.selected {
   border-color: var(--color-accent);
   background: linear-gradient(110deg, var(--detail-surface), var(--color-accent-faint));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: 0 0 0 1px rgb(251 114 153 / 16%);
 }
 
 .directory-row {
@@ -287,4 +325,31 @@ select:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* The visible page number is square even when its touch target is taller. */
+:is(.ui-pagination, .mobile-pagination) .pagination-disc {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--page-diameter, 1.875rem);
+  height: var(--page-diameter, 1.875rem);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--workspace-edge);
+  border-radius: 50%;
+  background: var(--workspace-panel);
+  color: var(--color-text);
+  font-size: var(--font-12);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-pagination .pagination-disc[aria-current='page'],
+.mobile-pagination [aria-current='page'] > .pagination-disc {
+  border-color: var(--brand-pink);
+  background: var(--color-accent-faint);
+  color: var(--color-accent-strong);
+  font-weight: 650;
 }

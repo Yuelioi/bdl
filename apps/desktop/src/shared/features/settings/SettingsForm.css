@@ -166,10 +166,6 @@
   }
 }
 
-.mobile-layout-rail .settings-inline-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 @media (width <= 600px) {
   .platform-mobile .settings-download-options {
     gap: 0;

@@ -23,19 +23,18 @@ const {
   workspaceIcon?: string;
 }>();
 
-const desktopIcon = computed(() => !isMobilePlatform() && workspaceIcon);
+
 const modalUi = computed(() => ({
   overlay: isMobilePlatform() && !centered
     ? 'bdl-dialog-overlay bdl-dialog-mobile-overlay bg-black/35 dark:bg-black/60'
     : 'bdl-dialog-overlay bg-black/35 dark:bg-black/60',
   content: [
-    'bdl-dialog-content',
-    isMobilePlatform() ? '' : 'workspace-canvas workspace-dialog',
+    'bdl-dialog-content workspace-canvas workspace-dialog',
     size === 'wide' ? 'max-w-[57.5rem]' : size === 'compact' ? 'max-w-[24rem]' : 'max-w-[35rem]',
     fixedHeight ? 'bdl-dialog-fixed' : '',
   ].join(' '),
   header: 'min-w-0 shrink-0 px-5 py-4 sm:px-5 sm:py-4',
-  wrapper: desktopIcon.value ? 'dialog-with-icon min-w-0 flex-1 pr-8' : 'min-w-0 flex-1 pr-8',
+  wrapper: workspaceIcon ? 'dialog-with-icon min-w-0 flex-1 pr-8' : 'min-w-0 flex-1 pr-8',
   close: 'rounded-full',
   title: 'min-w-0 truncate text-(length:--font-16) font-semibold',
   description: 'truncate text-(length:--font-12)',
@@ -57,8 +56,8 @@ const modalUi = computed(() => ({
     close-icon="i-tabler-x"
     :close="showClose ? { color: 'neutral', variant: 'ghost', size: 'sm' } : false"
   >
-    <template v-if="desktopIcon" #title>
-      <span class="dialog-heading-icon" aria-hidden="true"><UIcon :name="desktopIcon" /></span>{{ title }}
+    <template v-if="workspaceIcon" #title>
+      <span class="dialog-heading-icon" aria-hidden="true"><UIcon :name="workspaceIcon" /></span>{{ title }}
     </template>
     <template #body>
       <div class="dialog-body" :class="{ 'dialog-body-fixed': fixedHeight }">
@@ -144,7 +143,7 @@ const modalUi = computed(() => ({
 
 .bdl-dialog-mobile-overlay .bdl-dialog-content {
   max-width: 100%;
-  border-radius: var(--radius-12) var(--radius-12) 0 0;
+  border-radius: var(--workspace-radius) var(--workspace-radius) 0 0;
 }
 
 @supports (height: 100dvh) {

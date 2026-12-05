@@ -193,16 +193,6 @@ export function useSettingsForm() {
     get: () => settings.draft.data_dir ?? '',
     set: (value: string) => settings.setDataDir(value),
   });
-  const settingsDuplicateDescription = computed(() => {
-    if (settings.draft.duplicate_naming_strategy === 'skip_existing') {
-      return '同名文件已下载完成时会跳过，未下完的文件可以继续下载。';
-    }
-    if (settings.draft.duplicate_naming_strategy === 'overwrite_existing') {
-      return '新文件会替换旧文件。替换过程中若意外退出，旧文件可能损坏。';
-    }
-    return '保留旧文件，新文件名会加上 (1)、(2) 等序号。';
-  });
-
   const applyPlatformSettingsConstraints = () => {
     if (!isAndroidPlatform()) return;
     if (settings.draft.embed_cover) {
@@ -287,7 +277,6 @@ export function useSettingsForm() {
     settingsProxyDescription,
     settingsLogLevel,
     settingsDataDir,
-    settingsDuplicateDescription,
     resetNamingTemplate,
     resetSettingsDraft,
     restoreDefaultSettings,

@@ -135,12 +135,13 @@ function activate() {
   position: relative;
   flex: 1;
   display: grid;
-  grid-template-columns: clamp(5.75rem, 29cqi, 10rem) minmax(0, 1fr);
+  grid-template-columns: min(clamp(5.75rem, 29cqi, 10rem), calc((var(--media-row-height) - 1.125rem) * 1.48)) minmax(0, 1fr);
   align-items: center;
   width: 100%;
   min-width: 0;
   gap: clamp(0.65rem, 3cqi, 1.25rem);
   padding: 0.5rem 2.625rem 0.5rem 0.5rem;
+  padding-block: clamp(0.25rem, calc((var(--media-row-height) - 4.5rem) / 2), 0.5rem);
   border: 0;
   border-radius: inherit;
   background: transparent;
@@ -169,10 +170,10 @@ function activate() {
 .library-card .library-cover {
   align-self: stretch;
   width: 100%;
-  min-height: 5rem;
+  min-height: 0;
   aspect-ratio: auto;
   height: 100%;
-  border-radius: 0.625rem;
+  border-radius: var(--tile-cover-radius);
 }
 
 .library-cover :deep(.artwork-duration) {
@@ -185,22 +186,25 @@ function activate() {
 
 .library-card-copy {
   min-width: 0;
-  display: grid;
-  align-content: center;
-  gap: 0.25rem;
+  align-self: stretch;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding-block: 0.125rem;
 }
 
 .library-card-copy .media-title {
   display: -webkit-box;
-  margin: 0 0 0.125rem;
+  margin: 0 0 auto;
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
   color: var(--color-text-strong);
-  font-size: clamp(0.9375rem, 3.7cqi, 1.125rem);
+  font-size: clamp(0.9375rem, 3.7cqi, 1rem);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.3;
 }
 
 .library-card-meta,
@@ -219,6 +223,7 @@ function activate() {
 }
 
 .library-card-meta {
+  flex: none;
   overflow: hidden;
   gap: 0.75rem;
 }
@@ -251,11 +256,8 @@ function activate() {
   gap: var(--space-4);
 }
 
-.media-list-row:has(.media-actions > :nth-child(2)) .library-card {
-  padding-right: 5.25rem;
-}
-
 .media-play {
+  position: relative;
   display: grid;
   place-items: center;
   width: 2rem;
@@ -269,5 +271,109 @@ function activate() {
 .media-play:hover {
   color: var(--color-accent-strong);
   border-color: var(--color-accent);
+}
+
+.compact-grid .library-card {
+  --compact-cover-width: clamp(4.5rem, 25cqi, 7rem);
+
+  grid-template-columns: var(--compact-cover-width) minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.1875rem 2.5rem 0.1875rem 0.25rem;
+  border-radius: inherit;
+  min-height: 0;
+}
+
+.compact-grid .library-card :deep(.selection-mark.corner) {
+  top: 0.25rem;
+  right: 0.75rem;
+  width: 1rem;
+  height: 1rem;
+  font-size: 0.8125rem;
+}
+
+.compact-grid .library-cover :deep(.artwork-status:has(~ .artwork-duration) > span:last-child) {
+  display: none;
+}
+
+.compact-grid .library-card-copy {
+  padding-block: 0.0625rem;
+  gap: 0.0625rem;
+}
+
+.compact-grid .library-card-copy .media-title {
+  font-size: var(--font-13);
+  line-height: 1.17;
+}
+
+.compact-grid .library-card-meta,
+.compact-grid .library-plays,
+.compact-grid :slotted(.watch-time) {
+  gap: 0.25rem;
+  font-size: var(--font-11);
+  line-height: 1.2;
+}
+
+.compact-grid .library-card-meta {
+  gap: 0.5rem;
+}
+
+.compact-grid .library-card-meta :deep(.media-fact-badge) {
+  height: 1rem;
+}
+
+.compact-grid .library-card-meta :deep(.author-label > :first-child) {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.compact-grid .card-enter,
+.compact-grid .media-actions {
+  right: 0.375rem;
+  bottom: 0.25rem;
+}
+
+.compact-grid .card-enter.enter-icon,
+.compact-grid .card-enter :deep(.enter-icon),
+.compact-grid .media-play {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.compact-grid .media-play::before,
+.compact-grid button.card-enter::before {
+  content: '';
+  position: absolute;
+  inset: -0.25rem 0;
+}
+
+@container media-list-row (width < 17rem) {
+  .compact-grid .library-card {
+    --compact-cover-width: 28cqi;
+
+    gap: 0.375rem;
+    padding-right: 2.125rem;
+  }
+
+  .compact-grid .library-card-copy .media-title {
+    font-size: var(--font-12);
+    line-height: 1.25;
+  }
+
+  .compact-grid .library-card-meta {
+    gap: 0.25rem;
+  }
+
+  .compact-grid .card-enter,
+  .compact-grid .media-actions {
+    right: 0.1875rem;
+  }
+
+  .compact-grid .library-card :deep(.selection-mark.corner) {
+    right: 0.5625rem;
+  }
+}
+
+.media-list-row:has(.media-actions > :nth-child(2)) .library-card {
+  padding-right: 5.25rem;
 }
 </style>

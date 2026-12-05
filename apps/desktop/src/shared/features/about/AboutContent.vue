@@ -10,7 +10,7 @@ const emit = defineEmits<{ checkUpdates: [] }>();
 </script>
 <template>
   <section class="about-content" :class="{ 'is-compact': compact }">
-    <header class="about-identity" :class="{ 'workspace-surface': !compact }">
+    <header class="about-identity workspace-surface">
       <img :src="appIcon" alt="" />
       <div>
         <h1>BDL</h1>
@@ -21,7 +21,7 @@ const emit = defineEmits<{ checkUpdates: [] }>();
     <div class="about-columns">
       <div class="about-release">
         <slot name="version">
-          <div class="about-version" :class="{ 'workspace-surface': !compact }">
+          <div class="about-version workspace-surface">
             <span><span class="about-version-label">当前版本</span> v{{ version }}</span>
             <UiButton v-if="canCheckUpdates" size="compact" variant="secondary" @click="emit('checkUpdates')">
               <UIcon name="i-tabler-refresh" class="size-4" aria-hidden="true" />
@@ -128,12 +128,6 @@ const emit = defineEmits<{ checkUpdates: [] }>();
   display: flex;
   align-items: center;
   gap: 0.875rem;
-}
-
-.is-compact .about-identity {
-  border: 1px solid var(--detail-edge);
-  border-radius: var(--radius-12);
-  background: var(--detail-surface);
 }
 
 .about-identity.workspace-surface {
@@ -273,9 +267,6 @@ const emit = defineEmits<{ checkUpdates: [] }>();
 
 .is-compact .about-version {
   gap: var(--space-8);
-  border: 1px solid var(--detail-edge);
-  border-radius: var(--radius-8);
-  background: var(--detail-surface);
 }
 
 .is-compact .about-link {

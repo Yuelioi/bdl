@@ -2,10 +2,10 @@ import type { RunDownloadOptions } from '../parse/runDownloadOptions';
 import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue';
 import type { LibraryBrowseItem, LibraryContentSource, LibraryCategory, NormalizedSourceTree } from '../../api/dto';
 import { useVideoNavigation } from '../parse/useVideoNavigation';
-import { mobilePickExportDirectory, parseCreateSource, type ParseCancelReason } from '../../api/tauri';
+import { parseCreateSource, type ParseCancelReason } from '../../api/tauri';
 import { useAccountStore } from '../../stores/account';
 import { useLibraryStore } from '../../stores/library';
-import { taskRequest, useParseStore, type DetailLocation } from '../../stores/parse';
+import { cloneTree, taskRequest, useParseStore, type DetailLocation } from '../../stores/parse';
 import { useUiStore } from '../../stores/ui';
 import { useQueueStore } from '../../stores/queue';
 import { isMobilePlatform } from '../../platform/environment';
@@ -16,7 +16,7 @@ import { bilibiliFavoriteCategoryUrl } from '../../utils/bilibiliLinks';
 import { sourceKindLabels } from '../parse/parseResultTree';
 
 const viewedAtFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-export function useLibraryPage(platform: 'desktop' | 'mobile') {
+export function useLibraryPage(shortLabels: () => boolean) {
   const account = useAccountStore();
   const library = useLibraryStore();
   const queue = useQueueStore();
@@ -33,15 +33,20 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   };
   const listVideos = computed(() => library.activeKind === 'watch_later' ? library.watchLaterItems ?? [] :
     library.activeKind === 'history' ? library.activePage?.items ?? [] : []);
-  const runOptions = ref<RunDownloadOptions | null>(null);
   const optionsOpen = ref(false);
-  const openDownloadSettings = async () => {
+  const pendingVideos = ref<LibraryBrowseItem[]>([]);
+  const downloadVideos = async (items: LibraryBrowseItem[]) => {
+    if (submitting.value || !items.length || lookupId.value) return;
     const settings = useSettingsStore();
     const epoch = selectionEpoch;
     await settings.ensureLoaded();
     if (epoch !== selectionEpoch) return;
-    if (settings.loaded) optionsOpen.value = true;
-    else ui.pushToast('未能读取下载设置', 'danger');
+    if (!settings.loaded) {
+      ui.pushToast('未能读取下载设置', 'danger');
+      return;
+    }
+    pendingVideos.value = [...items];
+    optionsOpen.value = true;
   };
   const libraryBatch = ref<{ total: number; processed: number; paused: boolean } | null>(null);
   let wakeBatch: (() => void) | undefined;
@@ -54,24 +59,19 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     if (libraryBatch.value?.paused) resumeBatch();
     else if (libraryBatch.value) libraryBatch.value.paused = true;
   };
-  const downloadSelectedVideos = (all = false) => downloadVideos(all ? [...listVideos.value] : [...selectedVideos.value.values()]);
-  const downloadVideos = async (items: LibraryBrowseItem[]) => {
-    if (submitting.value || !items.length) return;
+  const downloadSelectedVideos = (all = false) =>
+    downloadVideos(all ? listVideos.value : [...selectedVideos.value.values()]);
+  const downloadWithSettings = async (options: RunDownloadOptions) => {
+    const items = pendingVideos.value;
+    if (!optionsOpen.value || submitting.value || !items.length) return;
+    optionsOpen.value = false;
     const settings = useSettingsStore();
     const jobs = usePreparationsStore();
     const epoch = selectionEpoch;
     submitting.value = true;
     try {
-      await settings.ensureLoaded();
       const defaults = settings.saved;
-      const options = runOptions.value;
-      let directory = isMobilePlatform() ? (options?.documentTreeOutput ?? defaults.document_tree_output) : null;
-      if (isMobilePlatform() && !directory) {
-        directory = await mobilePickExportDirectory();
-        if (!directory) return;
-      }
       const failures: string[] = [];
-      const batchKey = jobs.startSubmission(items.length);
       if (items.length > 1) libraryBatch.value = { total: items.length, processed: 0, paused: false };
       for (const item of items) {
         if (libraryBatch.value?.paused && epoch === selectionEpoch) await new Promise<void>(resolve => { wakeBatch = resolve; });
@@ -86,9 +86,11 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
             : item.cid ? parts.find(part => part.cid === item.cid) : parts[(item.page_number ?? 1) - 1];
           if (!target) throw new Error('没有找到可下载的视频：' + item.title);
           const request = taskRequest(tree.source.id, [target.id], {
-            ...options, documentTreeOutput: directory,
+            ...options,
+            downloadDir: isMobilePlatform() ? null : options.downloadDir,
+            documentTreeOutput: isMobilePlatform() ? options.documentTreeOutput : null,
           }, defaults);
-          await jobs.submit(request, tree, 'library', batchKey);
+          await jobs.submit(request, tree, 'library');
           if (epoch === selectionEpoch) selectedVideos.value.delete(item.media_id);
         } catch (error) {
           if (epoch !== selectionEpoch) return;
@@ -97,7 +99,6 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
         }
         if (libraryBatch.value) libraryBatch.value.processed++;
       }
-      if (!failures.length && selectionEpoch === epoch) runOptions.value = null;
       if (failures.length) ui.pushToast(failures.length === 1 ? failures[0]! : `有 ${failures.length} 个视频添加失败，已保留勾选。`, 'danger');
     } catch (error) { ui.pushToast(error instanceof Error ? error.message : String(error), 'danger'); }
     finally { libraryBatch.value = null; submitting.value = false; }
@@ -120,13 +121,13 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   const categories: Array<{
     kind: LibraryCategory;
     label: string;
-    description: string;
+    shortLabel: string;
     icon: string;
   }> = [
-    { kind: 'created_favorite', label: platform === 'mobile' ? '收藏' : '我的收藏', description: '我创建的', icon: 'i-tabler-bookmarks' },
-    { kind: 'collected_favorite', label: platform === 'mobile' ? '订阅' : '订阅合集', description: '我收藏的', icon: 'i-tabler-folders' },
-    { kind: 'watch_later', label: platform === 'mobile' ? '待看' : '稍后再看', description: '稍后观看的视频', icon: 'i-tabler-clock' },
-    { kind: 'history', label: platform === 'mobile' ? '历史' : '播放历史', description: '观看过的视频', icon: 'i-tabler-history' },
+    { kind: 'created_favorite', label: '我的收藏', shortLabel: '收藏', icon: 'i-tabler-bookmarks' },
+    { kind: 'collected_favorite', label: '订阅合集', shortLabel: '订阅', icon: 'i-tabler-folders' },
+    { kind: 'watch_later', label: '稍后再看', shortLabel: '待看', icon: 'i-tabler-clock' },
+    { kind: 'history', label: '播放历史', shortLabel: '历史', icon: 'i-tabler-history' },
   ];
   const activeCategory = computed(() => categories.find((item) => item.kind === library.activeKind) ?? categories[0]);
   const activeCategoryUrl = computed(() => library.activeKind === 'history' ? 'https://www.bilibili.com/account/history' : library.activeKind === 'watch_later' ? 'https://www.bilibili.com/list/watchlater' : bilibiliFavoriteCategoryUrl(account.profile.mid, library.activeKind));
@@ -136,9 +137,9 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   });
   const categoryTabs = computed(() =>
     categories.map((category) => ({
-      label: category.label,
+      label: shortLabels() ? category.shortLabel : category.label,
       value: category.kind,
-      icon: platform === 'desktop' ? category.icon : undefined,
+      icon: category.icon,
       count: library.pages[category.kind]?.total ?? undefined,
     })),
   );
@@ -180,18 +181,18 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
       if (selectedVideos.value.has(item.media_id) === remove) toggleVideo(item);
     }
   }
-  const load = async (kind = library.activeKind, targetPage = 1) => {
+  const load = async (kind = library.activeKind, targetPage?: number) => {
     if (!pageActive || !account.profile.logged_in) return;
     await library.load(kind, targetPage);
   };
   watch([() => library.activeKind, () => account.profile.mid], () => {
     optionsOpen.value = false;
-    runOptions.value = null;
   });
   const selectCategory = async (kind: LibraryCategory) => {
     if (detailFolder.value || detailLoading.value) await clearFolder('library_folder_closed');
     invalidateLookup();
     selectedVideos.value.clear();
+    optionsOpen.value = false;
     selectionEpoch++;
     resumeBatch();
     query.value = '';
@@ -217,8 +218,12 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     stoppingInitial.value = false;
     detailLoading.value = true;
     try {
-      const tree = await parse.createSource(item.source_url) && parse.activeSource;
+      const folders = library.cache.folders;
+      const key = library.activeKind + ':' + item.source_url;
+      const cached = folders.get(key);
+      const tree = await parse.createSource(item.source_url, cached) && parse.activeSource;
       if (!current() || !tree || stoppingInitial.value) return;
+      if (!cached) folders.set(key, cloneTree(tree));
       showDetail(item, tree);
       return tree.source.id;
     } finally {
@@ -252,12 +257,10 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     detailLoading.value = false;
     if (ownsWorkspace) await parse.clearWorkspace(reason);
   };
-  if (platform === 'desktop') {
-    watch(() => ui.libraryHomeRequest, () => {
-      invalidateLookup();
-      if (detailFolder.value) void clearFolder('library_folder_closed');
-    });
-  }
+  watch(() => ui.libraryHomeRequest, () => {
+    invalidateLookup();
+    if (detailFolder.value) void clearFolder('library_folder_closed');
+  });
   const openLibraryVideo = (request: VideoRequest) => {
     const folder = detailFolder.value;
     return openVideo(request, (tree, url, sectionId) => {
@@ -300,6 +303,7 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   });
   onDeactivated(() => {
     invalidateLookup();
+    optionsOpen.value = false;
     selectionEpoch++;
     resumeBatch();
     pageActive = false;
@@ -308,7 +312,7 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
   watch(
     () => [account.profile.logged_in, account.profile.mid] as const,
     ([loggedIn, mid], previous) => {
-      if (!loggedIn || previous?.[1] !== mid) { invalidateLookup(); selectedVideos.value.clear(); selectionEpoch++; resumeBatch(); }
+      if (!loggedIn || previous?.[1] !== mid) { invalidateLookup(); selectedVideos.value.clear(); optionsOpen.value = false; selectionEpoch++; resumeBatch(); }
       if (!loggedIn) {
         if (detailFolder.value || detailLoading.value) void clearFolder('account_changed');
         library.clear();
@@ -335,7 +339,7 @@ export function useLibraryPage(platform: 'desktop' | 'mobile') {
     activeCategoryUrl,
     categoryFilter,
     categoryTabs,
-    libraryBatch, toggleBatchPause, runOptions, optionsOpen, openDownloadSettings, checked, togglePage, toggleVideo, selectedVideos, downloadSelectedVideos, downloadVideos, submitting, lookupId, listVideos,
+    libraryBatch, toggleBatchPause, pendingVideos, downloadWithSettings, optionsOpen, checked, togglePage, toggleVideo, selectedVideos, downloadSelectedVideos, submitting, lookupId, listVideos,
     page,
     visibleItems,
     viewedAtFormat,

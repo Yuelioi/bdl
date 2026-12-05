@@ -64,7 +64,17 @@ button {
 
 .manage {
   justify-self: end;
-  padding-inline: 0.25rem;
+  padding-inline: var(--space-12);
+  min-height: 2.25rem;
+  border: 1px solid var(--workspace-edge);
+  border-radius: var(--radius-action);
+  background: var(--workspace-panel);
   font-size: var(--media-list-action-size, var(--font-13));
+}
+
+.manage[aria-pressed='true'] {
+  color: var(--color-accent-strong);
+  background: var(--color-accent-faint);
+  border-color: var(--color-accent-soft);
 }
 </style>

@@ -29,6 +29,7 @@
   --color-dimmed: oklch(0.63 0.006 260);
   --color-accent: var(--brand-pink);
   --color-accent-strong: #bf4266;
+  --color-accent-edge: #ffaac3;
   --color-accent-soft: #ffdae5;
   --color-accent-faint: #fff1f5;
   --color-focus-outline: var(--color-accent-strong);
@@ -118,6 +119,7 @@
   --color-muted: oklch(0.68 0.008 260);
   --color-dimmed: oklch(0.55 0.007 260);
   --color-accent-strong: #ffa4bf;
+  --color-accent-edge: #ae5675;
   --color-accent-soft: #48303a;
   --color-accent-faint: #30242a;
   --color-focus-outline: #ffa4bf;

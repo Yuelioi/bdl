@@ -6,7 +6,7 @@ type RegisterMobileBack = (tab: AppTab, handler: MobileBackHandler, priority: nu
 export const mobileBackKey: InjectionKey<RegisterMobileBack> = Symbol('mobileBack');
 
 export function useMobileBack(tab: AppTab, handler: MobileBackHandler, priority = 0) {
-  const register = inject(mobileBackKey);
+  const register = inject(mobileBackKey, null);
   let unregister: (() => void) | undefined;
   const activate = () => {
     unregister ??= register?.(tab, handler, priority);

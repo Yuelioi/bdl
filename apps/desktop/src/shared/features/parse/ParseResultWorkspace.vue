@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import SourceDetailLayout from './SourceDetailLayout.vue';
+import SingleVideoDetail from './SingleVideoDetail.vue';
+import { isSingleVideo } from '../../utils/sourceMedia';
+import VideoCollectionButton from './VideoCollectionButton.vue';
+import { computed } from 'vue';
+import CollectionSections from '../../ui/CollectionSections.vue';
+import { hasMultipleCollectionSections } from './collectionSections';
+import UiEmptyState from '../../ui/EmptyState.vue';
+import UiInlineNotice from '../../ui/InlineNotice.vue';
+import SourceMediaList from '../../ui/SourceMediaList.vue';
+
+import DetailToolbar from './DetailToolbar.vue';
+import SourceLoadStatus from './SourceLoadStatus.vue';
+import SourceParseControls from './SourceParseControls.vue';
+import { useParseResultWorkspace } from './useParseResultWorkspace';
+import type { VideoRequest } from '../../utils/sourceMedia';
+defineProps<{ backLabel: string }>();
+const emit = defineEmits<{ parseVideo: [request: VideoRequest]; back: [] }>();
+const {
+  parse,
+  activeSource,
+  selectedIds,
+  tableRows,
+  sourceRequestLoading,
+  pacedParsing,
+  pacedStopping,
+  activeLoading,
+  activeError,
+  activeErrorDetail,
+  hasMore,
+  toggleAllResults,
+  parseAll,
+  stopParsing,
+  toggleNode,
+} = useParseResultWorkspace();
+const showLoadToolbar = computed(() => !isSingleVideo(activeSource.value) &&
+  !hasMultipleCollectionSections(activeSource.value) && (hasMore.value || activeLoading.value));
+</script>
+<template>
+  <section v-if="activeSource" class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+    <SourceDetailLayout :source="activeSource">
+      <template #toolbar>
+        <DetailToolbar :back-label="backLabel" clearable :busy="activeLoading" @back="emit('back')" @clear="parse.clearWorkspace()" />
+      </template>
+      <template v-if="showLoadToolbar" #progress>
+        <SourceLoadStatus
+          :loaded="activeSource.source.loaded_count"
+          :total="activeSource.source.total_count"
+          :has-more="hasMore"
+        />
+        <SourceParseControls
+          :source-id="activeSource.source.id"
+          :has-more="hasMore"
+          :loading="sourceRequestLoading"
+          :parsing-all="pacedParsing"
+          :stopping="pacedStopping"
+          @parse-all="parseAll"
+          @stop="stopParsing"
+        />
+      </template>
+      <template #default="{ heading }">
+
+        <VideoCollectionButton v-if="activeSource.source.kind === 'video' && !isSingleVideo(activeSource)" :source="activeSource" @open="emit('parseVideo', $event)" />
+        <CollectionSections v-if="hasMultipleCollectionSections(activeSource)" :source="activeSource" can-open-video @open-video="emit('parseVideo', $event)" :disabled="activeLoading" />
+        <SingleVideoDetail :heading="heading" v-else-if="activeSource && isSingleVideo(activeSource)" :source="activeSource" :disabled="activeLoading" @open="emit('parseVideo', $event)" />
+        <SourceMediaList
+          v-else-if="tableRows.length"
+          :compact="activeSource.source.kind === 'video'"
+          class="workspace-surface min-h-0 flex-1"
+          can-open-video
+          @open-video="emit('parseVideo', $event)"
+          :rows="tableRows"
+          :source="activeSource"
+          :selected-ids="selectedIds"
+          :disabled="activeLoading"
+          @toggle="toggleNode"
+          @toggle-all="toggleAllResults"
+          hide-selection-count
+        />
+        <UiEmptyState
+          v-else
+          title="没有可选择内容"
+          description="当前来源没有可下载的视频或分集。"
+          icon="i-tabler-folder-open"
+          layout="stacked"
+          compact
+          embedded
+        />
+        <UiInlineNotice v-if="activeError" tone="danger" :detail="activeErrorDetail ?? undefined">{{
+          activeError
+        }}</UiInlineNotice>
+      </template>
+    </SourceDetailLayout>
+  </section>
+
+  <template v-else>
+    <DetailToolbar :back-label="backLabel" @back="emit('back')" />
+    <UiEmptyState
+      title="从一个来源开始"
+      description="输入视频、合集、收藏夹、UP 主空间、番剧或课程链接。"
+      icon="i-tabler-link"
+      layout="stacked"
+    >
+      <template #detail>解析结果只保留在当前会话；确认选择后才会创建下载任务。</template>
+    </UiEmptyState>
+  </template>
+</template>

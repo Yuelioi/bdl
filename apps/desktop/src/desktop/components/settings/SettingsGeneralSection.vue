@@ -8,6 +8,7 @@ import type { SettingsSnapshot } from '../../../shared/api/dto';
 import ParseRulesEditor from '../../../shared/features/settings/ParseRulesEditor.vue';
 import ClipboardPreference from '../../../shared/ui/ClipboardPreference.vue';
 
+defineProps<{ desktop: boolean }>();
 const theme = useThemeStore();
 const settings = useSettingsStore();
 const savingTray = ref(false);
@@ -48,7 +49,7 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
         </template>
       </URadioGroup>
     </SettingsCard>
-    <SettingsCard title="系统托盘" icon="i-tabler-app-window">
+    <SettingsCard v-if="desktop" title="系统托盘" icon="i-tabler-app-window">
       <div class="settings-toggle-list">
         <div class="settings-toggle-row">
           <label for="general-tray">启用系统托盘</label>

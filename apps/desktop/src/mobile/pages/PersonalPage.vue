@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { mobileRailLayoutKey } from '../app/layout';
+import { computed, inject, ref, watch } from 'vue';
 import { useUiStore } from '../../shared/stores/ui';
 import { useUpdateStore } from '../../shared/stores/update';
 import { visibleSettingsSections } from '../../shared/features/settings/settingsCatalog';
@@ -10,8 +11,8 @@ import { coverUrl } from '../../shared/utils/coverUrl';
 import AppearanceMenu from '../../shared/ui/AppearanceMenu.vue';
 import UiButton from '../../shared/ui/Button.vue';
 import MobileSheet from '../components/MobileSheet.vue';
-import SettingsPage from './SettingsPage.vue';
-import AboutPage from './AboutPage.vue';
+import SettingsPage from '../../app/pages/SettingsPage.vue';
+import AboutPage from '../../app/pages/AboutPage.vue';
 import { useMobileBack } from '../app/useMobileBack';
 const ui = useUiStore();
 const updater = useUpdateStore();
@@ -19,6 +20,7 @@ const groups = computed(() => {
   const sections = visibleSettingsSections(updater.supported);
   return settingsGroups.map(label => ({ label, sections: sections.filter(section => section.group === label) }));
 });
+const rail = inject(mobileRailLayoutKey);
 const queue = useQueueStore();
 const account = useAccountStore();
 const accountOpen = ref(false);
@@ -53,12 +55,12 @@ const stats = [
 <template>
   <div class="personal-workspace">
     <SettingsPage
-      v-if="ui.mobilePersonalPage === 'settings'"
+      v-if="ui.mobilePersonalPage !== 'about' && (rail || ui.mobilePersonalPage === 'settings')"
       @back="closePersonalPage"
     />
     <AboutPage v-else-if="ui.mobilePersonalPage === 'about'" @back="closePersonalPage" />
     <section v-else class="mobile-page personal-page">
-      <section class="profile-card">
+      <section class="profile-card workspace-surface">
         <UButton
           variant="ghost"
           color="neutral"
@@ -98,7 +100,7 @@ const stats = [
           </UButton>
         </nav>
       </section>
-      <section v-for="group in groups" :key="group.label" class="personal-group" :aria-label="group.label">
+      <section v-for="group in groups" :key="group.label" class="personal-group workspace-surface" :aria-label="group.label">
         <h2 class="group-title">{{ group.label }}</h2>
         <UButton
           v-for="section in group.sections"
@@ -131,6 +133,7 @@ const stats = [
             </UButton>
           </AppearanceMenu>
           <UButton
+            v-if="!rail"
             variant="ghost"
             color="neutral"
             :ui="{ label: 'contents' }"
@@ -186,6 +189,7 @@ const stats = [
 
 .profile-card {
   flex-shrink: 0;
+  padding: var(--space-8);
 }
 
 .profile-account {
@@ -242,10 +246,11 @@ const stats = [
 }
 
 .profile-stats {
+  background: var(--workspace-highlight);
+  border-radius: var(--radius-12);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding-block: var(--space-4);
-  border-block: 0.0625rem solid var(--color-border);
 }
 
 .profile-stats button {
@@ -273,6 +278,7 @@ const stats = [
 .personal-group {
   flex-shrink: 0;
   display: grid;
+  padding: var(--space-12) var(--space-8) var(--space-4);
 }
 
 .group-title {
@@ -288,7 +294,7 @@ const stats = [
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: 2.5rem;
+  min-height: 3rem;
   border: 0;
   border-bottom: 0.0625rem solid var(--color-border);
   border-radius: 0;
@@ -304,9 +310,11 @@ const stats = [
 .row-icon {
   display: grid;
   place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  color: var(--color-muted);
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-12);
+  background: var(--color-accent-faint);
+  color: var(--color-accent-strong);
   flex-shrink: 0;
 }
 

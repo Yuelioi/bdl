@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { open } from '@tauri-apps/plugin-dialog';
+import { usePhoneLayout } from '../../ui/phoneLayout';
 import { duplicateNamingOptions } from '../settings/settingsCatalog';
 import NamingPresetSelect from '../settings/NamingPresetSelect.vue';
 import DownloadPresetDialog from '../settings/DownloadPresetDialog.vue';
@@ -14,8 +15,8 @@ import { isMobilePlatform } from '../../platform/environment';
 import { useSettingsStore } from '../../stores/settings';
 import UiButton from '../../ui/Button.vue';
 import { workflowExtension, workflowOutputs } from '../../utils/downloadWorkflow';
-defineProps<{ disabled?: boolean }>();
-const emit = defineEmits<{ manage: []; error: [error: unknown] }>();
+defineProps<{ disabled?: boolean; directoryName?: string | null }>();
+const emit = defineEmits<{ chooseDirectory: []; manage: []; error: [error: unknown] }>();
 const downloadDir = defineModel<string>('downloadDir', { required: true });
 const downloadPresetId = defineModel<string>('downloadPresetId', { required: true });
 const namingTemplate = defineModel<string>('namingTemplate', { required: true });
@@ -24,6 +25,10 @@ const duplicateNamingStrategy = defineModel<SettingsSnapshot['duplicate_naming_s
   required: true,
 });
 const settings = useSettingsStore();
+const phone = usePhoneLayout();
+const namingOptions = computed(() => duplicateNamingOptions.map(option =>
+  phone.value && option.value === 'skip_existing' ? { ...option, label: '跳过已有文件' } : option,
+));
 const mobile = isMobilePlatform();
 const selectedPreset = computed(() => settings.saved.download_presets.find((p) => p.id === downloadPresetId.value));
 const effectiveOutputExtension = computed(() =>
@@ -90,7 +95,16 @@ const chooseDownloadDir = async () => {
           <UIcon name="i-tabler-folder-open" class="size-4" aria-hidden="true" />选择
         </UiButton>
       </div>
-      <slot v-else name="mobile-directory" />
+      <div v-else class="export-directory">
+        <div>
+          <strong>保存目录</strong>
+          <span>{{ directoryName || '尚未选择目录' }}</span>
+        </div>
+        <UiButton :variant="directoryName ? 'secondary' : 'primary'" :disabled="disabled" @click="emit('chooseDirectory')">
+          <UIcon name="i-tabler-folder-open" class="size-4" aria-hidden="true" />
+          {{ directoryName ? '更换目录' : '选择目录' }}
+        </UiButton>
+      </div>
       <NamingPresetSelect
         v-model="namingTemplate"
         v-model:version="namingVersion"
@@ -98,29 +112,11 @@ const chooseDownloadDir = async () => {
         :extension="effectiveOutputExtension"
         @manage="emit('manage')"
       />
-      <UiSelect v-model="duplicateNamingStrategy" label="重名处理" :options="duplicateNamingOptions" :disabled="disabled">
-        <template #hint>
-          <UPopover :content="{ side: 'top', align: 'start', collisionPadding: 16 }">
-            <UButton
-              icon="i-tabler-help-circle"
-              aria-label="重名处理说明"
-              variant="ghost"
-              color="neutral"
-              size="xs"
-              class="planner-help"
-              :ui="{ leadingIcon: 'size-3.5' }"
-            />
-            <template #content>
-              <p class="m-0 max-w-64 p-3 text-(length:--font-12) leading-5 text-(--color-muted)">
-                目标文件已存在时使用此策略；传输记录中的重复任务会另外提示。
-              </p>
-            </template>
-          </UPopover>
-        </template>
-      </UiSelect>
+      <UiSelect v-model="duplicateNamingStrategy" label="重名处理" :options="namingOptions" :disabled="disabled" />
     </SettingsCard>
   </div>
   <DownloadPresetDialog
+    :apply-on-save="false"
     v-model="downloadPresetOpen"
     :mode="downloadPresetMode"
     :preset-id="downloadPresetId"
@@ -133,7 +129,7 @@ const chooseDownloadDir = async () => {
 </template>
 <style scoped>
 .options-fields {
-  container-type: inline-size;
+  container: download-fields / inline-size;
   display: grid;
   gap: var(--space-12);
 }
@@ -146,10 +142,23 @@ const chooseDownloadDir = async () => {
   gap: var(--space-8);
 }
 
-.planner-help {
-  min-height: 1.25rem;
-  padding: 0.125rem;
-  border-radius: var(--radius-6);
+.export-directory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-12);
+  font-size: var(--font-13);
+  overflow-wrap: anywhere;
+}
+
+.export-directory strong {
+  font-weight: 500;
+}
+
+.export-directory span {
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--font-12);
 }
 
 .options-preview,
@@ -184,10 +193,10 @@ const chooseDownloadDir = async () => {
   }
 }
 
-@container (min-width: 29rem) {
+@container download-fields (min-width: 17rem) {
   .options-fields :deep(.ui-form-field) {
     display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
+    grid-template-columns: var(--option-label, 5.5rem) minmax(0, 1fr);
     align-items: center;
     gap: var(--space-8);
   }
@@ -199,18 +208,37 @@ const chooseDownloadDir = async () => {
 
   .options-preview,
   .options-fields :deep(.naming-preview) {
-    margin-inline-start: 6rem;
+    margin-inline-start: calc(var(--option-label, 5.5rem) + var(--space-8));
   }
 }
 
-@container (max-width: 23rem) {
+@container download-fields (width < 29rem) {
+  .options-fields :deep(.settings-card) {
+    --option-label: 3.25rem;
+    --height-input: 1.875rem;
+  }
+
+  .options-fields :deep(.ui-form-field) {
+    min-width: 0;
+  }
+
+  .options-preview,
+  .options-fields :deep(.naming-preview) {
+    padding: 0.3125rem 0.5rem;
+  }
+
+  .export-directory > div {
+    display: grid;
+    grid-template-columns: var(--option-label) minmax(0, 1fr);
+    gap: var(--space-8);
+    align-items: center;
+  }
+}
+
+@container download-fields (width < 15rem) {
   .options-preset-row:has(> .preset-select-actions),
   .options-fields :deep(.naming-preset-row.has-actions) {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .options-fields :deep(.preset-select-actions) {
-    justify-content: end;
   }
 }
 </style>

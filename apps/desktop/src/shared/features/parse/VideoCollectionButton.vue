@@ -27,7 +27,7 @@ const parents = computed(() => {
 
 <template>
   <template v-if="card">
-  <section v-for="parent in parents" :key="parent.label" class="parent-panel" :class="{ 'workspace-surface': !mobile }">
+  <section v-for="parent in parents" :key="parent.label" class="parent-panel workspace-surface">
     <h3 class="detail-panel-heading"><UIcon :name="parent.label === '所属系列' ? 'i-tabler-folders' : 'i-tabler-folder'" aria-hidden="true" />{{ parent.label }}</h3>
     <button
       v-if="source"
@@ -46,10 +46,9 @@ const parents = computed(() => {
       <CardEnterIcon v-else />
     </button>
   </section>
-  <p v-if="!parents.length && !mobile" class="empty-parent workspace-surface">
+  <p v-if="!parents.length" class="empty-parent workspace-surface">
     <UIcon name="i-tabler-folder" aria-hidden="true" />暂无所属合集
   </p>
-  <section v-else-if="!parents.length" class="parent-panel"><h3 class="detail-panel-heading"><UIcon name="i-tabler-folder" aria-hidden="true" />所属合集</h3><p>暂无所属合集</p></section>
   </template>
   <button
     v-else-if="source && collection && hasParent"
@@ -160,13 +159,6 @@ const parents = computed(() => {
 
 .parent-panel {
   overflow: hidden;
-}
-
-.parent-panel:not(.workspace-surface) {
-  border: 1px solid var(--detail-edge);
-  border-radius: var(--radius-12);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-panel);
 }
 
 .empty-parent {

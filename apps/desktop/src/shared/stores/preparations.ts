@@ -2,13 +2,12 @@ import { defineStore } from 'pinia'
 import { preparationSetPaused, preparationCancel, preparationConfirm, preparationDismiss, preparationList, selectionSubmitTasks, type SelectionCreateTasksRequest } from '../api/tauri'
 import type { DuplicateTaskPolicy, NormalizedSourceTree, PreparationJob } from '../api/dto'
 import { commandDiagnostic } from '../utils/commandDiagnostic'
+import { useUiStore } from './ui'
 import { useQueueStore } from './queue'
 
 export const usePreparationsStore = defineStore('preparations', {
   state: () => ({
     jobs: [] as PreparationJob[],
-    lastCompletedId: null as string | null,
-    videoBatch: null as { key: string; jobIds: Set<string>; taskIds: Set<string> } | null,
     submitting: 0,
     busyIds: [] as string[],
     error: null as string | null,
@@ -21,32 +20,16 @@ export const usePreparationsStore = defineStore('preparations', {
     pending: state => state.jobs.filter(job => ['queued', 'preparing', 'paused', 'awaiting_confirmation'].includes(job.status)),
   },
   actions: {
-    startSubmission(count: number) {
-      const batch = count > 1 ? { key: crypto.randomUUID(), jobIds: new Set<string>(), taskIds: new Set<string>() } : null
-      this.videoBatch = batch
-      return batch?.key
-    },
-    trackCreatedTasks(jobs: PreparationJob[]) {
-      const batch = this.videoBatch
-      if (!batch) return
-      for (const job of jobs) {
-        if (batch.jobIds.has(job.id)) for (const id of job.created_task_ids ?? []) batch.taskIds.add(id)
-      }
-    },
     upsert(job: PreparationJob) {
       // A list requested before this acknowledgement cannot replace it.
       this.generation++
       this.jobs = [job, ...this.jobs.filter(value => value.id !== job.id)]
     },
-    async submit(request: SelectionCreateTasksRequest, snapshot: NormalizedSourceTree, origin: string, batchKey?: string) {
+    async submit(request: SelectionCreateTasksRequest, snapshot: NormalizedSourceTree, origin: string) {
       this.submitting++
       try {
         const job = await selectionSubmitTasks(request, snapshot, origin)
-        if (this.videoBatch && this.videoBatch.key === batchKey) {
-          this.videoBatch.jobIds.add(job.id)
-          this.trackCreatedTasks([job])
-        }
-        this.lastCompletedId = job.status === 'completed' ? job.id : null
+        if (job.status === 'completed') useUiStore().notifyQueued(job.created, job.skipped_existing)
         this.upsert(job)
         if (job.status === 'completed') void useQueueStore().list()
         this.schedule()
@@ -71,9 +54,11 @@ export const usePreparationsStore = defineStore('preparations', {
         const jobs = await preparationList()
         if (generation !== this.generation) return
         const finished = jobs.filter(job => job.status === 'completed' && this.jobs.find(previous => previous.id === job.id)?.status !== 'completed')
-        const observed = finished.find(job => this.jobs.some(previous => previous.id === job.id))
-        if (observed) this.lastCompletedId = observed.id
-        this.trackCreatedTasks(jobs)
+        const observed = finished.filter(job => this.jobs.some(previous => previous.id === job.id))
+        if (observed.length) useUiStore().notifyQueued(
+          observed.reduce((count, job) => count + job.created, 0),
+          observed.reduce((count, job) => count + job.skipped_existing, 0),
+        )
         this.jobs = jobs
         this.error = null
         this.detail = null

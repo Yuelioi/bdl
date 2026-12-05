@@ -11,6 +11,7 @@ defineProps<{
 
 <template>
   <dl class="ui-definition-list">
+    <slot />
     <div v-for="item in items" :key="item.label">
       <dt>{{ item.label }}</dt>
       <dd>{{ item.value }}</dd>

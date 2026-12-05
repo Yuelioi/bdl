@@ -8,12 +8,14 @@ const {
   disabled = false,
   compact = false,
   selectAll = false,
+  mark = false,
   onCover = false,
 } = defineProps<{
   label: string;
   disabled?: boolean;
   compact?: boolean;
   selectAll?: boolean;
+  mark?: boolean;
   onCover?: boolean;
 }>();
 </script>
@@ -31,6 +33,18 @@ const {
     <SelectionMark :checked="model" />
     {{ label }}
   </UiButton>
+  <button
+    v-else-if="mark"
+    type="button"
+    class="mark-toggle"
+    role="checkbox"
+    :aria-label="label"
+    :aria-checked="model === 'indeterminate' ? 'mixed' : model"
+    :disabled
+    @click="model = model !== true"
+  >
+    <SelectionMark :checked="model" />
+  </button>
   <UCheckbox
     v-else
     v-model="model"
@@ -63,6 +77,15 @@ const {
   min-height: 1.125rem;
 }
 
+.mark-toggle {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-width: 2.5rem;
+  min-height: 3rem;
+  flex: none;
+}
+
 .ui-checkbox :deep(.ui-checkbox-label) {
   font-size: var(--ui-checkbox-label-size, 0.8125rem);
 }
@@ -88,7 +111,7 @@ const {
 }
 
 .selection-toggle:not([aria-checked='false']) {
-  border-color: color-mix(in srgb, var(--color-accent) 46%, var(--workspace-edge));
+  border-color: var(--color-accent);
   background: var(--color-accent-faint);
 }
 

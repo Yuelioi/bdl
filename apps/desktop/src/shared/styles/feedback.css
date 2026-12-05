@@ -1,5 +1,5 @@
 .feedback-tone {
-  --feedback-border: color-mix(in oklab, var(--color-accent) 34%, var(--color-border));
+  --feedback-border: var(--color-accent-edge);
   --feedback-background: var(--color-accent-faint);
   --feedback-accent: var(--color-accent-strong);
 }

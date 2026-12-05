@@ -17,16 +17,14 @@ import UiDefinitionList from './DefinitionList.vue'
 import UiEmptyState from './EmptyState.vue'
 import UiInlineNotice from './InlineNotice.vue'
 import UiStatusBadge from './StatusBadge.vue'
-import UiTabs from './Tabs.vue'
 import { isMobilePlatform } from '../platform/environment'
 import { captureDiagnosticEnvironment } from '../utils/diagnosticEnvironment'
 import { writeClipboardText } from '../utils/clipboard'
 import { failureGuidance, latestFailureEntry, ruleForEntry } from '../utils/failureDiagnostic'
 import { audioCodecOptions, audioQualityOptions, codecOptions, videoQualityOptions } from '../features/settings/settingsCatalog'
 
-const { task, progress, logs, logsLoading = false } = defineProps<{
+const { task, logs, logsLoading = false } = defineProps<{
   task: DownloadTask | null
-  progress: number
   logs: QueueLogEntry[]
   logsLoading?: boolean
 }>()
@@ -37,7 +35,6 @@ const emit = defineEmits<{
 }>()
 
 const ui = useUiStore()
-const selectedTab = ref('overview')
 const copied = ref(false)
 const {
   busy: exportingDiagnostics, folderReady, notice: exportNotice, noticeTone,
@@ -46,11 +43,6 @@ const {
 const mobile = isMobilePlatform()
 const transferCapabilities = { canOpenOutput: !mobile }
 
-const tabs = computed(() => [
-  { label: '概览', value: 'overview' },
-  { label: '轨道', value: 'tracks', count: task?.resources.length ?? 0 },
-  { label: '日志', value: 'raw_logs', count: logs.length },
-])
 const diagnostic = computed(() => (task ? createTaskDiagnosticView(task, logs, transferCapabilities) : null))
 const guidance = computed(() => {
   const entry = latestFailureEntry(logs)
@@ -75,8 +67,9 @@ const completedTrackCount = computed(
 )
 const selectionLabel = (options: readonly { value: string; label: string }[], value?: string | null) =>
   options.find((option) => option.value === value)?.label ?? (value && value !== 'unknown' ? value : '未记录')
+const outputName = computed(() => task?.output_path?.split(/[/\\]/).pop())
 const overviewFacts = computed(() => {
-  const facts = [{ label: '输出文件', value: task?.output_path ?? '--' }]
+  const facts: { label: string; value: string }[] = []
   if (!task?.media_selection) return facts
   const selection = task.media_selection
   if (task.resources.some((resource) => resource.intent === 'video')) {
@@ -139,16 +132,11 @@ watch(
   () => {
     copied.value = false
     resetExport()
-    selectedTab.value = 'overview'
   },
   { immediate: true },
 )
 
 const logPanel = ref<InstanceType<typeof DisclosureCard>>()
-function setTab(value: string) {
-  if (mobile) selectedTab.value = value
-  else if (value === 'raw_logs') logPanel.value?.expand()
-}
 function toggleLogs(event: Event) {
   if ((event.currentTarget as HTMLDetailsElement).open && !logsLoading) emit('refreshLogs')
 }
@@ -207,11 +195,9 @@ const trackTitle = (resource: DownloadResource): string => resourceIntentText(re
 </script>
 
 <template>
-  <div class="task-inspector" :class="{ 'desktop-inspector': !mobile }">
+  <div class="task-inspector">
     <template v-if="task && diagnostic">
-      <UiTabs v-if="mobile" :model-value="selectedTab" :tabs="tabs" @update:model-value="setTab" />
-
-      <section v-if="!mobile || selectedTab === 'overview'" class="tab-panel overview-panel">
+      <section class="tab-panel overview-panel">
         <div
           v-if="diagnostic.tone === 'danger' || diagnostic.tone === 'warning'"
           class="diagnosis-block feedback-tone"
@@ -225,41 +211,36 @@ const trackTitle = (resource: DownloadResource): string => resourceIntentText(re
                 : diagnostic.detail
             }}{{ task.status === 'failed' ? guidance?.tip : '' }}
           </p>
-          <div v-if="task.status === 'failed' && (guidance || !mobile)" class="diagnosis-actions mt-3">
+          <div v-if="task.status === 'failed'" class="diagnosis-actions mt-3">
             <UiButton
               v-if="guidance"
-              :class="{ 'mobile-recovery': mobile }"
-              :size="mobile ? 'default' : 'compact'"
+              size="compact"
               @click="followGuidance"
               >{{ guidance.label }}</UiButton
             >
-            <UiButton size="compact" variant="ghost" @click="setTab('raw_logs')">查看日志</UiButton>
+            <UiButton size="compact" variant="ghost" @click="logPanel?.expand()">查看日志</UiButton>
           </div>
         </div>
-        <div v-if="mobile && (task.status !== 'failed' || task.resources.length)" class="overview-strip">
-          <div>
-            <strong>{{ progress }}%</strong>
-            <span>{{ statusLabel(task.status) }}</span>
-          </div>
-          <div>
-            <strong>{{ completedTrackCount }}</strong>
-            <span>完成轨道</span>
-          </div>
-          <div :class="{ danger: failedTrackCount > 0 }">
-            <strong>{{ failedTrackCount }}</strong>
-            <span>失败轨道</span>
-          </div>
-        </div>
-        <section :class="{ 'workspace-surface output-facts': !mobile }">
-          <h3 v-if="!mobile"><UIcon name="i-tabler-folder" aria-hidden="true" />输出信息</h3>
-          <UiDefinitionList :items="overviewFacts" />
+        <section class="workspace-surface output-facts">
+          <h3><UIcon name="i-tabler-folder" aria-hidden="true" />输出信息</h3>
+          <UiDefinitionList :items="overviewFacts">
+            <div class="output-path">
+              <dt>输出文件</dt>
+              <dd>
+                <span :class="{ 'full-path': outputName && outputName !== task.output_path }">{{ task.output_path || '--' }}</span>
+                <details v-if="outputName && outputName !== task.output_path" class="short-path">
+                  <summary :aria-label="'完整路径，' + outputName">{{ outputName }}</summary>
+                  {{ task.output_path }}
+                </details>
+              </dd>
+            </div>
+          </UiDefinitionList>
         </section>
       </section>
 
       <DisclosureCard
-        v-if="mobile ? selectedTab === 'tracks' : task.resources.length"
+        v-if="task.resources.length"
         :key="'tracks-' + task.id"
-        :flat="mobile"
         title="媒体轨道"
         icon="i-tabler-layers-subtract"
       >
@@ -287,10 +268,8 @@ const trackTitle = (resource: DownloadResource): string => resourceIntentText(re
         </section>
       </DisclosureCard>
       <DisclosureCard
-        v-if="!mobile || selectedTab === 'raw_logs'"
         :key="'logs-' + task.id"
         ref="logPanel"
-        :flat="mobile"
         title="诊断日志"
         icon="i-tabler-report-search"
         @toggle="toggleLogs"
@@ -312,7 +291,7 @@ const trackTitle = (resource: DownloadResource): string => resourceIntentText(re
             <UiInlineNotice v-if="exportNotice" :tone="noticeTone">{{ exportNotice }}</UiInlineNotice>
             <div v-for="log in redactedLogs" :key="`${log.created_at}-${log.message}`" class="log-row">
               <div class="log-meta">
-                <span :class="`level-${log.level}`">{{ mobile ? log.level : levelLabels[log.level] }}</span>
+                <span :class="`level-${log.level}`">{{ levelLabels[log.level] }}</span>
                 <time>{{ new Date(log.created_at).toLocaleString('zh-CN') }}</time>
               </div>
               <p>{{ redactLogMessage(log.message) }}</p>

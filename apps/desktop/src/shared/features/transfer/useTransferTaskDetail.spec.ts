@@ -1,40 +1,43 @@
+import { nextTick, reactive } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DownloadTask } from '../../api/dto';
-import { useTransferTaskDetail, type TransferTaskDetailQueue } from './useTransferTaskDetail';
+import { useTransferTaskDetail } from './useTransferTaskDetail';
 
-const task = { id: 'task:one', title: '任务一' } as DownloadTask;
-const createQueue = (): TransferTaskDetailQueue => ({
-  selectedTaskId: null,
-  selectedTask: null,
-  logsByTask: {},
-  logsLoadingByTask: {},
-  selectTask: vi.fn(),
-  loadLogs: vi.fn(),
-  taskProgress: vi.fn(() => 42),
-});
+const createQueue = () => {
+  const task = { id: 'task:one', title: '任务一', status: 'completed' } as DownloadTask;
+  return {
+    tasksById: reactive(new Map([[task.id, task]])),
+    loadLogs: vi.fn(),
+    loadOutputSizes: vi.fn(),
+  };
+};
 
 describe('transfer task detail', () => {
-  it('selects the task before opening the inspector', () => {
+  it('opens the requested task and dismisses a removed task', async () => {
     const queue = createQueue();
     const detail = useTransferTaskDetail(queue);
-    detail.openTaskDetail('task:one');
-    expect(queue.selectTask).toHaveBeenCalledWith('task:one');
-    expect(detail.taskDetailOpen.value).toBe(true);
+    detail.inspect('task:one');
+    await nextTick();
+    expect(detail.task.value?.title).toBe('任务一');
+    expect(queue.loadOutputSizes).toHaveBeenCalledWith(['task:one']);
+    queue.tasksById.clear();
+    await nextTick();
+    expect(detail.task.value).toBeUndefined();
   });
 
-  it('projects selected task title, progress and logs', () => {
+  it('loads logs on failure and keeps ordinary inspection lazy', async () => {
     const queue = createQueue();
-    queue.selectedTaskId = task.id;
-    queue.selectedTask = task;
-    queue.logsByTask[task.id] = [{ task_id: task.id, level: 'info', message: '完成', created_at: '' }];
     const detail = useTransferTaskDetail(queue);
-    expect([detail.selectedDetailTitle.value, detail.selectedProgress.value, detail.selectedLogs.value.length]).toEqual(
-      ['任务一', 42, 1],
-    );
+    detail.inspect('task:one');
+    await nextTick();
+    expect(queue.loadLogs).not.toHaveBeenCalled();
+    queue.tasksById.get('task:one')!.status = 'failed';
+    await nextTick();
+    expect(queue.loadLogs).toHaveBeenCalledWith('task:one');
   });
 
-  it('does not refresh logs without a selected task', () => {
+  it('does not refresh logs without an open task', () => {
     const queue = createQueue();
     useTransferTaskDetail(queue).refreshSelectedLogs();
     expect(queue.loadLogs).not.toHaveBeenCalled();

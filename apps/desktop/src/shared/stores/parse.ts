@@ -34,16 +34,16 @@ import { useQueueStore } from './queue'
 import { useSettingsStore } from './settings'
 import { useUiStore } from './ui'
 import { usePreparationsStore } from './preparations'
-import { isSingleVideoInput } from '../utils/bilibiliLinks'
 import type { InlineNotice, NoticeTone } from './feedback'
 import { NOTICE_CLEAR_DELAY } from './feedback'
 import { buildBatchSelectionBySource, selectedBatchSourceIds, toggleBatchEntrySelection } from './parseBatch'
 import { hasMultipleCollectionSections } from '../features/parse/collectionSections'
 import { selectsWholePosts, selectableParts } from '../features/parse/parseResultTree'
+import { isSingleVideo } from '../utils/sourceMedia'
 
+const pendingEstimateTracks = new WeakMap<NormalizedSourceTree, Promise<NormalizedSourceTree>>()
 
 interface BackgroundParseJob {
-  createdTaskIds: string[]
   sourceId: string
   title: string
   status: 'running' | 'stopped' | 'completed' | 'failed'
@@ -300,7 +300,7 @@ export const useParseStore = defineStore('parse', {
         this.noticeTimer = null
       }
     },
-    async createSource(input?: string, options: { singleVideo?: boolean; expandVideoCollection?: boolean } = {}): Promise<boolean> {
+    async createSource(input?: string, cachedFirstPage?: NormalizedSourceTree): Promise<boolean> {
       const inputs = splitParseInputs(input ?? this.input)
 
       if (inputs.length === 0) {
@@ -308,12 +308,7 @@ export const useParseStore = defineStore('parse', {
         return false
       }
 
-      if (options.singleVideo && (inputs.length !== 1 || !isSingleVideoInput(inputs[0]))) {
-        this.setNotice('请输入一个视频链接或 BV / AV；合集、收藏夹等来源请切换到批量解析。', 'warning')
-        return false
-      }
-
-      const resuming = !options.singleVideo && this.stoppedBatchInput === inputs.join('\n')
+      const resuming = this.stoppedBatchInput === inputs.join('\n')
       const previousEntries = resuming ? this.batchEntries : []
       const previousSelection = new Set(this.selectedBatchEntryIds)
       this.stoppedBatchInput = null
@@ -328,10 +323,10 @@ export const useParseStore = defineStore('parse', {
           const sourceInput = inputs[outcomes.length]
           const operationId = this.beginOperation('__create__')
           try {
-            const tree = await parseCreateSource({
+            const tree = cachedFirstPage && inputs.length === 1 ? cloneTree(cachedFirstPage) : await parseCreateSource({
               input: sourceInput,
-              fetch_streams: !batch && options.singleVideo === true,
-              expand_video_collection: !batch && !options.singleVideo && options.expandVideoCollection !== false,
+              fetch_streams: false,
+              expand_video_collection: false,
             }, operationId)
             outcomes.push({ input: sourceInput, tree, error: null, detail: '' })
           } catch (error) {
@@ -357,8 +352,8 @@ export const useParseStore = defineStore('parse', {
         }
         for (const outcome of outcomes) {
           if (!outcome.tree) continue
-          if ((batch || options.singleVideo) && outcome.tree.source.kind !== 'video') {
-            failures.push({ ...outcome, tree: null, error: options.singleVideo ? '该链接不是单个视频，请切换到批量解析。' : '批量模式只支持视频链接' })
+          if (batch && outcome.tree.source.kind !== 'video') {
+            failures.push({ ...outcome, tree: null, error: '批量模式只支持视频链接' })
             continue
           }
           validOutcomes.push({ ...outcome, tree: outcome.tree })
@@ -416,7 +411,7 @@ export const useParseStore = defineStore('parse', {
         const unselectedInputs = new Set(previousEntries.filter(entry => !previousSelection.has(entry.id)).map(entry => entry.input))
         this.selectedBatchEntryIds = this.batchEntries.filter(entry => !unselectedInputs.has(entry.input)).map(entry => entry.id)
         this.syncBatchSelection()
-        if (!options.singleVideo) this.input = [...failures.map((failure) => failure.input), ...inputs.slice(outcomes.length)].join('\n')
+        this.input = [...failures.map((failure) => failure.input), ...inputs.slice(outcomes.length)].join('\n')
         if (batch && this.pacedParsingStopRequestedBySource.__create__ && this.input) this.stoppedBatchInput = this.input
         if (failures.length > 0) {
           this.setNotice(`已解析 ${validOutcomes.length} 个链接，${failures.length} 个失败已保留`, 'warning', undefined, failures.map((failure) => failure.detail).filter(Boolean).join('\n\n'))
@@ -576,7 +571,7 @@ export const useParseStore = defineStore('parse', {
       if (!source) return
       const previous = this.backgroundJob?.sourceId === sourceId ? this.backgroundJob : null
       if (retryFailed && !previous?.failures.length) return
-      let job: BackgroundParseJob = previous ?? { sourceId, title: source.source.title, status: 'running', processed: 0, created: 0, createdTaskIds: [], skipped: 0, error: null, failures: [], donePartIds: [], options: {} }
+      let job: BackgroundParseJob = previous ?? { sourceId, title: source.source.title, status: 'running', processed: 0, created: 0, skipped: 0, error: null, failures: [], donePartIds: [], options: {} }
       job.status = 'running'
       job.error = null
       job.detail = undefined
@@ -659,7 +654,6 @@ export const useParseStore = defineStore('parse', {
               this.endOperation(sourceId, operationId)
             }
             useQueueStore().applyCreatedTasks(result.created)
-            job.createdTaskIds.push(...result.created.map(task => task.id))
             job.created += result.created.length
             job.skipped += result.skipped
             const processed = new Set(result.processed_part_ids)
@@ -687,7 +681,10 @@ export const useParseStore = defineStore('parse', {
           if (!progressed && !stopped()) throw Object.assign(new Error(this.errorsBySource[sourceId] ?? '没有加载到更多内容，已停止添加'), { detail: this.errorDetailsBySource[sourceId] })
         }
         const remaining = retryFailed && this.sources[sourceId] && (this.sources[sourceId].source.has_more || collectPartIds(this.sources[sourceId]).some((id) => !done.has(id)))
-        if (this.backgroundJob) this.backgroundJob.status = stopped() || remaining ? 'stopped' : 'completed'
+        if (this.backgroundJob) {
+          this.backgroundJob.status = stopped() || remaining ? 'stopped' : 'completed'
+          if (this.backgroundJob.status === 'completed' && !job.failures.length) useUiStore().notifyQueued(job.created, job.skipped)
+        }
       } catch (error) {
         if (this.backgroundJob) {
           this.backgroundJob.status = stopped() ? 'stopped' : 'failed'
@@ -886,6 +883,22 @@ export const useParseStore = defineStore('parse', {
     ): Promise<CreateTasksForSourcesResult | null> {
       return this.createTasksForSources([sourceId], options)
     },
+    async singleVideoEstimateSnapshot(tree: NormalizedSourceTree, partIds: string[]) {
+      const sourceId = tree.source.id
+      const pending = pendingEstimateTracks.get(tree)
+      if (pending) return pending
+      const operationId = this.beginOperation(sourceId)
+      const request = selectionPrepare(sourceId, partIds, cloneTree(tree), operationId)
+      pendingEstimateTracks.set(tree, request)
+      try {
+        const prepared = await request
+        if (this.sources[sourceId] === tree) this.upsertSource(prepared)
+        return prepared
+      } finally {
+        pendingEstimateTracks.delete(tree)
+        this.endOperation(sourceId, operationId)
+      }
+    },
     async estimateDownloadSizeForSources(
       sourceIds: string[],
       options: CreateTaskOptions = {},
@@ -894,7 +907,11 @@ export const useParseStore = defineStore('parse', {
       const targets = uniquePartIds(sourceIds).filter(
         (sourceId) => ((options.partIdsBySource?.[sourceId] ?? this.selectionBySource[sourceId])?.length ?? 0) > 0,
       )
-      const snapshots = targets.map(sourceId => ({ sourceId, snapshot: cloneTree(this.sources[sourceId]), partIds: [...(options.partIdsBySource?.[sourceId] ?? this.selectionBySource[sourceId] ?? [])] }))
+      const snapshots = targets.map(sourceId => ({
+        sourceId,
+        tree: this.sources[sourceId],
+        partIds: [...(options.partIdsBySource?.[sourceId] ?? this.selectionBySource[sourceId] ?? [])],
+      }))
       await settings.ensureLoaded()
       const mediaPreferences = mediaPreferencesForTaskRequest(options, settings.saved)
       const aggregate: SelectionSizeEstimate = {
@@ -902,7 +919,11 @@ export const useParseStore = defineStore('parse', {
         estimated_parts: 0,
         unknown_streams: 0,
       }
-      for (const { sourceId, snapshot, partIds } of snapshots) {
+      for (const { sourceId, tree, partIds } of snapshots) {
+        // Only a single video needs an on-demand lookup. Opening a list must not fetch every part.
+        const needsTracks = !this.isBatch && tree.source.kind === 'video' && isSingleVideo(tree) &&
+          !tree.groups[0]?.items[0]?.parts[0]?.streams.length
+        const snapshot = needsTracks ? await this.singleVideoEstimateSnapshot(tree, partIds) : cloneTree(tree)
         const estimate = await selectionEstimateSize({
           download_preset_id: options.downloadPresetId,
           source_id: sourceId,
@@ -938,9 +959,8 @@ export const useParseStore = defineStore('parse', {
       const failures: Array<{ message: string; detail: string }> = []
       let submitted = 0
       const preparations = usePreparationsStore()
-      const batchKey = preparations.startSubmission(requests.length)
       for (const { sourceId, snapshot, request } of requests) {
-        try { await preparations.submit(request, snapshot, origin, batchKey); submitted++ }
+        try { await preparations.submit(request, snapshot, origin); submitted++ }
         catch (error) { failures.push({ message: errorMessage(error), detail: commandDiagnostic(error, `操作: 提交下载准备\n提交入口: ${origin}\n来源: ${snapshot.source.title}\n链接: ${snapshot.source.input}\n来源ID: ${sourceId}\n所选分集数: ${request.part_ids.length}\n所选分集: ${request.part_ids.join(', ')}`) }) }
       }
       return { submitted, failures }
@@ -1060,7 +1080,7 @@ export const useParseStore = defineStore('parse', {
   },
 })
 
-const cloneTree = (tree: NormalizedSourceTree): NormalizedSourceTree => JSON.parse(JSON.stringify(tree)) as NormalizedSourceTree
+export const cloneTree = (tree: NormalizedSourceTree): NormalizedSourceTree => JSON.parse(JSON.stringify(tree)) as NormalizedSourceTree
 
 const indexSourceParts = (tree: NormalizedSourceTree) => {
   const parts = new Map<string, { item: NormalizedItem; part: NormalizedPart; group: NormalizedSourceTree['groups'][number]; itemIndex: number }>()

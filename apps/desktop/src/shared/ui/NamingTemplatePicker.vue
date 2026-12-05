@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import type { NamingPreset } from '../api/dto';
 import { builtinNamingPresets, previewTemplate, sameNamingTemplate } from '../stores/settings';
+import { usePhoneLayout } from './phoneLayout';
 import UiSelect from './Select.vue';
 
 const model = defineModel<string>({ required: true });
@@ -14,9 +15,10 @@ const props = withDefaults(
   }>(),
   { extension: 'mp4', disabled: false },
 );
+const phone = usePhoneLayout();
 const selectedId = ref('');
 const choices = computed(() => [...builtinNamingPresets(), ...props.presets].map((preset) => ({
-  label: preset.name,
+  label: phone.value && preset.id === 'builtin-grouped' ? '分组 / 父级' : preset.name,
   value: preset.id,
   template: preset.template,
   version: preset.template_version ?? (2 as const),

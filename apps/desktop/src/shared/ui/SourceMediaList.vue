@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { VideoRequest } from '../utils/sourceMedia';
 import { computed, ref, watch } from 'vue';
+import { usePhoneLayout } from './phoneLayout';
 import MediaCardGrid from './MediaCardGrid.vue';
 import type { NormalizedSourceTree } from '../api/dto';
 import MediaListRow from './MediaListRow.vue';
@@ -28,6 +29,7 @@ const props = defineProps<{
   canOpenVideo?: boolean;
 }>();
 const emit = defineEmits<{ toggle: [id: string]; toggleAll: []; openVideo: [request: VideoRequest] }>();
+const phone = usePhoneLayout();
 const queue = useQueueStore();
 const ui = useUiStore();
 const selected = computed(() => new Set(props.selectedIds));
@@ -120,6 +122,8 @@ async function play(entry: (typeof entries.value)[number]) {
     <MediaCardGrid
       :key="source.source.id"
       class="source-list-body"
+      :compact="phone"
+      extra-line
       :label="label || '解析结果'"
       :count="rows.length"
       @range="setRange"

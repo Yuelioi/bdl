@@ -40,11 +40,10 @@ const railLayout = inject(mobileRailLayoutKey, ref(false));
   inset: auto 0 0;
   height: auto;
   padding-top: 1.35rem;
-  background: var(--color-inset);
   width: 100%;
   max-width: 100%;
   max-height: 85vh;
-  border-radius: 0.75rem 0.75rem 0 0;
+  border-radius: var(--workspace-radius) var(--workspace-radius) 0 0;
   padding-bottom: var(--bdl-layout-safe-area-bottom);
 }
 
@@ -76,7 +75,7 @@ const railLayout = inject(mobileRailLayoutKey, ref(false));
 }
 
 .bdl-mobile-sheet .mobile-sheet-body > .ui-button {
-  min-height: 2.25rem;
+  min-height: 2.75rem;
 }
 
 .bdl-mobile-sheet[data-state='open'] {

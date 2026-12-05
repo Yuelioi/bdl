@@ -7,6 +7,14 @@ const open = ref(Boolean(query.value));
 const input = ref<HTMLInputElement>();
 const trigger = ref<HTMLButtonElement>();
 
+defineExpose({
+  close() {
+    if (!open.value) return false;
+    void toggle();
+    return true;
+  },
+});
+
 async function toggle() {
   open.value = !open.value;
   if (!open.value) query.value = '';

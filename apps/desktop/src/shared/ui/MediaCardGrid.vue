@@ -1,18 +1,36 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useShortLandscape } from './phoneLayout';
 import { calculateVirtualWindow, LARGE_LIST_VIRTUALIZATION_THRESHOLD } from '../utils/virtualWindow';
 
-const props = defineProps<{ label: string; count?: number }>();
+const props = defineProps<{ label: string; count?: number; compact?: boolean; extraLine?: boolean }>();
 const emit = defineEmits<{ range: [start: number, end: number] }>();
 const viewport = ref<HTMLElement>();
 const width = ref(0);
 const height = ref(600);
 const offset = ref(0);
-const gap = 12;
-const columns = computed(() => (width.value >= 760 ? 2 : 1));
-const cardWidth = computed(() => (width.value - gap * (columns.value - 1)) / columns.value);
-const cardHeight = computed(() => Math.round(Math.min(134, Math.max(110, cardWidth.value * 0.21 + 18))));
-const stride = computed(() => cardHeight.value + gap);
+// Keep the virtual scroll offsets in CSS pixels while sizing cards in the app's rem scale.
+const rem = ref(16);
+const shortLandscape = useShortLandscape();
+const gap = computed(() => (shortLandscape.value ? 0.1875 : props.compact ? 0.25 : 0.5) * rem.value);
+const columns = computed(() => {
+  const available = width.value / rem.value;
+  if (available >= (shortLandscape.value ? 46 : 63)) return 3;
+  return available >= (shortLandscape.value ? 22 : props.compact ? 27 : 34) ? 2 : 1;
+});
+const cardHeight = computed(() => {
+  if (props.compact && !shortLandscape.value) {
+    const minimum = props.extraLine ? 4.625 : 3.375;
+    const sixRows = (height.value - 5 * gap.value) / 6;
+    return Math.floor(Math.max(minimum * rem.value, Math.min(5.25 * rem.value, sixRows)));
+  }
+  const [normal, extra, maximum] = shortLandscape.value ? [2.625, 3.625, 3.875] : [5, 6.875, 7];
+  const minimum = (props.extraLine ? extra : normal) * rem.value;
+  const available = height.value + gap.value;
+  const fullRows = Math.max(1, Math.floor(available / (minimum + gap.value)));
+  return Math.floor(Math.min(maximum * rem.value, Math.max(minimum, available / fullRows - gap.value)));
+});
+const stride = computed(() => cardHeight.value + gap.value);
 const rows = computed(() => Math.ceil((props.count ?? 0) / columns.value));
 const visible = computed(() =>
   calculateVirtualWindow(
@@ -33,6 +51,7 @@ let observer: ResizeObserver;
 onMounted(() => {
   observer = new ResizeObserver(([entry]) => {
     if (!entry?.contentRect.width) return;
+    rem.value = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     width.value = entry.contentRect.width;
     height.value = entry.contentRect.height;
   });
@@ -45,6 +64,7 @@ onBeforeUnmount(() => observer.disconnect());
   <div
     ref="viewport"
     class="media-grid-scroll workspace-scroll"
+    :class="{ 'compact-grid': compact }"
     role="list"
     :aria-label="label"
     @scroll="offset = viewport!.scrollTop"
@@ -53,7 +73,8 @@ onBeforeUnmount(() => observer.disconnect());
       class="media-card-grid"
       :style="{
         gridTemplateColumns: 'repeat(' + columns + ', minmax(0, 1fr))',
-        gridAutoRows: cardHeight + 'px',
+        '--media-row-height': cardHeight + 'px',
+        gridAutoRows: 'var(--media-row-height)',
         gap: gap + 'px',
         paddingTop: visible.offset + 'px',
         paddingBottom: (rows - visible.end) * stride + 'px',
@@ -74,6 +95,11 @@ onBeforeUnmount(() => observer.disconnect());
 
 .detail-list-heading + .media-grid-scroll {
   padding-top: 0;
+}
+
+.media-grid-scroll.compact-grid {
+  padding: 0.25rem 0.375rem;
+  scrollbar-gutter: auto;
 }
 
 .media-card-grid {

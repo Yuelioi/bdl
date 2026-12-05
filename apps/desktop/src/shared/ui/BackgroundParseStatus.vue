@@ -2,17 +2,9 @@
 import { computed } from 'vue'
 import { selectsWholePosts } from '../features/parse/parseResultTree'
 import { useParseStore } from '../stores/parse'
-import { useUiStore } from '../stores/ui'
 import ErrorDetails from './ErrorDetails.vue'
-import BatchTransferStatus from './BatchTransferStatus.vue'
 import UiButton from './Button.vue'
 const parse = useParseStore()
-const ui = useUiStore()
-const singleInQueue = computed(() => {
-  const job = parse.backgroundJob
-  return ui.activeTab === 'transfer' && job?.status === 'completed' && job.createdTaskIds.length === 1 &&
-    !job.skipped && !job.failures.length
-})
 const total = computed(() => {
   const source = parse.backgroundJob && parse.sources[parse.backgroundJob.sourceId]?.source
   return source && selectsWholePosts(source.kind) ? source.total_count : null
@@ -20,17 +12,14 @@ const total = computed(() => {
 </script>
 
 <template>
-  <section v-if="parse.backgroundJob && !singleInQueue" class="flex shrink-0 flex-wrap items-center gap-3 border-b border-(--color-border) bg-(--color-surface) px-4 py-2" aria-label="后台添加下载">
+  <section v-if="parse.backgroundJob && (parse.backgroundJob.status !== 'completed' || parse.backgroundJob.failures.length)" class="flex shrink-0 flex-wrap items-center gap-3 border-b border-(--color-border) bg-(--color-surface) px-4 py-2" aria-label="后台添加下载">
     <div class="grid min-w-0 flex-1 basis-full gap-1 sm:basis-0" role="status">
-      <BatchTransferStatus v-if="parse.backgroundJob.status === 'completed' && parse.backgroundJob.createdTaskIds.length" :ids="parse.backgroundJob.createdTaskIds" :title="parse.backgroundJob.title" />
-      <template v-else>
-        <strong class="truncate text-xs">{{ parse.backgroundJob.title }}</strong>
-        <span class="text-xs text-(--color-muted)">
-        {{ parse.backgroundJob.status === 'running' ? '正在添加下载任务' : parse.backgroundJob.status === 'completed' ? '添加完成' : parse.backgroundJob.status === 'stopped' ? '已暂停添加' : '添加失败' }}
-        <template v-if="['running', 'stopped'].includes(parse.backgroundJob.status)"> · 已处理 {{ parse.backgroundJob.processed }}<template v-if="total != null"> / {{ total }}</template> 项</template>
-        · 已添加 {{ parse.backgroundJob.created }} 个任务<template v-if="parse.backgroundJob.skipped"> · 已跳过 {{ parse.backgroundJob.skipped }} 项</template>
-        </span>
-      </template>
+      <strong class="truncate text-xs">{{ parse.backgroundJob.title }}</strong>
+      <span class="text-xs text-(--color-muted)">
+      {{ parse.backgroundJob.status === 'running' ? '正在添加下载任务' : parse.backgroundJob.status === 'completed' ? '添加完成' : parse.backgroundJob.status === 'stopped' ? '已暂停添加' : '添加失败' }}
+      <template v-if="['running', 'stopped'].includes(parse.backgroundJob.status)"> · 已处理 {{ parse.backgroundJob.processed }}<template v-if="total != null"> / {{ total }}</template> 项</template>
+      · 已添加 {{ parse.backgroundJob.created }} 个任务<template v-if="parse.backgroundJob.skipped"> · 已跳过 {{ parse.backgroundJob.skipped }} 项</template>
+      </span>
       <progress v-if="total && ['running', 'stopped'].includes(parse.backgroundJob.status)" class="batch-progress" aria-label="后台添加进度" :value="parse.backgroundJob.processed" :max="total" />
       <span v-if="parse.backgroundJob.error" class="break-all text-xs text-(--color-danger)">{{ parse.backgroundJob.error }}</span>
       <ErrorDetails v-if="parse.backgroundJob.detail" :detail="parse.backgroundJob.detail" />

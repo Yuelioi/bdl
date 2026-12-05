@@ -87,10 +87,17 @@ export const useUiStore = defineStore('ui', {
     openEnvironmentDialog() {
       this.environmentDialogOpen = true
     },
+    notifyQueued(created: number, skipped: number) {
+      const summary = [created && `已加入队列 ${created} 项`, skipped && `已跳过 ${skipped} 项`].filter(Boolean).join('，')
+      if (!summary) return
+      const action = created && this.activeTab !== 'transfer' ? { label: '查看队列', tab: 'transfer' as const } : undefined
+      this.pushToast(summary, created ? 'success' : 'info', action)
+    },
     pushToast(message: string, tone: NoticeTone = 'info', action?: ToastAction, duration = FEEDBACK_AUTO_DISMISS_MS) {
       const id = this.nextToastId++
       const brief = !action && (tone === 'info' || tone === 'success')
       const index = this.toasts.findIndex(toast => {
+        if (action?.tab === 'transfer' && tone === 'success' && toast.tone === tone && toast.action?.tab === action.tab && toast.action.label === action.label) return true
         if (brief) return !toast.action && (toast.tone === 'info' || toast.tone === 'success')
         return toast.message === message && toast.tone === tone &&
           toast.action?.tab === action?.tab && toast.action?.label === action?.label

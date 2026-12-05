@@ -36,7 +36,7 @@
 }
 
 .qr-box-action:hover:not(:disabled) {
-  border-color: color-mix(in oklab, var(--color-accent) 58%, var(--color-border));
+  border-color: var(--color-accent-edge);
   background: var(--color-accent-faint);
   color: var(--color-accent-strong);
 }

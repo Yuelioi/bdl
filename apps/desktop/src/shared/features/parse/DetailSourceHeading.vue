@@ -80,14 +80,9 @@ async function openSource() {
   text-underline-offset: 0.18em;
 }
 
-.compact a,
 .detail-source-copy a:is(:hover, :focus-visible) {
   text-decoration: underline;
-  text-decoration-color: var(--color-dimmed);
   text-decoration-thickness: 1px;
-}
-
-.detail-source-copy a:is(:hover, :focus-visible) {
   color: var(--color-accent-strong);
   text-decoration-color: var(--color-accent-strong);
 }

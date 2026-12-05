@@ -12,15 +12,13 @@ import { useUiStore, type AppTab } from './shared/stores/ui'
 import { mobilePrepareNotifications, mobileSaveImageToGallery, openExternalUrl } from './shared/api/tauri'
 import { isAndroidPlatform, isMobilePlatform } from './shared/platform/environment'
 import UiButton from './shared/ui/Button.vue'
-import AppDesktop from './desktop/app/AppDesktop.vue'
-import AppMobile from './mobile/app/AppMobile.vue'
+import AppShell from './app/AppShell.vue'
 import AppWorkspace from './app/AppWorkspace.vue'
 import UiDialog from './shared/ui/Dialog.vue'
 import UiEnvironmentHealthPanel from './shared/ui/EnvironmentHealthPanel.vue'
 import UiTabs from './shared/ui/Tabs.vue'
 import UiTextarea from './shared/ui/Textarea.vue'
 import ClipboardMonitor from './shared/ui/ClipboardMonitor.vue'
-import UiToastHost from './shared/ui/ToastHost.vue'
 import UsageNotice from './shared/ui/UsageNotice.vue'
 
 const ui = useUiStore()
@@ -276,9 +274,9 @@ watch(
 
 <template>
   <UApp>
-    <component :is="isMobile ? AppMobile : AppDesktop">
+    <AppShell :mobile="isMobile">
       <AppWorkspace :mobile="isMobile" />
-    </component>
+    </AppShell>
       <UiDialog v-model="loginDialogOpen" title="登录" :dismissible="false">
         <UiTabs
           v-model="loginMode"
@@ -388,7 +386,6 @@ watch(
         </template>
       </UiDialog>
 
-      <UiToastHost v-if="isMobile" />
       <ClipboardMonitor />
   </UApp>
 </template>

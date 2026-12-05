@@ -1,41 +1,26 @@
-import { computed, ref } from 'vue';
-
-import type { DownloadTask, QueueLogEntry } from '../../api/dto';
+import { computed, ref, watch } from 'vue';
+import type { DownloadTask } from '../../api/dto';
 
 export interface TransferTaskDetailQueue {
-  selectedTaskId: string | null;
-  selectedTask: DownloadTask | null;
-  logsByTask: Record<string, QueueLogEntry[]>;
-  logsLoadingByTask: Record<string, boolean>;
-  selectTask(taskId: string): void;
+  tasksById: ReadonlyMap<string, DownloadTask>;
   loadLogs(taskId: string): unknown;
-  taskProgress(task: DownloadTask): number;
+  loadOutputSizes(taskIds: string[]): unknown;
 }
 
-export const useTransferTaskDetail = (queue: TransferTaskDetailQueue) => {
-  const taskDetailOpen = ref(false);
-  const selectedLogs = computed(() => (queue.selectedTaskId ? (queue.logsByTask[queue.selectedTaskId] ?? []) : []));
-  const selectedLogsLoading = computed(() =>
-    queue.selectedTaskId ? Boolean(queue.logsLoadingByTask[queue.selectedTaskId]) : false,
-  );
-  const selectedProgress = computed(() => (queue.selectedTask ? queue.taskProgress(queue.selectedTask) : 0));
-  const selectedDetailTitle = computed(() => queue.selectedTask?.title ?? '任务详情');
-
-  const openTaskDetail = (taskId: string) => {
-    queue.selectTask(taskId);
-    taskDetailOpen.value = true;
-  };
+// The inspected task stays independent of the list's filter and batch selection.
+export function useTransferTaskDetail(queue: TransferTaskDetailQueue) {
+  const id = ref<string | null>(null);
+  const task = computed(() => id.value ? queue.tasksById.get(id.value) : undefined);
+  const dismiss = () => { id.value = null; };
+  const inspect = (taskId: string) => { id.value = taskId; };
   const refreshSelectedLogs = () => {
-    if (queue.selectedTaskId) void queue.loadLogs(queue.selectedTaskId);
+    if (task.value) void queue.loadLogs(task.value.id);
   };
-
-  return {
-    taskDetailOpen,
-    selectedLogs,
-    selectedLogsLoading,
-    selectedProgress,
-    selectedDetailTitle,
-    openTaskDetail,
-    refreshSelectedLogs,
-  };
-};
+  watch([id, () => task.value?.status], ([current, status]) => {
+    if (!current) return;
+    if (!status || status === 'cancelled') dismiss();
+    else if (status === 'failed') refreshSelectedLogs();
+    else if (status === 'completed') void queue.loadOutputSizes([current]);
+  });
+  return { task, inspect, dismiss, refreshSelectedLogs };
+}
