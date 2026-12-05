@@ -69,7 +69,7 @@ impl Default for ParseRules {
     fn default() -> Self {
         Self {
             auto_parse: false,
-            interval_seconds: 1,
+            interval_seconds: 2,
         }
     }
 }
@@ -195,7 +195,7 @@ impl Default for AppSettings {
             log_level: "info".to_owned(),
             data_dir: None,
             concurrent_tasks: 1,
-            task_start_interval_seconds: 1,
+            task_start_interval_seconds: 3,
             retry_count: 3,
             segment_count: 4,
             global_speed_limit_bytes_per_second: None,
@@ -610,7 +610,7 @@ mod parse_rules_tests {
     #[test]
     fn pagination_rules_default_and_validate() {
         let settings: AppSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(settings.parse_rules.interval_seconds, 1);
+        assert_eq!(settings.parse_rules.interval_seconds, 2);
         settings.validate().unwrap();
         for interval_seconds in [0, 121] {
             let rules = ParseRules {

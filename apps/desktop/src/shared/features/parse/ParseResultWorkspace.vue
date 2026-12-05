@@ -8,7 +8,7 @@ import CollectionSections from '../../ui/CollectionSections.vue';
 import { hasMultipleCollectionSections } from './collectionSections';
 import UiEmptyState from '../../ui/EmptyState.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
-import SourceMediaList from '../../ui/SourceMediaList.vue';
+import VideoList from './VideoList.vue';
 
 import DetailToolbar from './DetailToolbar.vue';
 import SourceLoadStatus from './SourceLoadStatus.vue';
@@ -20,8 +20,7 @@ const emit = defineEmits<{ parseVideo: [request: VideoRequest]; back: [] }>();
 const {
   parse,
   activeSource,
-  selectedIds,
-  tableRows,
+  hasRows,
   sourceRequestLoading,
   pacedParsing,
   pacedStopping,
@@ -29,10 +28,8 @@ const {
   activeError,
   activeErrorDetail,
   hasMore,
-  toggleAllResults,
   parseAll,
   stopParsing,
-  toggleNode,
 } = useParseResultWorkspace();
 const showLoadToolbar = computed(() => !isSingleVideo(activeSource.value) &&
   !hasMultipleCollectionSections(activeSource.value) && (hasMore.value || activeLoading.value));
@@ -64,19 +61,13 @@ const showLoadToolbar = computed(() => !isSingleVideo(activeSource.value) &&
         <VideoCollectionButton v-if="activeSource.source.kind === 'video' && !isSingleVideo(activeSource)" :source="activeSource" @open="emit('parseVideo', $event)" />
         <CollectionSections v-if="hasMultipleCollectionSections(activeSource)" :source="activeSource" can-open-video @open-video="emit('parseVideo', $event)" :disabled="activeLoading" />
         <SingleVideoDetail :heading="heading" v-else-if="activeSource && isSingleVideo(activeSource)" :source="activeSource" :disabled="activeLoading" @open="emit('parseVideo', $event)" />
-        <SourceMediaList
-          v-else-if="tableRows.length"
-          :compact="activeSource.source.kind === 'video'"
+        <VideoList
+          v-else-if="hasRows"
           class="workspace-surface min-h-0 flex-1"
           can-open-video
-          @open-video="emit('parseVideo', $event)"
-          :rows="tableRows"
           :source="activeSource"
-          :selected-ids="selectedIds"
           :disabled="activeLoading"
-          @toggle="toggleNode"
-          @toggle-all="toggleAllResults"
-          hide-selection-count
+          @open-video="emit('parseVideo', $event)"
         />
         <UiEmptyState
           v-else

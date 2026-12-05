@@ -58,7 +58,7 @@ export const useUiStore = defineStore('ui', {
       const destinations = {
         ffmpeg: { desktop: 'advanced', mobile: 'saving' },
         parse: { desktop: 'general', mobile: 'links' },
-        tasks: { desktop: 'transfer', mobile: 'tasks' },
+        tasks: { desktop: 'download', mobile: 'tasks' },
       } as const
       const leave = () => {
         const from = this.activeTab

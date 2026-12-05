@@ -107,6 +107,7 @@ export function useSettingsForm() {
     get: () => String(settings.draft.concurrent_tasks),
     set: (value: string) => settings.setConcurrentTasks(value),
   });
+  const customIntervalSelected = ref(false);
   const taskStartInterval = ref(String(settings.draft.task_start_interval_seconds));
   const taskStartIntervalError = computed(() => {
     const value = taskStartInterval.value.trim();
@@ -210,6 +211,7 @@ export function useSettingsForm() {
   const resetSettingsDraft = () => {
     settings.resetDraft();
     applyPlatformSettingsConstraints();
+    customIntervalSelected.value = false;
     taskStartInterval.value = String(settings.draft.task_start_interval_seconds);
     settingsGlobalSpeedLimitMb.value = toMbPerSecondInput(settings.draft.global_speed_limit_bytes_per_second);
   };
@@ -217,6 +219,7 @@ export function useSettingsForm() {
   const restoreDefaultSettings = () => {
     settings.restoreDefaults();
     applyPlatformSettingsConstraints();
+    customIntervalSelected.value = false;
     taskStartInterval.value = String(settings.draft.task_start_interval_seconds);
     settingsGlobalSpeedLimitMb.value = toMbPerSecondInput(settings.draft.global_speed_limit_bytes_per_second);
   };
@@ -224,6 +227,7 @@ export function useSettingsForm() {
   const saveSettings = async () => {
     if (settingsGlobalSpeedLimitError.value || taskStartIntervalError.value) return;
     await settings.save();
+    customIntervalSelected.value = false;
     taskStartInterval.value = String(settings.draft.task_start_interval_seconds);
     settingsGlobalSpeedLimitMb.value = toMbPerSecondInput(settings.draft.global_speed_limit_bytes_per_second);
   };
@@ -233,6 +237,7 @@ export function useSettingsForm() {
   onMounted(async () => {
     await settings.ensureLoaded();
     applyPlatformSettingsConstraints();
+    customIntervalSelected.value = false;
     taskStartInterval.value = String(settings.draft.task_start_interval_seconds);
     settingsGlobalSpeedLimitMb.value = toMbPerSecondInput(settings.draft.global_speed_limit_bytes_per_second);
   });
@@ -256,6 +261,7 @@ export function useSettingsForm() {
     settingsDuplicateNamingStrategy,
     settingsNamingTemplate,
     settingsConcurrentTasks,
+    customIntervalSelected,
     taskStartInterval,
     taskStartIntervalError,
     updateTaskStartInterval,

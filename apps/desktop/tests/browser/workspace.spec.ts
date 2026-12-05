@@ -6,6 +6,14 @@ import type { NormalizedSourceTree } from '../../src/shared/api/dto';
 import { builtinDownloadPresets } from '../../src/shared/utils/downloadWorkflow';
 import type { DownloadPreset, DownloadTask } from '../../src/shared/api/dto';
 
+async function selectVideos(page: Page, action: string) {
+  await page.getByRole('button', { name: /^选择( \(\d+\))?$/ }).click();
+  const dialog = page.getByRole('dialog', { name: '选择视频' });
+  await dialog.getByRole('button', { name: action, exact: true }).click();
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
 const longMediaTitle = [
   '从街机厅到家用主机回顾经典动作游戏的开发故事',
   '走访当年制作团队寻找被遗忘的角色设定和关卡草图',
@@ -89,7 +97,7 @@ const installTauriMock = async (
                 download_presets: presets,
                 selected_download_preset: 'video',
                 naming_template_version: 2,
-                parse_rules: { auto_parse: false, interval_seconds: 1 },
+                parse_rules: { auto_parse: false, interval_seconds: 2 },
                 usage_notice_acknowledged: true,
                 auto_check_updates: false,
                 theme_preference: selectedTheme,
@@ -819,10 +827,9 @@ test.describe('adaptive Android workspace', () => {
       await expect(download).toBeEnabled();
       await results.getByRole('checkbox').nth(1).check();
       await expect(page.getByRole('button', { name: '下载所选 (2)', exact: true })).toBeEnabled();
-      const selectAll = page.getByRole('checkbox', { name: '全选已加载', exact: true });
-      await selectAll.check();
+      await selectVideos(page, '全部选择');
       await expect(page.getByRole('button', { name: '下载所选 (40)', exact: true })).toBeEnabled();
-      await selectAll.uncheck();
+      await selectVideos(page, '清空选择');
       await expect(page.getByRole('button', { name: '下载所选 (0)', exact: true })).toBeDisabled();
       for (const viewport of [{ width: 390, height: 844 }, { width: 568, height: 356 }]) {
         await page.setViewportSize(viewport);
@@ -1944,7 +1951,7 @@ test('collected favorite folders open through the collection resolver with match
   await enterFolder.click();
 
   await expect(page.getByText('5 个视频', { exact: true })).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: '全选本页' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '选择', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^下载所选/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: '全部下载', exact: true })).toBeVisible();
 });
@@ -2084,7 +2091,7 @@ test('library page jump loads only the requested page and reuses visited pages',
   await page.getByRole('tab', { name: /订阅合集/ }).click();
   await page.getByRole('button', { name: '进入 双赢之路' }).click();
   const pagination = page.getByRole('navigation', { name: '集合内容分页' });
-  await page.getByRole('checkbox', { name: '全选本页', exact: true }).check();
+  await selectVideos(page, '本页全选');
   await pagination.getByRole('textbox').fill('8');
   await pagination.getByRole('textbox').press('Enter');
   await expect(page.getByText('第 8 页视频', { exact: true })).toBeVisible();
@@ -2146,8 +2153,9 @@ test('library video rows preserve selection across detail navigation and support
   await firstCard.getByRole('checkbox', { name: '选择 合集视频 1' }).click();
   await expect(firstCard).toHaveAttribute('data-selected', 'true');
   await firstCard.getByRole('checkbox').click();
-  await page.getByRole('checkbox', { name: '全选本页' }).click();
-  await expect(page.getByRole('checkbox', { name: '全选本页' })).toBeChecked();
+  await selectVideos(page, '全部选择');
+  await expect(page.getByRole('button', { name: '下载所选 (5)' })).toBeEnabled();
+  await expect(page.locator('.source-media-row [role=checkbox][aria-checked=true]')).toHaveCount(5);
 });
 
 test('media preferences reorder combinations while download keeps optimal quality', async ({ page }) => {
@@ -2643,7 +2651,7 @@ test('pagination settings save automatic parsing and the selected interval', asy
   await expect(autoParse).not.toBeChecked();
   await autoParse.check();
   const interval = page.getByRole('combobox', { name: '翻页间隔', exact: true });
-  await expect(interval).toContainText('1 秒');
+  await expect(interval).toContainText('2 秒');
   await interval.click();
   await page.getByRole('option', { name: '120 秒', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -2879,7 +2887,7 @@ test('ten thousand parsed rows stay virtual while selection covers the whole sou
   await page.keyboard.press('Escape');
   await expect(tooltip).toBeHidden();
   expect(await rows.count()).toBeLessThan(30);
-  await page.getByRole('checkbox', { name: '全选已加载' }).check();
+  await selectVideos(page, '全部选择');
   await expect(page.getByRole('button', { name: '下载所选 (10000)' })).toBeEnabled();
   const body = page.locator('.source-list-body');
   await body.evaluate((el) => {
@@ -3424,7 +3432,7 @@ for (const [width, theme] of [
     await page.goto('/');
     if (width === 390) {
       await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '我的', exact: true }).click();
-      await page.getByRole('button', { name: '链接与解析', exact: true }).click();
+      await page.getByRole('button', { name: '请求间隔与剪贴板', exact: true }).click();
     } else await page.getByRole('button', { name: /^设置/ }).click();
     const clipboard = page.getByRole('switch', { name: '返回应用时识别剪贴板链接' });
     await expect(clipboard).not.toBeChecked();
@@ -3607,7 +3615,7 @@ for (const device of ['desktop', 'android'] as const) {
     await expect(page.getByRole('switch', { name: '返回应用时识别剪贴板链接' })).toHaveCount(0);
     if (device === 'android') {
       await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '我的', exact: true }).click();
-      await page.getByRole('button', { name: '链接与解析', exact: true }).click();
+      await page.getByRole('button', { name: '请求间隔与剪贴板', exact: true }).click();
     } else await page.getByRole('button', { name: /^设置/ }).click();
     await page.getByRole('switch', { name: '返回应用时识别剪贴板链接' }).check();
     const prompt = page.getByRole('dialog', { name: '发现剪贴板中的 Bilibili 链接' });
@@ -4086,7 +4094,7 @@ for (const device of ['desktop', 'phone'] as const) {
       await summary.click();
       await expect(error.locator('pre')).not.toBeVisible();
       await error.getByRole('button', { name: '调整解析节奏' }).click();
-      await expect(page.getByRole('heading', { name: '解析节奏' })).toBeVisible();
+      await expect(page.getByRole('combobox', { name: '翻页间隔', exact: true })).toBeVisible();
     });
   }
 }

@@ -4,7 +4,6 @@ import SettingsTransferDetails from './SettingsTransferDetails.vue';
 import SettingsCard from './SettingsCard.vue';
 import SettingsOutputDefaults from './SettingsOutputDefaults.vue';
 import SettingsDuplicateNaming from './SettingsDuplicateNaming.vue';
-import ParseRulesEditor from './ParseRulesEditor.vue';
 import UiButton from '../../ui/Button.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
@@ -15,7 +14,7 @@ const { form, desktopPaths = true, phone = false, group } = defineProps<{
   form: SettingsForm;
   desktopPaths?: boolean;
   phone?: boolean;
-  group: 'saving' | 'tasks' | 'links';
+  group: 'saving' | 'tasks';
 }>();
 const {
   settings,
@@ -72,7 +71,7 @@ const speedLimitPreset = computed({
       <SettingsDuplicateNaming v-if="!phone" :form="form" />
     </SettingsCard>
     <SettingsOutputDefaults v-if="group === 'saving' && phone" :form="form" />
-    <SettingsCard v-if="group === 'tasks'" title="速度与并发" :icon="!phone ? 'i-tabler-gauge' : undefined">
+    <SettingsCard v-if="group === 'tasks'" id="settings-tasks" tabindex="-1" title="速度与并发" :icon="!phone ? 'i-tabler-gauge' : undefined">
       <div class="settings-inline-grid settings-download-options">
         <UiSelect v-model="settingsConcurrentTasks" label="同时下载任务数" :options="concurrentTaskOptions" tall-menu>
           <template #value>{{ settingsConcurrentTasks }}</template>
@@ -112,7 +111,6 @@ const speedLimitPreset = computed({
         /></label>
       </div>
     </SettingsCard>
-    <ParseRulesEditor v-if="group === 'links'" v-model="settings.draft.parse_rules" :disabled="settings.loading || settings.saving" />
   </section>
 </template>
 

@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import type { VideoRequest } from '../utils/sourceMedia';
 import { computed, onDeactivated, onUnmounted, ref, watch } from 'vue';
-import type { LibraryContentSource, NormalizedGroup, NormalizedItem, NormalizedSourceTree } from '../api/dto';
+import type { LibraryContentSource, NormalizedGroup, NormalizedSourceTree } from '../api/dto';
 import { groupPartIds } from '../features/parse/collectionSections';
-import { selectableParts } from '../features/parse/parseResultTree';
 import { useParseStore } from '../stores/parse';
 import MediaCardGrid from './MediaCardGrid.vue';
 import MediaListRow from './MediaListRow.vue';
 import { usePhoneLayout } from './phoneLayout';
 import MediaListHeading from './MediaListHeading.vue';
 import UiCheckbox from './Checkbox.vue';
-import SourceMediaList from './SourceMediaList.vue';
+import VideoList from '../features/parse/VideoList.vue';
 import UiPagination from './Pagination.vue';
 
 const phone = usePhoneLayout();
@@ -35,25 +34,10 @@ const page = computed({
   },
 });
 const pageSize = 20;
-const pageItems = computed(() => section.value?.items.slice((page.value - 1) * pageSize, page.value * pageSize) ?? []);
-const partIds = (item: NormalizedItem) => selectableParts(item, 'collection').map((part) => part.id);
-const rows = computed(() =>
-  pageItems.value.map((item) => ({
-    id: item.id,
-    title: item.collection?.episode?.title || item.title,
-    meta: item.owner_name ?? props.folder?.owner_name ?? undefined,
-    partIds: partIds(item),
-  })),
-);
-function toggleItem(id: string) {
-  const row = rows.value.find((item) => item.id === id);
-  if (row) parse.togglePartIds(props.source.source.id, row.partIds);
-}
 function checked(ids: string[]): boolean | 'indeterminate' {
   const count = ids.filter((id) => selected.value.has(id)).length;
   return count === 0 ? false : count === ids.length ? true : 'indeterminate';
 }
-const visibleIds = computed(() => pageItems.value.flatMap(partIds));
 let revision = 0;
 function resetView() {
   revision++;
@@ -100,7 +84,6 @@ const groupChecked = (group: NormalizedGroup) =>
     ? groupPartIds(group).some((id) => selected.value.has(id)) && ('indeterminate' as const)
     : checked(groupPartIds(group));
 const visibleSelection = computed(() => {
-  if (section.value) return checked(visibleIds.value);
   const states = selectableGroups.value.map(groupChecked);
   return (
     states.length > 0 &&
@@ -111,7 +94,6 @@ const selectingGroups = ref(false);
 async function toggleVisible() {
   if (busy.value || selectingGroups.value) return;
   const id = props.source.source.id;
-  if (section.value) return parse.togglePartIds(id, visibleIds.value);
   if (visibleSelection.value === true) return parse.clearSelection(id);
   const request = revision;
   selectingGroups.value = true;
@@ -159,23 +141,21 @@ async function toggleVisible() {
       </MediaCardGrid>
     </div>
     <template v-else>
-      <SourceMediaList
-          v-if="rows.length"
-          :key="page"
-          class="min-h-0 flex-1"
-          label="分组内容"
-          selection-label="全选本页"
-          hide-selection-count
-          :source="source"
-          :rows="rows"
-          :selected-ids="parse.activeSelection"
-          :fallback-owner="folder?.owner_name"
-          :disabled="busy"
-          :can-open-video="canOpenVideo"
-          @toggle="toggleItem"
-          @toggle-all="parse.togglePartIds(source.source.id, visibleIds)"
-          @open-video="emit('openVideo', $event)"
-        />
+      <VideoList
+        v-if="section.items.length"
+        :key="section.id"
+        class="min-h-0 flex-1"
+        label="分组内容"
+        :source="source"
+        :section="section.id"
+        :page="page"
+        :page-size="pageSize"
+        :fallback-owner="folder?.owner_name"
+        :disabled="busy"
+        :can-open-video="canOpenVideo"
+        @page="page = $event"
+        @open-video="emit('openVideo', $event)"
+      />
       <p v-else class="text-muted">这个分组暂无视频</p>
       <footer v-if="section.items.length > pageSize" class="media-list-footer">
         <UiPagination

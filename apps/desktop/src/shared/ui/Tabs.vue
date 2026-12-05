@@ -94,8 +94,9 @@ const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ labe
 }
 
 .ui-tabs :deep(.page-tab[data-state='active']) {
-  border-color: var(--color-accent-soft);
-  background: var(--color-selected-surface);
+  border-color: var(--active-tab-edge, var(--color-accent-soft));
+  background: var(--active-tab-fill, var(--color-selected-surface));
+  box-shadow: var(--active-tab-shadow, none);
   color: var(--color-text-strong);
   font-weight: 600;
 }
@@ -124,6 +125,11 @@ const items = computed(() => tabs.map(({ label, value, icon, count }) => ({ labe
 .ui-tabs :deep(.page-tab[data-state='active'] .tab-count) {
   background: var(--color-accent-soft);
   color: var(--color-text);
+}
+
+:root[data-theme='dark'] .ui-tabs :deep(.page-tab[data-state='active'] .tab-count) {
+  background: transparent;
+  color: #ffacc7;
 }
 
 @media (width <= 640px) {

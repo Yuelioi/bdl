@@ -3,7 +3,7 @@
 //! Network resolution stays in [`crate::state::AppState`]. This module owns the
 //! deterministic rules that turn resolver pages into one stable source tree.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bdl_core::ids::PartId;
 use bdl_core::input::{ClassifiedInput, classify_input};
@@ -305,21 +305,37 @@ pub(crate) fn normalize_selected_part_ids(
     normalized
 }
 
+// Keep the requested display order while grouping parts of a post together.
+// The original source positions still drive episode and file numbering.
+pub(crate) fn selected_posts<'a>(
+    tree: &'a NormalizedSourceTree,
+    selected: &[PartId],
+) -> Vec<(&'a NormalizedItem, &'a PartId)> {
+    let items: HashMap<_, _> = tree
+        .groups
+        .iter()
+        .flat_map(|group| &group.items)
+        .flat_map(|item| {
+            item.parts
+                .iter()
+                .map(move |part| (&part.id, (item, &part.id)))
+        })
+        .collect();
+    let mut seen = HashSet::new();
+    selected
+        .iter()
+        .filter_map(|id| items.get(id).copied())
+        .filter(|(item, _)| seen.insert(&item.id))
+        .collect()
+}
+
 pub(crate) fn expand_selected_posts(
     tree: &NormalizedSourceTree,
     selected: &[PartId],
 ) -> Vec<PartId> {
-    let wanted: HashSet<_> = selected.iter().collect();
-    let mut posts = tree
-        .groups
-        .iter()
-        .flat_map(|group| &group.items)
-        .filter(|item| item.parts.iter().any(|part| wanted.contains(&part.id)))
-        .collect::<Vec<_>>();
-    posts.sort_by_key(|item| item.nfo_metadata.index);
-    posts
+    selected_posts(tree, selected)
         .into_iter()
-        .flat_map(|item| item.parts.iter().map(|part| part.id.clone()))
+        .flat_map(|(item, _)| item.parts.iter().map(|part| part.id.clone()))
         .collect()
 }
 

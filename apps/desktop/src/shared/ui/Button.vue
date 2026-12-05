@@ -54,6 +54,15 @@ const sizeClass = computed(() => `size-${size}`);
   background: var(--color-primary-button-hover);
 }
 
+:root[data-theme='dark'] .ui-button.variant-primary {
+  color: var(--color-on-accent);
+}
+
+:root[data-theme='dark'] .ui-button.variant-primary:not(:disabled) {
+  background-image: linear-gradient(120deg, rgb(255 255 255 / 18%), transparent 80%);
+  box-shadow: inset 0 1px rgb(255 255 255 / 26%), 0 3px 14px rgb(251 114 153 / 18%);
+}
+
 .ui-button.variant-secondary {
   border: 0.0625rem solid var(--workspace-edge);
   color: var(--color-text);

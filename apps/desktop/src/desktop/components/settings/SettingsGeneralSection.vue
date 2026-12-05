@@ -2,15 +2,15 @@
 import { ref } from 'vue';
 import SettingsCard from '../../../shared/features/settings/SettingsCard.vue';
 import { themeOptions, useThemeStore } from '../../../shared/stores/theme';
-import { useSettingsStore } from '../../../shared/stores/settings';
+import type { SettingsForm } from '../../../shared/features/settings/useSettingsForm';
 import type { SettingsSnapshot } from '../../../shared/api/dto';
 
 import ParseRulesEditor from '../../../shared/features/settings/ParseRulesEditor.vue';
 import ClipboardPreference from '../../../shared/ui/ClipboardPreference.vue';
 
-defineProps<{ desktop: boolean }>();
+const { desktop, form } = defineProps<{ desktop: boolean; form: SettingsForm }>();
 const theme = useThemeStore();
-const settings = useSettingsStore();
+const { settings } = form;
 const savingTray = ref(false);
 
 async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | 'close_to_tray'>>) {
@@ -49,6 +49,7 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
         </template>
       </URadioGroup>
     </SettingsCard>
+    <ParseRulesEditor :form="form" icon="i-tabler-clock" />
     <SettingsCard v-if="desktop" title="系统托盘" icon="i-tabler-app-window">
       <div class="settings-toggle-list">
         <div class="settings-toggle-row">
@@ -70,10 +71,6 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
         </div>
       </div>
     </SettingsCard>
-    <ParseRulesEditor
-      id="settings-parse" tabindex="-1" v-model="settings.draft.parse_rules"
-      :disabled="settings.loading || settings.saving" icon="i-tabler-link"
-    />
     <SettingsCard title="剪贴板" icon="i-tabler-clipboard">
       <ClipboardPreference show-save-status />
     </SettingsCard>
@@ -117,7 +114,7 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
   display: grid;
   grid-area: 1 / 1;
   place-items: end center;
-  background: linear-gradient(125deg, light-dark(#fff1f6, #30242d), light-dark(#e9efff, #252d40));
+  background: linear-gradient(125deg, light-dark(#fff1f6, #332337), light-dark(#e9efff, #1c1c29));
 }
 
 .preview-surface + .preview-surface {
@@ -140,26 +137,26 @@ async function saveTray(patch: Partial<Pick<SettingsSnapshot, 'tray_enabled' | '
   grid-template-rows: 0.55rem 1fr;
   gap: 1px;
   overflow: hidden;
-  border: 1px solid light-dark(#cbd0db, #4c4e5c);
+  border: 1px solid light-dark(#cbd0db, #545464);
   border-bottom: 0;
   border-radius: 0.5rem 0.5rem 0 0;
-  background: light-dark(#dadde5, #42444f);
+  background: light-dark(#dadde5, #383845);
 }
 
 .preview-window i:first-child {
   grid-column: span 2;
-  background: light-dark(#f9fafc, #32343e);
+  background: light-dark(#f9fafc, #1b1b27);
 }
 
 .preview-window i:nth-child(2) {
   background: linear-gradient(var(--color-accent), var(--color-accent)) center 18% / 70% 15% no-repeat,
-    light-dark(white, #23242c);
+    light-dark(white, #20202d);
 }
 
 .preview-window i:last-child {
-  background: linear-gradient(light-dark(white, #353846), light-dark(white, #353846)) center 18% / 82% 24% no-repeat,
-    linear-gradient(light-dark(white, #353846), light-dark(white, #353846)) center bottom / 82% 48% no-repeat,
-    linear-gradient(125deg, light-dark(#ffe8f0, #382932), light-dark(#e3eaff, #242d41));
+  background: linear-gradient(light-dark(white, #2a2a37), light-dark(white, #2a2a37)) center 18% / 82% 24% no-repeat,
+    linear-gradient(light-dark(white, #2a2a37), light-dark(white, #2a2a37)) center bottom / 82% 48% no-repeat,
+    linear-gradient(125deg, light-dark(#ffe8f0, #302234), light-dark(#e3eaff, #101018));
 }
 
 .theme-caption {

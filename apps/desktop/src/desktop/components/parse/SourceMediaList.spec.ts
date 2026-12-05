@@ -35,7 +35,7 @@ describe('source list virtualization', () => {
       global: { plugins: [createPinia()], stubs: { MediaListRow: true, UiCheckbox: true } },
     });
     expect(wrapper.findAllComponents(MediaListRow).length).toBeLessThan(30);
-    expect(wrapper.findComponent(UiCheckbox).props('modelValue')).toBe(true);
+    expect(wrapper.findAllComponents(MediaListRow)[0].props('selected')).toBe(true);
     const scroll = wrapper.get('.source-list-body');
     Object.defineProperty(scroll.element, 'scrollTop', { value: Number.MAX_SAFE_INTEGER, configurable: true });
     Object.defineProperty(scroll.element, 'clientHeight', { value: 600, configurable: true });
@@ -43,8 +43,12 @@ describe('source list virtualization', () => {
     const last = wrapper.findAllComponents(MediaListRow).at(-1)!;
     expect(last.attributes('aria-posinset')).toBe('10000');
     expect(last.props('selected')).toBe(true);
-    last.vm.$emit('toggle');
-    expect(wrapper.emitted('toggle')?.[0]).toEqual(['row:9999']);
+    last.vm.$emit('toggle', true);
+    expect(wrapper.emitted('toggle')?.[0]).toEqual(['row:9999', true]);
+    // Batch links retain the header checkbox and use row IDs for selection.
+    await wrapper.setProps({ selectedIds: [], selectedRowIds: rows.map(row => row.id) });
+    expect(wrapper.findComponent(UiCheckbox).props('modelValue')).toBe(true);
+    expect(wrapper.findAllComponents(MediaListRow).at(-1)!.props('selected')).toBe(true);
     wrapper.findComponent(UiCheckbox).vm.$emit('update:modelValue', false);
     expect(wrapper.emitted('toggleAll')).toHaveLength(1);
     await wrapper.setProps({ rows: rows.slice(0, 5) });

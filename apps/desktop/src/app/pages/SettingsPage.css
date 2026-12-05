@@ -40,6 +40,18 @@
   gap: var(--space-16);
 }
 
+.download-settings {
+  display: grid;
+  align-items: start;
+  gap: var(--space-16);
+}
+
+@container (min-width: 49rem) {
+  .download-settings {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+}
+
 .settings-section-body .settings-toggle-row {
   min-height: 2.75rem;
   padding-block: var(--space-8);

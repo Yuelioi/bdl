@@ -29,7 +29,7 @@ export const failureGuidance = (rule: FailureRule, stage: 'parse' | 'download', 
   if (['source_rate_limited', 'source_verification_required', 'source_access_restricted'].includes(rule.code)) {
     return stage === 'parse'
       ? { label: '调整解析节奏', section: 'parse', tip: '下次解析时可延长翻页间隔。' } as const
-      : { label: '调整下载设置', section: 'tasks', tip: '下次可减少同时下载任务数和单任务分段数，延长任务间隔。下载总限速只控制带宽。' } as const
+      : { label: '调整下载设置', section: 'tasks', tip: '可减少并发任务数和单任务分段数，或在请求间隔中延长任务间隔。' } as const
   }
 }
 

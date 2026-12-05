@@ -1,3 +1,4 @@
+import type { VideoSort } from '../features/parse/videoList'
 import preparationBlockingCodes from '../../../../../crates/bdl-tauri/src/preparation-blocking-codes.json'
 import { problemMessage } from '../utils/publicError'
 import { defineStore } from 'pinia'
@@ -73,6 +74,13 @@ export interface DetailLocation {
   selected: string[]
 }
 
+export interface SourceSnapshot {
+  tree: NormalizedSourceTree
+  pages: Record<number, string[]>
+  page: number
+  sorts: Record<string, VideoSort>
+}
+
 interface ParseState {
   operationsBySource: Record<string, string[]>
   browsingPageBySource: Record<string, number>
@@ -86,6 +94,7 @@ interface ParseState {
   sources: Record<string, NormalizedSourceTree>
   sourceOrder: string[]
   sectionViews: Record<string, SectionView>
+  videoSorts: Record<string, Record<string, VideoSort>>
   resultPageBySource: Record<string, number>
   activeSourceId: string | null
   batchMode: boolean
@@ -189,6 +198,7 @@ export const useParseStore = defineStore('parse', {
     sources: {},
     sourceOrder: [],
     sectionViews: {},
+    videoSorts: {},
     resultPageBySource: {},
     activeSourceId: null,
     batchMode: false,
@@ -300,7 +310,19 @@ export const useParseStore = defineStore('parse', {
         this.noticeTimer = null
       }
     },
-    async createSource(input?: string, cachedFirstPage?: NormalizedSourceTree): Promise<boolean> {
+    // Capture only completed browsing data before clearing the workspace.
+    // Selections, pending requests and errors belong to the current visit.
+    snapshotSource(sourceId: string): SourceSnapshot | undefined {
+      const tree = this.sources[sourceId]
+      if (!tree) return
+      return {
+        tree,
+        pages: this.pageItemsBySource[sourceId] ?? {},
+        page: this.resultPageBySource[sourceId] ?? 1,
+        sorts: this.videoSorts[sourceId] ?? {},
+      }
+    },
+    async createSource(input?: string, cached?: SourceSnapshot): Promise<boolean> {
       const inputs = splitParseInputs(input ?? this.input)
 
       if (inputs.length === 0) {
@@ -323,7 +345,7 @@ export const useParseStore = defineStore('parse', {
           const sourceInput = inputs[outcomes.length]
           const operationId = this.beginOperation('__create__')
           try {
-            const tree = cachedFirstPage && inputs.length === 1 ? cloneTree(cachedFirstPage) : await parseCreateSource({
+            const tree = cached && inputs.length === 1 ? cloneTree(cached.tree) : await parseCreateSource({
               input: sourceInput,
               fetch_streams: false,
               expand_video_collection: false,
@@ -374,13 +396,19 @@ export const useParseStore = defineStore('parse', {
 
         if (generation !== this.createGeneration) return false
         this.sectionViews = {}
+        this.videoSorts = {}
         this.resultPageBySource = {}
         for (const tree of trees) {
           const sourceId = tree.source.id
           this.loadingBySource[sourceId] = false
           this.pacedParsingBySource[sourceId] = false
           this.sources[sourceId] = tree
-          this.pageItemsBySource[sourceId] = {}
+          const saved = !batch && cached?.tree.source.id === sourceId ? cached : undefined
+          this.pageItemsBySource[sourceId] = { ...saved?.pages }
+          if (saved) {
+            this.resultPageBySource[sourceId] = saved.page
+            this.videoSorts[sourceId] = { ...saved.sorts }
+          }
           this.sourceEpochById[sourceId] = crypto.randomUUID()
           this.errorsBySource[sourceId] = null
           this.errorDetailsBySource[sourceId] = null
@@ -470,6 +498,7 @@ export const useParseStore = defineStore('parse', {
         this.upsertSource(result.tree)
         const pages = this.pageItemsBySource[sourceId] ??= {}
         pages[pageNumber] = result.item_ids
+        advancePageCursor(this.sources[sourceId], pages)
         return result.item_ids
       } catch (error) {
         if (ownsSource() && !this.pacedParsingStopRequestedBySource[sourceId]) this.recordSourceFailure(sourceId, error, `加载第 ${pageNumber} 页`)
@@ -500,6 +529,13 @@ export const useParseStore = defineStore('parse', {
         if (tree.source.has_more && tree.source.loaded_count <= current.source.loaded_count && pageNumber(tree) === pageNumber(current)) {
           throw new Error('来源未返回下一页，已保留当前解析结果。')
         }
+        const page = pageNumber(tree)
+        const pages = this.pageItemsBySource[sourceId]
+        if (page && pages && !pages[page]) {
+          const previous = new Set(current.groups.flatMap(group => group.items.map(item => item.id)))
+          pages[page] = tree.groups.flatMap(group => group.items.map(item => item.id)).filter(id => !previous.has(id))
+        }
+        if (pages) advancePageCursor(tree, pages)
         this.upsertSource(tree)
         return true
       } catch (error) {
@@ -753,6 +789,7 @@ export const useParseStore = defineStore('parse', {
       this.input = ''
       this.clearNotice()
       this.sectionViews = {}
+      this.videoSorts = {}
       this.resultPageBySource = {}
       this.sources = {}
       this.sourceEpochById = {}
@@ -781,6 +818,7 @@ export const useParseStore = defineStore('parse', {
       if (this.sourceEpochById[sourceId] !== epoch) return
       if (this.backgroundJob?.sourceId === sourceId) this.backgroundJob = null
       delete this.sectionViews[sourceId]
+      delete this.videoSorts[sourceId]
       delete this.resultPageBySource[sourceId]
       delete this.sources[sourceId]
       delete this.sourceEpochById[sourceId]
@@ -1079,6 +1117,22 @@ export const useParseStore = defineStore('parse', {
     },
   },
 })
+
+// A jump may leave gaps. Continue from the last consecutive page, including
+// pages visited earlier once the missing pages have been filled in.
+function advancePageCursor(tree: NormalizedSourceTree, pages: Record<number, string[]>) {
+  const cursor = tree.groups.find(group => group.page)?.page
+  if (!cursor) return
+  let last = cursor.page_number
+  while (pages[last + 1]) last++
+  const total = tree.source.total_count
+  if (total && tree.source.loaded_count >= total && last * cursor.page_size >= total) tree.source.has_more = false
+  for (const group of tree.groups) {
+    if (!group.page) continue
+    group.page.page_number = last
+    if (!tree.source.has_more) group.page.has_more = false
+  }
+}
 
 export const cloneTree = (tree: NormalizedSourceTree): NormalizedSourceTree => JSON.parse(JSON.stringify(tree)) as NormalizedSourceTree
 

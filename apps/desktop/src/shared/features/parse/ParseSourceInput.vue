@@ -130,6 +130,14 @@ const paste = (event: ClipboardEvent) => {
   background: linear-gradient(110deg, var(--detail-surface), var(--color-accent-faint));
 }
 
+:root[data-theme='dark'] .parse-entry-heading {
+  background:
+    radial-gradient(ellipse 37% 170% at 86% 85%, rgb(126 143 222 / 29%), transparent),
+    radial-gradient(ellipse 42% 180% at 6% 0%, rgb(255 86 148 / 15%), transparent),
+    linear-gradient(110deg, #26222e, #20202c 52%, #28283a);
+  box-shadow: inset 0 1px rgb(255 226 251 / 9%);
+}
+
 .parse-entry-heading::after {
   content: '';
   position: absolute;
@@ -149,6 +157,12 @@ const paste = (event: ClipboardEvent) => {
   color: var(--color-accent-strong);
   background: var(--color-accent-soft);
   font-size: 1.5rem;
+}
+
+:root[data-theme='dark'] .entry-symbol {
+  background: rgb(255 126 178 / 15%);
+  box-shadow: inset 0 0 0 1px rgb(255 177 207 / 19%), 0 4px 18px rgb(255 92 164 / 12%);
+  color: #ffc0d8;
 }
 
 .previous-result {
@@ -226,6 +240,10 @@ const paste = (event: ClipboardEvent) => {
   min-height: 2.875rem;
   border-radius: 0.8125rem;
   font-size: var(--font-14);
+}
+
+:root[data-theme='dark'] .source-input-control :deep(:is(input, textarea)) {
+  background-color: var(--detail-canvas);
 }
 
 .source-submit {

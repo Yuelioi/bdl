@@ -1,4 +1,4 @@
-import { computed, watch, type Ref } from 'vue';
+import { computed, type Ref } from 'vue';
 import type { NormalizedSourceTree } from '../../api/dto';
 import { useParseStore } from '../../stores/parse';
 
@@ -27,33 +27,6 @@ export function useResultPages(source: Readonly<Ref<NormalizedSourceTree | null>
     return source.value.source.total_count ?? Math.max(items.value.length, defaultTotal());
   });
   const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize.value)));
-  const pageItems = computed(() => {
-    if (totalPages.value === 1) return items.value;
-    if (!remote.value) {
-      const start = (currentPage.value - 1) * pageSize.value;
-      return items.value.slice(start, start + pageSize.value);
-    }
-    const byId = new Map(items.value.map((item) => [item.id, item]));
-    return (pageItemIds.value?.[currentPage.value] ?? []).flatMap((id) => {
-      const item = byId.get(id);
-      return item ? [item] : [];
-    });
-  });
-  watch(
-    () => sourceId.value && parse.sourceEpochById[sourceId.value],
-    () => {
-      if (sourceId.value && remote.value) {
-        const pages = (parse.pageItemsBySource[sourceId.value] ??= {});
-        if (!Object.keys(pages).length) {
-          const entries = items.value;
-          for (let start = 0; start < entries.length; start += pageSize.value) {
-            pages[1 + start / pageSize.value] = entries.slice(start, start + pageSize.value).map((item) => item.id);
-          }
-        }
-      }
-    },
-    { immediate: true },
-  );
   async function goToPage(page: number) {
     const id = sourceId.value;
     if (!id || !Number.isInteger(page) || page < 1 || page > totalPages.value) return;
@@ -63,5 +36,5 @@ export function useResultPages(source: Readonly<Ref<NormalizedSourceTree | null>
     }
     currentPage.value = page;
   }
-  return { items, pageSize, currentPage, totalCount, totalPages, pageItems, goToPage };
+  return { items, pageSize, currentPage, totalCount, totalPages, goToPage };
 }

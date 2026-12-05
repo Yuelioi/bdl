@@ -15,6 +15,7 @@ import DownloadSummaryBar from './DownloadSummaryBar.vue';
 import UiButton from '../../ui/Button.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
 import { sourcePartCount } from './parseResultTree';
+import { orderedRows, videoRows } from './videoList';
 import { groupPartIds } from './collectionSections';
 
 const parse = useParseStore();
@@ -187,6 +188,16 @@ const submitTasks = async (draft: RunDownloadOptions) => {
     return;
   }
   options.partIdsBySource = source ? { [source.source.id]: allPartIds.value } : singlePartIdsBySource.value;
+  const tree = source ?? activeSource.value;
+  if (tree && !parse.isBatch && !singleVideo.value) {
+    const id = tree.source.id;
+    const section = activeSectionId.value ?? undefined;
+    const sort = parse.videoSorts[id]?.[section ?? ''] ?? 'original';
+    const rows = orderedRows(videoRows(tree, parse.pageItemsBySource[id], section), sort);
+    const remaining = new Set(source ? allPartIds.value : parse.activeSelection);
+    const ordered = rows.flatMap(row => row.partIds.filter(part => remaining.delete(part)));
+    options.partIdsBySource = { [id]: [...ordered, ...remaining] };
+  }
   parse.clearNotice();
   const result = await parse.submitTasksForSources(sourceIds, options);
   if (result?.failures.length) {

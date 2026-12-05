@@ -31,12 +31,12 @@ const props = defineProps<{
   downloaded?: boolean;
   playCount?: number | null;
 }>();
-const emit = defineEmits<{ toggle: []; open: []; play: [] }>();
+const emit = defineEmits<{ toggle: [shift: boolean]; open: []; play: [] }>();
 const plays = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
-function activate() {
+function activate(event: MouseEvent) {
   if (props.disabled || props.selectionDisabled) return;
   if (props.folder) emit('open');
-  else emit('toggle');
+  else emit('toggle', event.shiftKey);
 }
 </script>
 
@@ -73,12 +73,11 @@ function activate() {
           :illustration="illustration ?? '单集'"
           sleeve="corner"
         >
-          <MediaBadges v-if="downloaded" class="cover-downloaded" downloaded />
+          <span v-if="index" class="cover-number">{{ index }}<UIcon v-if="downloaded" name="i-tabler-check" aria-label="已下载" role="img" /></span>
+          <MediaBadges v-else-if="downloaded" class="cover-downloaded" downloaded />
         </MediaArtwork>
         <span class="library-card-copy">
-          <span class="media-title"
-            ><span v-if="index" class="media-index">{{ index }} · </span>{{ title }}</span
-          >
+          <span class="media-title">{{ title }}</span>
           <span v-if="secondary || note || playCount != null" class="library-card-meta">
             <AuthorLabel v-if="secondary" :name="secondary" :avatar="ownerAvatar" />
             <MediaFactBadge v-if="note" kind="count" :value="note" />
@@ -176,6 +175,15 @@ function activate() {
   border-radius: var(--tile-cover-radius);
 }
 
+.library-card .library-cover:has(.cover-number) {
+  /* Composite the badge and image before antialiasing their shared rounded edge. */
+  overflow: visible;
+  border-radius: 0;
+  mask-image: linear-gradient(white, white);
+  mask-clip: no-clip;
+  clip-path: inset(0 round var(--tile-cover-radius));
+}
+
 .library-cover :deep(.artwork-duration) {
   inset: auto auto 0.3125rem 0.3125rem;
   padding: 0.125rem 0.3125rem;
@@ -244,8 +252,33 @@ function activate() {
   z-index: 1;
 }
 
-.media-index {
+.cover-number {
+  /* Paint past fractional device pixels without moving the number. */
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1875rem;
+  min-width: calc(1.875rem + 1px);
+  padding: 0.1875rem 0.5rem;
+  border: solid transparent;
+  border-width: 1px 0 0 1px;
+  border-bottom-right-radius: 0.75rem;
+  background: var(--color-accent-faint);
   color: var(--color-accent-strong);
+  box-shadow: 0 1px 3px rgb(30 16 24 / 16%);
+  font-size: var(--font-16);
+  line-height: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.selected .cover-number {
+  background: var(--brand-pink);
+  color: var(--color-on-accent);
 }
 
 .media-actions {

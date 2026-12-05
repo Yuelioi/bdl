@@ -76,6 +76,12 @@ defineProps<{ tabs: TabItem[]; rounded?: boolean; headerTools?: boolean; showCou
   background: var(--detail-surface);
 }
 
+:root[data-theme='dark'] .workspace-surface .filter-tools :deep(.filter-tool-button) {
+  border-color: #40404f;
+  background: linear-gradient(125deg, #252531, #31313f);
+  box-shadow: inset 0 1px rgb(255 255 255 / 5%);
+}
+
 .workspace-surface .filter-tools :deep(.filter-search-box:focus-within) {
   border-color: var(--color-accent);
 }

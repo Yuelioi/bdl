@@ -6,7 +6,7 @@ import VideoCollectionButton from '../parse/VideoCollectionButton.vue';
 import type { VideoRequest } from '../../utils/sourceMedia';
 import CollectionSections from '../../ui/CollectionSections.vue';
 import { hasMultipleCollectionSections } from '../parse/collectionSections';
-import SourceMediaList from '../../ui/SourceMediaList.vue';
+import VideoList from '../parse/VideoList.vue';
 import UiButton from '../../ui/Button.vue';
 import UiEmptyState from '../../ui/EmptyState.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
@@ -38,7 +38,6 @@ const {
   items,
   totalCount,
   totalPages,
-  pageItems,
   selectedCount,
   sourceRequestLoading,
   pacedParsing,
@@ -47,9 +46,6 @@ const {
   activeError,
   activeErrorDetail,
   hasMore,
-  rows,
-  toggleItem,
-  toggleCurrentPageSelection,
   clearSelection,
   parseAll,
   stopParsing,
@@ -104,27 +100,19 @@ const {
         />
         <SingleVideoDetail :heading="heading" v-else-if="source && isSingleVideo(source)" :source="source" :url="folder.source_url" :disabled="loading" @open="emit('parseVideo', $event)" />
         <section v-else-if="source" class="media-results-card workspace-surface">
-          <SourceMediaList
-            v-if="pageItems.length"
-            :key="currentPage"
+          <VideoList
+            v-if="items.length"
             class="min-h-0 flex-1"
             label="集合内容"
-            selection-label="全选本页"
             :source="source"
-            :rows="rows"
+            :page="currentPage"
+            :page-size="pageSize"
+            :total="totalCount"
             :can-open-video="canOpenVideo"
-            @open-video="emit('parseVideo', $event)"
             :fallback-owner="folder.owner_name"
-            :selected-ids="parse.activeSelection"
-            hide-selection-count
             :disabled="loading"
-            @toggle="
-              (id) => {
-                const item = pageItems.find((item) => item.id === id);
-                if (item) toggleItem(item);
-              }
-            "
-            @toggle-all="toggleCurrentPageSelection"
+            @page="goToPage"
+            @open-video="emit('parseVideo', $event)"
           />
 
           <UiEmptyState

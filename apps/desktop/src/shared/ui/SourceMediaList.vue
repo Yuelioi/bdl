@@ -13,10 +13,11 @@ import { formatBytes } from '../stores/transferView';
 import { openExternalUrl } from '../api/tauri';
 import { contentType, sourceMediaByPart, completedTaskForMedia } from '../utils/sourceMedia';
 import type { ParseResultRow } from '../features/parse/parseResultTree';
-import { selectsWholePosts } from '../features/parse/parseResultTree';
+
 
 const props = defineProps<{
-  rows: ParseResultRow[];
+  rows: (ParseResultRow & { number?: number })[];
+  viewKey?: string;
   source: NormalizedSourceTree;
   selectedIds: string[];
   selectedRowIds?: string[];
@@ -25,37 +26,23 @@ const props = defineProps<{
   selectionLabel?: string;
   label?: string;
   compact?: boolean;
-  hideSelectionCount?: boolean;
   canOpenVideo?: boolean;
 }>();
-const emit = defineEmits<{ toggle: [id: string]; toggleAll: []; openVideo: [request: VideoRequest] }>();
+const emit = defineEmits<{ toggle: [id: string, shift: boolean]; toggleAll: []; openVideo: [request: VideoRequest] }>();
 const phone = usePhoneLayout();
 const queue = useQueueStore();
 const ui = useUiStore();
 const selected = computed(() => new Set(props.selectedIds));
 const selectedRows = computed(() => new Set(props.selectedRowIds));
-const allIds = computed(() => props.rows.flatMap((row) => row.partIds));
 const selection = computed<boolean | 'indeterminate'>(() => {
-  if (props.selectedRowIds) {
-    const count = props.rows.filter((row) => selectedRows.value.has(row.id)).length;
-    return count === 0 ? false : count === props.rows.length ? true : 'indeterminate';
-  }
-  const count = allIds.value.filter((id) => selected.value.has(id)).length;
-  return count === 0 ? false : count === allIds.value.length ? true : 'indeterminate';
+  const count = props.rows.filter(row => selectedRows.value.has(row.id)).length;
+  return count === 0 ? false : count === props.rows.length ? true : 'indeterminate';
 });
 const media = computed(() => sourceMediaByPart(props.source, props.fallbackOwner));
 const listWindow = ref({ start: 0, end: 0 });
 function setRange(start: number, end: number) {
   listWindow.value = { start, end };
 }
-const partIndices = computed(
-  () =>
-    new Map(
-      props.source.groups.flatMap((group) =>
-        group.items.flatMap((item) => item.parts.map((part, index) => [part.id, `P${index + 1}`] as const)),
-      ),
-    ),
-);
 const entries = computed(() =>
   props.rows.slice(listWindow.value.start, listWindow.value.end).map((row, offset) => {
     const details = media.value.get(row.partIds[0] ?? '');
@@ -64,10 +51,7 @@ const entries = computed(() =>
     return {
       ...row,
       index: listWindow.value.start + offset,
-      partIndex:
-        props.compact && !selectsWholePosts(props.source.source.kind)
-          ? partIndices.value.get(row.partIds[0] ?? '')
-          : undefined,
+      partIndex: row.number == null ? undefined : (props.source.source.kind === 'video' ? 'P' : '') + row.number,
       details,
       completed,
       selected: props.selectedRowIds
@@ -108,19 +92,19 @@ async function play(entry: (typeof entries.value)[number]) {
 <template>
   <section class="source-media-list" :aria-label="label || '解析结果'">
     <MediaListHeading>
-      <UiCheckbox
-        select-all
-        :model-value="selection"
-        :label="selectionLabel || '全选已加载'"
-        :disabled="disabled || !rows.length"
-        @update:model-value="emit('toggleAll')"
-      />
-      <span v-if="!hideSelectionCount && selectedIds.length" class="selected-count"
-        >已选 {{ selectedIds.length }} 项</span
-      >
+      <slot name="tools">
+        <UiCheckbox
+          v-if="selectedRowIds"
+          select-all
+          :model-value="selection"
+          :label="selectionLabel || '全选全部'"
+          :disabled="disabled || !rows.length"
+          @update:model-value="emit('toggleAll')"
+        />
+      </slot>
     </MediaListHeading>
     <MediaCardGrid
-      :key="source.source.id"
+      :key="viewKey ?? source.source.id"
       class="source-list-body"
       :compact="phone"
       extra-line
@@ -151,7 +135,7 @@ async function play(entry: (typeof entries.value)[number]) {
         @open="entry.details?.url && emit('openVideo', { url: entry.details.url, action: 'video' })"
         :playable="!entry.details?.wholePost && Boolean(entry.completed || entry.details?.url)"
         :playback-label="entry.completed ? `播放本地文件 ${entry.title}` : `播放 ${entry.title}`"
-        @toggle="!disabled && emit('toggle', entry.id)"
+        @toggle="!disabled && emit('toggle', entry.id, $event)"
         @play="play(entry)"
       >
         <template v-if="$slots.actions" #actions><slot name="actions" :row="entry" /></template>
@@ -166,10 +150,5 @@ async function play(entry: (typeof entries.value)[number]) {
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.selected-count {
-  color: var(--workspace-muted);
-  font-size: var(--font-12);
 }
 </style>

@@ -2,23 +2,20 @@ import { commandDiagnostic } from '../utils/commandDiagnostic'
 import { markRaw } from 'vue'
 import { defineStore } from 'pinia'
 
-import type { LibraryCategory, LibraryBrowsePage, LibraryBrowseItem, NormalizedSourceTree, PlaybackCursor } from '../api/dto'
+import type { LibraryCategory, LibraryBrowsePage, LibraryBrowseItem, PlaybackCursor } from '../api/dto'
+import type { SourceSnapshot } from './parse'
 import { accountLibraryList, accountPlaybackHistory, parseCreateSource } from '../api/tauri'
 
 const PAGE_SIZE = 20
 
-const FRESH_MS = 60_000
-
 // Each account gets a separate cache. In-flight requests stay with the old
 // instance on logout, even if they finish after another account signs in.
-class Recent<T> {
-  private entries = new Map<string, { value: T; expires: number }>()
+class SessionCache<T> {
+  private entries = new Map<string, T>()
   private pending = new Map<string, Promise<T>>()
 
   get(key: string) {
-    const now = Date.now()
-    for (const [id, entry] of this.entries) if (entry.expires <= now) this.entries.delete(id)
-    return this.entries.get(key)?.value
+    return this.entries.get(key)
   }
 
   invalidate(prefix: string) {
@@ -27,7 +24,7 @@ class Recent<T> {
   }
 
   set(key: string, value: T) {
-    this.entries.set(key, { value, expires: Date.now() + FRESH_MS })
+    this.entries.set(key, value)
   }
 
   async read(key: string, fetch: () => Promise<T>): Promise<T> {
@@ -46,10 +43,10 @@ class Recent<T> {
 
 function newCache() {
   return markRaw({
-    folders: new Recent<NormalizedSourceTree>(),
-    pages: new Recent<LibraryBrowsePage>(),
-    watchLater: new Recent<LibraryBrowseItem[]>(),
-    history: new Recent<{ page: LibraryBrowsePage; cursor: PlaybackCursor | null }>(),
+    folders: new SessionCache<SourceSnapshot>(),
+    pages: new SessionCache<LibraryBrowsePage>(),
+    watchLater: new SessionCache<LibraryBrowseItem[]>(),
+    history: new SessionCache<{ page: LibraryBrowsePage; cursor: PlaybackCursor | null }>(),
   })
 }
 
@@ -145,7 +142,7 @@ export const useLibraryStore = defineStore('library', {
             ? await fetchHistory(page, this.pages.history, this.historyCursor)
             : await cache.history.read('first', () => fetchHistory(1, null, null))
           if (generation !== this.requestGeneration) return
-          // Keep appended rows and their cursor together without extending the first page's lifetime.
+          // Keep appended rows and their cursor together when switching tabs.
           const first = cache.history.get('first')
           if (first && page > 1) Object.assign(first, data)
           this.historyCursor = data.cursor
@@ -173,12 +170,10 @@ export const useLibraryStore = defineStore('library', {
     },
     refresh() {
       const kind = this.activeKind
-      if (kind === 'history') this.cache.history = new Recent()
-      else if (kind === 'watch_later') this.cache.watchLater = new Recent()
-      else {
-        this.cache.pages.invalidate(kind + ':')
-        this.cache.folders.invalidate(kind + ':')
-      }
+      this.cache.folders.invalidate(kind + ':')
+      if (kind === 'history') this.cache.history.invalidate('first')
+      else if (kind === 'watch_later') this.cache.watchLater.invalidate('all')
+      else this.cache.pages.invalidate(kind + ':')
       return this.load(kind)
     },
     clear() {

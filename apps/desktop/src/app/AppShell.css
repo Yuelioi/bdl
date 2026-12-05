@@ -24,6 +24,12 @@
   user-select: none;
 }
 
+:root[data-theme='dark'] .app-titlebar {
+  background:
+    radial-gradient(ellipse 29% 400% at 96% 306%, #191924 99%, transparent 100%),
+    radial-gradient(ellipse 21% 320% at 79% 80%, #4a2b46, transparent), var(--color-nav);
+}
+
 .titlebar-brand {
   min-width: 0;
   display: flex;
@@ -131,13 +137,15 @@
   gap: var(--space-lg);
   padding: var(--space-lg) var(--space-8);
   border-right: 1px solid var(--workspace-edge);
-  background: linear-gradient(
-    165deg,
-    var(--color-nav) 32%,
-    light-dark(#f7f8ff, #222632) 72%,
-    light-dark(#fff3f7, #29232b)
-  );
+  background: linear-gradient(165deg, var(--color-nav) 32%, #f7f8ff 72%, #fff3f7);
   overflow: hidden;
+}
+
+:root[data-theme='dark'] .side-nav {
+  background:
+    radial-gradient(ellipse 175% 34% at 112% 106%, rgb(255 103 156 / 31%), transparent 86%),
+    radial-gradient(ellipse 210% 45% at -45% 96%, rgb(150 126 226 / 13%), transparent 90%),
+    linear-gradient(160deg, #1d1d29, #1a1a26 65%, #272032);
 }
 
 .nav-list {

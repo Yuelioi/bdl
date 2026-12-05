@@ -196,20 +196,10 @@ pub(crate) fn build_input(
         .collect::<Vec<_>>();
     let mut selected = crate::parse_session::normalize_selected_part_ids(&tree, &requested);
     if tree.source.kind.queues_whole_posts() || tree.source.kind.prepares_list_parts() {
-        let wanted: HashSet<_> = selected.into_iter().collect();
-        let mut posts: Vec<_> = tree
-            .groups
-            .iter()
-            .flat_map(|group| &group.items)
-            .filter_map(|item| {
-                item.parts
-                    .iter()
-                    .find(|part| wanted.contains(&part.id))
-                    .map(|part| (item.nfo_metadata.index, part.id.clone()))
-            })
+        selected = crate::parse_session::selected_posts(&tree, &selected)
+            .into_iter()
+            .map(|(_, id)| id.clone())
             .collect();
-        posts.sort_by_key(|(index, _)| *index);
-        selected = posts.into_iter().map(|(_, id)| id).collect();
     }
     let selected_ids: HashSet<_> = selected.iter().collect();
     // Empty position slots preserve {index}/episode numbering without retaining other videos.

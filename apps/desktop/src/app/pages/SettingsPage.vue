@@ -10,6 +10,7 @@ import SettingsMediaSection from '../../shared/features/settings/SettingsMediaSe
 import PresetManager from '../../shared/features/settings/PresetManager.vue';
 import SettingsFfmpeg from '../../desktop/components/settings/SettingsFfmpeg.vue';
 import DisclosureCard from '../../shared/ui/DisclosureCard.vue';
+import ParseRulesEditor from '../../shared/features/settings/ParseRulesEditor.vue';
 import SettingsTransferDetails from '../../shared/features/settings/SettingsTransferDetails.vue';
 import SettingsSectionNav from '../../desktop/components/settings/SettingsSectionNav.vue';
 import SettingsGeneralSection from '../../desktop/components/settings/SettingsGeneralSection.vue';
@@ -47,11 +48,11 @@ const {
 
 // A single panel keeps the preset editor and its draft mounted through rotation.
 const sectionFor: Record<SettingsDetailPage, DesktopSettingsSection> = {
-  saving: 'download', media: 'download', tasks: 'transfer', network: 'transfer',
+  saving: 'download', media: 'download', tasks: 'download', network: 'download',
   presets: 'presets', links: 'general', storage: 'advanced', update: 'advanced',
 };
 const firstPage: Record<DesktopSettingsSection, SettingsDetailPage> = {
-  general: 'links', download: 'saving', transfer: 'tasks', presets: 'presets', advanced: 'storage',
+  general: 'links', download: 'saving', presets: 'presets', advanced: 'storage',
 };
 const page = computed(() => ui.mobileSettingsPath.at(-1) ?? firstPage[ui.settingsSection]);
 watch(() => ui.mobileSettingsPath.at(-1), (target) => {
@@ -108,20 +109,26 @@ useMobileBack('settings', () => {
 
 const transferDetailsOpen = ref(false);
 const hiddenFieldError = computed(() => {
-  const outsideTransfer = ui.settingsSection !== 'transfer';
-  if (outsideTransfer || !transferDetailsOpen.value) {
-    if (taskStartIntervalError.value) return { label: '调整间隔', message: taskStartIntervalError.value, field: 'task-interval' };
-    if (settings.proxySettingsError) return { label: '修改代理', message: settings.proxySettingsError, field: 'proxy-address' };
+  if (taskStartIntervalError.value && ui.settingsSection !== 'general') {
+    return { label: '调整间隔', message: taskStartIntervalError.value, field: 'task-interval', target: 'links' } as const;
   }
-  if (settingsGlobalSpeedLimitError.value && outsideTransfer) {
-    return { label: '调整限速', message: settingsGlobalSpeedLimitError.value, field: 'speed-limit' };
+  const proxyVisible = phone.value ? page.value === 'network' : ui.settingsSection === 'download' && transferDetailsOpen.value;
+  if (settings.proxySettingsError && !proxyVisible) {
+    return { label: '修改代理', message: settings.proxySettingsError, field: 'proxy-address', target: 'network' } as const;
+  }
+  const speedVisible = phone.value ? page.value === 'tasks' : ui.settingsSection === 'download';
+  if (settingsGlobalSpeedLimitError.value && !speedVisible) {
+    return { label: '调整限速', message: settingsGlobalSpeedLimitError.value, field: 'speed-limit', target: 'tasks' } as const;
   }
   return null;
 });
 const requestedField = ref<string>();
-function showTransferError() {
-  requestedField.value = hiddenFieldError.value?.field;
-  sectionModel.value = 'transfer';
+function showFieldError() {
+  const error = hiddenFieldError.value;
+  if (!error) return;
+  requestedField.value = error.field;
+  sectionModel.value = sectionFor[error.target];
+  if (phone.value) ui.mobileSettingsPath = [error.target];
 }
 function trackTransferDisclosure(event: Event) {
   transferDetailsOpen.value = (event.currentTarget as HTMLDetailsElement).open;
@@ -138,7 +145,7 @@ watch(() => ui.settingsSection, () => {
 }, { flush: 'post' });
 const focusRequestedSetting = () => {
   if (ui.activeTab !== 'settings' || !content.value?.isConnected) return;
-  if (requestedField.value && ui.settingsSection === 'transfer') {
+  if (requestedField.value) {
     const input = content.value.querySelector<HTMLInputElement>(`[data-setting="${requestedField.value}"] input`);
     if (!input) return;
     const details = input.closest('details');
@@ -230,22 +237,24 @@ onActivated(focusRequestedSetting);
             <SettingsMediaSection v-else-if="page === 'media'" :form="settingsForm" />
             <SettingsUpdateSection v-else-if="page === 'update'" />
             <div v-else-if="page === 'links'" class="settings-block">
+              <ParseRulesEditor :form="settingsForm" />
               <SettingsCard title="剪贴板"><ClipboardPreference /></SettingsCard>
-              <SettingsDownloadSection :form="settingsForm" :desktop-paths="false" group="links" />
             </div>
             <SettingsMaintenanceSection v-else-if="page === 'network' || page === 'storage'" :form="settingsForm" :desktop-paths="false" :group="page" />
           </template>
-          <SettingsGeneralSection v-else-if="section === 'general'" :desktop="supportsDesktopPaths" />
-          <div v-else-if="section === 'download'" class="settings-block">
-            <SettingsDownloadSection :form="settingsForm" :desktop-paths="supportsDesktopPaths" group="saving" />
-            <SettingsMediaSection :form="settingsForm" />
-          </div>
-          <div v-else-if="section === 'transfer'" class="settings-block">
-            <SettingsDownloadSection :form="settingsForm" :desktop-paths="supportsDesktopPaths" group="tasks" />
-            <DisclosureCard id="settings-tasks" title="详细设置" icon="i-tabler-adjustments-horizontal" @toggle="trackTransferDisclosure">
-              <SettingsTransferDetails :form="settingsForm" />
-              <SettingsMaintenanceSection :form="settingsForm" :desktop-paths="supportsDesktopPaths" group="network" />
-            </DisclosureCard>
+          <SettingsGeneralSection v-else-if="section === 'general'" :form="settingsForm" :desktop="supportsDesktopPaths" />
+          <div v-else-if="section === 'download'" class="download-settings">
+            <div class="settings-block">
+              <SettingsDownloadSection :form="settingsForm" :desktop-paths="supportsDesktopPaths" group="saving" />
+              <SettingsMediaSection :form="settingsForm" />
+            </div>
+            <div class="settings-block">
+              <SettingsDownloadSection :form="settingsForm" :desktop-paths="supportsDesktopPaths" group="tasks" />
+              <DisclosureCard title="分段与代理" icon="i-tabler-adjustments-horizontal" @toggle="trackTransferDisclosure">
+                <SettingsTransferDetails :form="settingsForm" />
+                <SettingsMaintenanceSection :form="settingsForm" :desktop-paths="supportsDesktopPaths" group="network" />
+              </DisclosureCard>
+            </div>
           </div>
           <div v-else-if="section === 'advanced'" class="settings-block">
             <DisclosureCard v-if="supportsDesktopPaths" id="settings-ffmpeg" title="FFmpeg" icon="i-tabler-movie">
@@ -261,7 +270,7 @@ onActivated(focusRequestedSetting);
         </div>
       </SettingsSectionNav>
       <div v-if="settings.notice || hiddenFieldError || settings.error" class="settings-feedback">
-        <UiInlineNotice v-if="hiddenFieldError" tone="danger" :action-label="hiddenFieldError.label" @action="showTransferError">
+        <UiInlineNotice v-if="hiddenFieldError" tone="danger" :action-label="hiddenFieldError.label" @action="showFieldError">
           {{ hiddenFieldError.message }}
         </UiInlineNotice>
         <UiInlineNotice v-if="settings.error" tone="danger">{{ settings.error }}</UiInlineNotice>

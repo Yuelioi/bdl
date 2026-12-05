@@ -172,20 +172,26 @@ select:focus-visible {
 }
 
 :root {
-  --workspace-edge: light-dark(#e2e4ef, #414653);
-  --workspace-muted: light-dark(#5c637c, #b9bfd2);
-  --workspace-shadow: light-dark(rgb(65 68 113 / 6%), rgb(0 0 0 / 16%));
+  --workspace-edge: light-dark(#e2e4ef, #343441);
+  --workspace-muted: light-dark(#5c637c, #bcbccd);
+  --workspace-shadow: light-dark(rgb(65 68 113 / 6%), rgb(3 5 17 / 22%));
   --workspace-panel: var(--detail-surface);
   --workspace-radius: 1.125rem;
   --workspace-elevation: 0 3px 12px var(--workspace-shadow);
-  --workspace-highlight: linear-gradient(110deg, light-dark(#fff3f7, #352730), light-dark(#eff3ff, #252d40));
+  --workspace-highlight: linear-gradient(110deg, light-dark(#fff3f7, #34212f), light-dark(#eff3ff, #252534));
+}
+
+:root[data-theme='dark'] {
+  --workspace-panel: var(--color-panel);
+  --canvas-glow: ellipse at 0% 100%, #302331, transparent 30%;
+  --workspace-elevation: 0 8px 24px rgb(3 5 17 / 24%), inset 0 1px rgb(210 220 255 / 4%);
 }
 
 .workspace-canvas,
 .bdl-mobile-sheet {
   background:
-    radial-gradient(ellipse at 95% 0%, light-dark(#e9eefb, #262d3a), transparent 64%),
-    radial-gradient(ellipse at 2% 85%, light-dark(#fff0f5, #29232b), transparent 58%), light-dark(#f5f6fb, #191c23);
+    radial-gradient(ellipse at 95% 0%, light-dark(#e9eefb, #1c1c29), transparent 64%),
+    radial-gradient(var(--canvas-glow, ellipse at 2% 85%, #fff0f5, transparent 58%)), light-dark(#f5f6fb, #101018);
 }
 
 .workspace-canvas > .page-grid {
@@ -211,6 +217,18 @@ button.workspace-nav-item[aria-current='page'] {
   background: linear-gradient(110deg, var(--color-selected-surface), var(--detail-surface));
   box-shadow: 0 2px 7px var(--workspace-shadow);
   color: var(--color-text-strong);
+}
+
+:root[data-theme='dark'] button.workspace-nav-item[aria-current='page'] {
+  border-color: #cf4676;
+  background: linear-gradient(110deg, #432237, #302531 85%);
+  box-shadow:
+    inset 0 0 16px rgb(255 97 153 / 19%),
+    0 2px 12px rgb(0 0 0 / 20%);
+}
+
+:root[data-theme='dark'] button.workspace-nav-item[aria-current='page']::before {
+  box-shadow: 0 0 9px #ff4887;
 }
 
 button.workspace-nav-item[aria-current='page'] strong {
@@ -239,6 +257,18 @@ button.workspace-nav-item[aria-current='page'] [data-nav-icon] {
   padding: 0.625rem 0.875rem;
 }
 
+:root[data-theme='dark'] .workspace-surface.workspace-tabs {
+  background: linear-gradient(110deg, #292936, #20202c 54%, #272733);
+}
+
+:root[data-theme='dark'] .library-shelf {
+  --detail-tint: linear-gradient(110deg, #302a3a, #20202c 42%, #22222e);
+}
+
+:root[data-theme='dark'] :is(.library-shelf, .media-results-card).workspace-surface {
+  background: linear-gradient(160deg, #22222e, #161620 35%, #171721 85%, #20202b);
+}
+
 .workspace-canvas .detail-card.workspace-surface {
   display: grid;
   grid-template-columns: clamp(13rem, 33%, 21rem) minmax(0, 1fr);
@@ -253,6 +283,10 @@ button.workspace-nav-item[aria-current='page'] [data-nav-icon] {
   aspect-ratio: 4 / 3;
   border-radius: var(--radius-12);
   box-shadow: var(--shadow-panel);
+}
+
+:root[data-theme='dark'] .detail-card.workspace-surface {
+  background: linear-gradient(115deg, #292936, #1d1d28 50%, #262634);
 }
 
 .workspace-canvas .detail-card.collection-summary {
@@ -287,15 +321,34 @@ button.workspace-nav-item[aria-current='page'] [data-nav-icon] {
   box-shadow: 0 2px 7px var(--workspace-shadow);
 }
 
+:where(:root[data-theme='dark']) .catalog-tile {
+  /* The opaque face leaves the brighter rim visible only along the border. */
+  border-color: transparent;
+  background:
+    radial-gradient(ellipse 80% 150% at 85% 0%, rgb(204 205 255 / 7%), transparent 75%) padding-box,
+    linear-gradient(165deg, #292936, #20202b 58%, #1c1c27) padding-box,
+    radial-gradient(ellipse 42% 80% at 38% 0%, #888896, #545464 38%, transparent 92%) border-box,
+    linear-gradient(165deg, #424251, #30303c) border-box;
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 6%),
+    0 4px 12px rgb(0 0 0 / 24%);
+}
+
 .catalog-tile:is(:hover, :active, :has(:focus-visible)) {
   border-color: var(--color-accent-edge);
-  background: var(--detail-surface);
 }
 
 .catalog-tile.selected {
   border-color: var(--color-accent);
   background: linear-gradient(110deg, var(--detail-surface), var(--color-accent-faint));
   box-shadow: 0 0 0 1px rgb(251 114 153 / 16%);
+}
+
+:root[data-theme='dark'] .catalog-tile.selected {
+  background: linear-gradient(155deg, #312535, #25212d 46%, #402034);
+  box-shadow:
+    inset 0 1px rgb(255 204 225 / 22%),
+    0 2px 12px rgb(255 67 130 / 14%);
 }
 
 .directory-row {
