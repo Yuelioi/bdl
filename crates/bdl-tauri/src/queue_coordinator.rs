@@ -7,7 +7,9 @@ use bdl_core::naming::{
     DuplicateNamingStrategy, ReservedPaths, resolve_duplicate_path_with_stem_limit,
     unique_path_with_stem_limit,
 };
-use bdl_core::queue::{DownloadResource, DownloadTask, ResourceStatus, TaskStatus};
+use bdl_core::queue::{
+    DownloadResource, DownloadResourceIntent, DownloadTask, ResourceStatus, TaskStatus,
+};
 use serde::Serialize;
 
 #[derive(Default)]
@@ -221,6 +223,14 @@ pub(crate) fn prepare_startup_recovery(
             TaskStatus::Paused
         };
         reset_interrupted_resources(&mut task.resources);
+        if task.can_resolve_media_urls() {
+            // Refresh at the next pickup, keeping the partial files and the selected tracks.
+            clear_media_urls(
+                task.resources
+                    .iter_mut()
+                    .filter(|resource| resource.status != ResourceStatus::Completed),
+            );
+        }
     }
     StartupRecoverySnapshot {
         task_ids,
@@ -239,6 +249,18 @@ pub(crate) fn reset_interrupted_resources(resources: &mut [DownloadResource]) {
     }
 }
 
+pub(crate) fn clear_media_urls<'a>(resources: impl IntoIterator<Item = &'a mut DownloadResource>) {
+    for resource in resources.into_iter().filter(|resource| {
+        matches!(
+            resource.intent,
+            DownloadResourceIntent::Video | DownloadResourceIntent::Audio
+        )
+    }) {
+        resource.current_urls.clear();
+        resource.headers.clear();
+    }
+}
+
 pub(crate) fn reset_task_for_retry(task: &mut DownloadTask) {
     let redownload_all = task.status == TaskStatus::Completed;
     if redownload_all && let Some(mut post) = task.media_selection.post.take() {
@@ -250,7 +272,7 @@ pub(crate) fn reset_task_for_retry(task: &mut DownloadTask) {
                 .chain(std::iter::once(task.clone()))
                 .map(|mut part| {
                     reset_resources_for_retry(&mut part, true);
-                    crate::state::clear_part_media_urls(&mut part);
+                    clear_media_urls(&mut part.resources);
                     part
                 }),
         );

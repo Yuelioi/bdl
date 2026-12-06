@@ -19,7 +19,7 @@ use crate::events;
 use crate::state::{AppState, SettingsSnapshot};
 use crate::task_failure::should_refresh_media_url;
 
-const MAX_AUTO_REFRESH_ATTEMPTS: u8 = 3;
+const MAX_AUTO_REFRESH_ATTEMPTS: u8 = 1;
 const CONCURRENT_POST_PROCESSING: usize = 1;
 
 struct QueueSlots<'a> {
@@ -394,7 +394,7 @@ async fn run_download_attempt(
                         emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "开始下载任务")?;
                         current = resolved;
                     }
-                    if current.media_selection.post.is_some()
+                    if (current.can_resolve_media_urls() || current.media_selection.post.is_some())
                         && current.resources.iter().any(|resource| {
                             matches!(
                                 resource.intent,
@@ -403,6 +403,7 @@ async fn run_download_attempt(
                                 && resource.current_urls.is_empty()
                         })
                     {
+                        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "刷新下载地址")?;
                         let Some(refreshed) = cancellable_refresh(
                             &cancel_token,
                             state.refresh_task_media_urls(

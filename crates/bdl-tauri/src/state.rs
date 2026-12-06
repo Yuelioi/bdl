@@ -58,9 +58,9 @@ pub use crate::queue_coordinator::{
     DuplicateTaskEnqueueResult, DuplicateTaskMatch, StartupRecoverySnapshot,
 };
 use crate::queue_coordinator::{
-    append_new_tasks, dedupe_tasks_by_id, duplicate_task_matches, ignores_status_transition,
-    prepare_duplicate_copies, prepare_startup_recovery, reserve_queued_paths,
-    reset_interrupted_resources, reset_task_for_retry,
+    append_new_tasks, clear_media_urls, dedupe_tasks_by_id, duplicate_task_matches,
+    ignores_status_transition, prepare_duplicate_copies, prepare_startup_recovery,
+    reserve_queued_paths, reset_interrupted_resources, reset_task_for_retry,
 };
 use crate::secure_store::SecureStore;
 use crate::task_execution::TaskExecutionBackend;
@@ -928,8 +928,17 @@ impl AppState {
     ) -> BdlResult<Option<u8>> {
         let queue = self.queue.lock().map_err(|_| state_poisoned("queue"))?;
         if cancel.is_cancelled()
-            || !queue.iter().any(|t| {
-                t.id == task_id && t.status == TaskStatus::Downloading && t.can_resolve_media_urls()
+            || !queue.iter().any(|task| {
+                task.id == task_id
+                    && task.status == TaskStatus::Downloading
+                    && task.can_resolve_media_urls()
+                    && task.resources.iter().any(|resource| {
+                        resource.status == ResourceStatus::Failed
+                            && matches!(
+                                resource.intent,
+                                DownloadResourceIntent::Video | DownloadResourceIntent::Audio
+                            )
+                    })
             })
         {
             return Ok(None);
@@ -2263,7 +2272,7 @@ fn advance_post(task: &mut DownloadTask, completed: bool) {
         if completed {
             let mut finished = task.clone();
             finished.status = TaskStatus::Completed;
-            clear_part_media_urls(&mut finished);
+            clear_media_urls(&mut finished.resources);
             post.finished.push(finished);
         }
         if let Some(mut next) = post.replay.pop_front() {
@@ -2296,18 +2305,6 @@ fn advance_post(task: &mut DownloadTask, completed: bool) {
     };
     if post.total > 1 || task.status == TaskStatus::Cancelled {
         task.media_selection.post = Some(post);
-    }
-}
-
-pub(crate) fn clear_part_media_urls(task: &mut DownloadTask) {
-    for resource in task.resources.iter_mut().filter(|resource| {
-        matches!(
-            resource.intent,
-            DownloadResourceIntent::Video | DownloadResourceIntent::Audio
-        )
-    }) {
-        resource.current_urls.clear();
-        resource.headers.clear();
     }
 }
 
@@ -3080,7 +3077,28 @@ mod tests {
     fn prepare_startup_recovery_pauses_interrupted_tasks_by_default() {
         let mut interrupted = task_with_id("task:interrupted");
         interrupted.status = TaskStatus::Downloading;
-        interrupted.resources = vec![resource_with_status(ResourceStatus::Downloading)];
+        interrupted.refresh_intent = Some(DownloadTaskRefreshIntent {
+            input: DownloadTaskRefreshInput::VideoAid { aid: 123 },
+            cid: 42,
+            page_number: None,
+            cover_url: None,
+            duration_seconds: None,
+        });
+        interrupted.media_selection.audio_codec = Some("aac".to_owned());
+        interrupted.resources = vec![
+            resource_with_status(ResourceStatus::Downloading),
+            resource_with_intent_status(
+                &interrupted.id,
+                DownloadResourceIntent::Audio,
+                ResourceStatus::Completed,
+            ),
+            resource_with_intent_status(
+                &interrupted.id,
+                DownloadResourceIntent::Subtitle,
+                ResourceStatus::Pending,
+            ),
+        ];
+        let before = interrupted.clone();
         let mut completed = task_with_id("task:completed");
         completed.status = TaskStatus::Completed;
         let mut pending_mux = task_with_id("task:pending-mux");
@@ -3094,6 +3112,14 @@ mod tests {
         assert!(!snapshot.auto_recovery_enabled);
         assert_eq!(queue[0].status, TaskStatus::Paused);
         assert_eq!(queue[0].resources[0].status, ResourceStatus::Pending);
+        assert!(queue[0].resources[0].current_urls.is_empty());
+        assert_eq!(
+            queue[0].resources[0].temp_path,
+            before.resources[0].temp_path
+        );
+        assert_eq!(queue[0].resources[1..], before.resources[1..]);
+        assert_eq!(queue[0].refresh_intent, before.refresh_intent);
+        assert_eq!(queue[0].media_selection, before.media_selection);
         assert_eq!(queue[1].status, TaskStatus::Completed);
         assert_eq!(queue[2].status, TaskStatus::Paused);
         assert_eq!(queue[2].resources[0].status, ResourceStatus::Completed);
