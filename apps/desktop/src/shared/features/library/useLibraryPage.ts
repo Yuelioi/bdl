@@ -212,25 +212,14 @@ export function useLibraryPage(shortLabels: () => boolean) {
       source_url: /^https?:\/\//.test(resolved.input) ? resolved.input : item.source_url,
     };
   };
-  // The root can be hidden behind a video or section when the user leaves.
-  // Retain its original account cache and URL, even if the resolved URL changes.
-  let saveFolder: (() => void) | undefined;
   let firstPage: Promise<string | undefined> | undefined;
   const loadFirstPage = async (item: LibraryContentSource, requestId: number) => {
     const current = () => requestId === detailRequestId;
     stoppingInitial.value = false;
     detailLoading.value = true;
     try {
-      const folders = library.cache.folders;
-      const key = library.activeKind + ':' + item.source_url;
-      const cached = folders.get(key);
-      const tree = await parse.createSource(item.source_url, cached) && parse.activeSource;
+      const tree = await parse.createSource(item.source_url) && parse.activeSource;
       if (!current() || !tree || stoppingInitial.value) return;
-      const id = tree.source.id;
-      saveFolder = () => {
-        const snapshot = parse.snapshotSource(id);
-        if (snapshot) folders.set(key, snapshot);
-      };
       showDetail(item, tree);
       return tree.source.id;
     } finally {
@@ -258,8 +247,6 @@ export function useLibraryPage(shortLabels: () => boolean) {
   };
   const clearFolder = async (reason: ParseCancelReason) => {
     const ownsWorkspace = detailLoading.value || detailFolder.value?.parsed_source_id || parents.value.length;
-    if (reason !== 'account_changed') saveFolder?.();
-    saveFolder = undefined;
     detailRequestId += 1;
     parents.value = [];
     detailFolder.value = null;

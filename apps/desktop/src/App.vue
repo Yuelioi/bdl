@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { useAccountStore } from './shared/stores/account'
 import { useQueueStore } from './shared/stores/queue'
+import { useParseStore } from './shared/stores/parse'
 import { useLibraryStore } from './shared/stores/library'
 import { useSettingsStore } from './shared/stores/settings'
 import { useThemeStore } from './shared/stores/theme'
@@ -256,9 +257,12 @@ watch(
 )
 
 watch(
-  () => account.profile.mid,
-  (mid, previousMid) => {
-    if (mid !== previousMid) library.clear()
+  [() => account.profile.mid, () => account.profile.logged_in],
+  (_, [, wasLoggedIn]) => {
+    library.clear()
+    const parse = useParseStore()
+    parse.resetSourceCache()
+    if (wasLoggedIn && parse.activeSource) void parse.clearWorkspace('account_changed')
   },
 )
 

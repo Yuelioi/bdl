@@ -3,7 +3,7 @@ import { markRaw } from 'vue'
 import { defineStore } from 'pinia'
 
 import type { LibraryCategory, LibraryBrowsePage, LibraryBrowseItem, PlaybackCursor } from '../api/dto'
-import type { SourceSnapshot } from './parse'
+import { useParseStore } from './parse'
 import { accountLibraryList, accountPlaybackHistory, parseCreateSource } from '../api/tauri'
 
 const PAGE_SIZE = 20
@@ -43,7 +43,6 @@ class SessionCache<T> {
 
 function newCache() {
   return markRaw({
-    folders: new SessionCache<SourceSnapshot>(),
     pages: new SessionCache<LibraryBrowsePage>(),
     watchLater: new SessionCache<LibraryBrowseItem[]>(),
     history: new SessionCache<{ page: LibraryBrowsePage; cursor: PlaybackCursor | null }>(),
@@ -170,7 +169,7 @@ export const useLibraryStore = defineStore('library', {
     },
     refresh() {
       const kind = this.activeKind
-      this.cache.folders.invalidate(kind + ':')
+      useParseStore().sourceCache.invalidate(kind)
       if (kind === 'history') this.cache.history.invalidate('first')
       else if (kind === 'watch_later') this.cache.watchLater.invalidate('all')
       else this.cache.pages.invalidate(kind + ':')

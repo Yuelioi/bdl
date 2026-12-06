@@ -9,7 +9,7 @@ export function useParseBatchWorkspace() {
   const selectedSet = computed(() => new Set(parse.selectedBatchEntryIds));
   const selectedCount = computed(() => parse.selectedBatchEntryIds.length);
   const allSelected = computed(() => allBatchEntriesSelected(parse.batchEntries, parse.selectedBatchEntryIds));
-  const loading = computed(() => parse.sourceOrder.some((sourceId) => parse.loadingBySource[sourceId]));
+  const loading = computed(() => !!parse.loadingBySource.__create__ || parse.sourceOrder.some((sourceId) => parse.loadingBySource[sourceId]));
   const toggleAll = () => {
     if (allSelected.value) {
       parse.clearBatchSelection();

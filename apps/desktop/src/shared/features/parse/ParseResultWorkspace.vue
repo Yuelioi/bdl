@@ -15,7 +15,7 @@ import SourceLoadStatus from './SourceLoadStatus.vue';
 import SourceParseControls from './SourceParseControls.vue';
 import { useParseResultWorkspace } from './useParseResultWorkspace';
 import type { VideoRequest } from '../../utils/sourceMedia';
-defineProps<{ backLabel: string }>();
+defineProps<{ backLabel: string; refreshable: boolean }>();
 const emit = defineEmits<{ parseVideo: [request: VideoRequest]; back: [] }>();
 const {
   parse,
@@ -38,7 +38,16 @@ const showLoadToolbar = computed(() => !isSingleVideo(activeSource.value) &&
   <section v-if="activeSource" class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
     <SourceDetailLayout :source="activeSource">
       <template #toolbar>
-        <DetailToolbar :back-label="backLabel" clearable :busy="activeLoading" @back="emit('back')" @clear="parse.clearWorkspace()" />
+        <DetailToolbar
+          :back-label="backLabel"
+          clearable
+          :refreshable="refreshable"
+          :refreshing="parse.loadingBySource.__create__"
+          :busy="activeLoading || parse.backgroundJob?.status === 'running'"
+          @back="emit('back')"
+          @refresh="parse.toggleRefresh()"
+          @clear="parse.clearWorkspace()"
+        />
       </template>
       <template v-if="showLoadToolbar" #progress>
         <SourceLoadStatus

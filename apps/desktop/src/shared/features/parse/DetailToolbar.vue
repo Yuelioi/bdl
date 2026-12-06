@@ -1,18 +1,35 @@
 <script setup lang="ts">
 import UiButton from '../../ui/Button.vue';
+import { usePhoneLayout } from '../../ui/phoneLayout';
 
-defineProps<{ backLabel: string; statusLabel?: string; clearable?: boolean; busy?: boolean }>();
-const emit = defineEmits<{ back: []; clear: [] }>();
+const phone = usePhoneLayout();
+
+defineProps<{ backLabel: string; statusLabel?: string; clearable?: boolean; refreshable?: boolean; refreshing?: boolean; busy?: boolean }>();
+const emit = defineEmits<{ back: []; clear: []; refresh: [] }>();
 </script>
 <template>
   <header class="detail-toolbar">
-    <UiButton class="toolbar-back" size="compact" variant="secondary" @click="emit('back')">
+    <UiButton class="toolbar-back" :disabled="refreshing" size="compact" variant="secondary" @click="emit('back')">
       <UIcon name="i-tabler-arrow-left" class="size-4" aria-hidden="true" />{{ backLabel }}
     </UiButton>
     <div v-if="$slots.default" class="toolbar-status" :role="statusLabel ? 'group' : undefined" :aria-label="statusLabel"><slot /></div>
-    <UiButton v-if="clearable" class="toolbar-clear" size="compact" variant="ghost" :disabled="busy" @click="emit('clear')">
-      <UIcon name="i-tabler-x" class="size-4" aria-hidden="true" />清除结果
-    </UiButton>
+    <div v-if="refreshable || clearable" class="toolbar-actions">
+      <UiButton
+        v-if="refreshable"
+        size="compact"
+        variant="ghost"
+        :aria-label="refreshing ? '停止刷新' : '刷新当前来源'"
+        :title="refreshing ? '停止刷新' : '刷新当前来源'"
+        :disabled="busy && !refreshing"
+        @click="emit('refresh')"
+      >
+        <UIcon :name="refreshing ? 'i-tabler-player-stop' : 'i-tabler-refresh'" class="size-4" aria-hidden="true" />
+        <span v-if="!phone || refreshing">{{ refreshing ? '停止刷新' : '刷新' }}</span>
+      </UiButton>
+      <UiButton v-if="clearable" size="compact" variant="ghost" :disabled="busy || refreshing" @click="emit('clear')">
+        <UIcon name="i-tabler-x" class="size-4" aria-hidden="true" />清除结果
+      </UiButton>
+    </div>
   </header>
 </template>
 <style scoped>
@@ -38,7 +55,10 @@ const emit = defineEmits<{ back: []; clear: [] }>();
   padding-inline-start: var(--space-12);
 }
 
-.toolbar-clear {
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   margin-inline-start: auto;
 }
 

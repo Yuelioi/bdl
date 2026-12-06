@@ -2,7 +2,8 @@ import type { VideoSort } from '../features/parse/videoList'
 import preparationBlockingCodes from '../../../../../crates/bdl-tauri/src/preparation-blocking-codes.json'
 import { problemMessage } from '../utils/publicError'
 import { defineStore } from 'pinia'
-import { watch } from 'vue'
+import { markRaw, watch } from 'vue'
+import { SourceCache, type SourceSnapshot } from './sourceCache'
 
 import { commandDiagnostic } from '../utils/commandDiagnostic'
 import { classifyFailure } from '../utils/failureDiagnostic'
@@ -74,14 +75,9 @@ export interface DetailLocation {
   selected: string[]
 }
 
-export interface SourceSnapshot {
-  tree: NormalizedSourceTree
-  pages: Record<number, string[]>
-  page: number
-  sorts: Record<string, VideoSort>
-}
-
 interface ParseState {
+  sourceCache: SourceCache
+  rootInput: string
   operationsBySource: Record<string, string[]>
   browsingPageBySource: Record<string, number>
   pageItemsBySource: Record<string, Record<number, string[]>>
@@ -186,6 +182,8 @@ function waitUntil(ready: () => boolean) {
 
 export const useParseStore = defineStore('parse', {
   state: (): ParseState => ({
+    sourceCache: markRaw(new SourceCache()),
+    rootInput: '',
     operationsBySource: {},
     browsingPageBySource: {},
     pageItemsBySource: {},
@@ -322,7 +320,16 @@ export const useParseStore = defineStore('parse', {
         sorts: this.videoSorts[sourceId] ?? {},
       }
     },
-    async createSource(input?: string, cached?: SourceSnapshot): Promise<boolean> {
+    resetSourceCache() {
+      this.sourceCache = markRaw(new SourceCache())
+    },
+    async toggleRefresh() {
+      if (this.loadingBySource.__create__) return this.stopPacedParsing('__create__')
+      if (this.backgroundJob?.status === 'running') return false
+      const input = this.isBatch ? this.batchEntries.map(entry => entry.input).join('\n') : this.rootInput
+      return this.createSource(input, { refresh: true })
+    },
+    async createSource(input?: string, { refresh = false } = {}): Promise<boolean> {
       const inputs = splitParseInputs(input ?? this.input)
 
       if (inputs.length === 0) {
@@ -330,22 +337,25 @@ export const useParseStore = defineStore('parse', {
         return false
       }
 
-      const resuming = this.stoppedBatchInput === inputs.join('\n')
+      const cache = this.sourceCache
+      cache.save(id => this.snapshotSource(id))
+      const resuming = !refresh && this.stoppedBatchInput === inputs.join('\n')
       const previousEntries = resuming ? this.batchEntries : []
       const previousSelection = new Set(this.selectedBatchEntryIds)
-      this.stoppedBatchInput = null
+      if (!refresh) this.stoppedBatchInput = null
       this.pacedParsingStopRequestedBySource.__create__ = false
       const generation = ++this.createGeneration
-      const batch = resuming || inputs.length > 1
+      const batch = resuming || inputs.length > 1 || (refresh && this.isBatch)
       this.loadingBySource.__create__ = true
       try {
         const outcomes: SourceOutcome[] = []
         while (outcomes.length < inputs.length && !this.pacedParsingStopRequestedBySource.__create__) {
-          if (generation !== this.createGeneration) return false
+          if (generation !== this.createGeneration || cache !== this.sourceCache) return false
           const sourceInput = inputs[outcomes.length]
           const operationId = this.beginOperation('__create__')
           try {
-            const tree = cached && inputs.length === 1 ? cloneTree(cached.tree) : await parseCreateSource({
+            const cached = refresh ? undefined : cache.get(sourceInput)
+            const tree = cached ? cloneTree(cached.tree) : await parseCreateSource({
               input: sourceInput,
               fetch_streams: false,
               expand_video_collection: false,
@@ -381,7 +391,9 @@ export const useParseStore = defineStore('parse', {
           validOutcomes.push({ ...outcome, tree: outcome.tree })
         }
         const trees = uniqueSourceTrees(validOutcomes.map((outcome) => outcome.tree))
-        if (trees.length === 0) {
+        if (cache !== this.sourceCache) return false
+        if (refresh && this.pacedParsingStopRequestedBySource.__create__) return false
+        if (trees.length === 0 || (refresh && failures.length)) {
           if (this.pacedParsingStopRequestedBySource.__create__ && failures.length === 0) return false
           this.setNotice(failures[0]?.error ?? '解析失败', 'danger', undefined, failures.map((failure) => failure.detail).filter(Boolean).join('\n\n'))
           return false
@@ -394,7 +406,13 @@ export const useParseStore = defineStore('parse', {
           if (generation !== this.createGeneration) return false
         }
 
-        if (generation !== this.createGeneration) return false
+        if (generation !== this.createGeneration || cache !== this.sourceCache) return false
+        const saved = refresh || batch ? undefined : cache.get(inputs[0])
+        const selectedBefore = this.activeSelection.length
+        const previousSorts = this.videoSorts
+        const unselectedInputs = new Set((refresh ? this.batchEntries : previousEntries)
+          .filter(entry => !previousSelection.has(entry.id)).map(entry => entry.input))
+        this.rootInput = batch ? '' : inputs[0]
         this.sectionViews = {}
         this.videoSorts = {}
         this.resultPageBySource = {}
@@ -402,8 +420,14 @@ export const useParseStore = defineStore('parse', {
           const sourceId = tree.source.id
           this.loadingBySource[sourceId] = false
           this.pacedParsingBySource[sourceId] = false
-          this.sources[sourceId] = tree
-          const saved = !batch && cached?.tree.source.id === sourceId ? cached : undefined
+          if (refresh && !batch && this.sources[sourceId]) {
+            this.upsertSource(tree)
+            // A non-default sort requires the complete list. Refresh starts on page one.
+            if (!tree.source.has_more) this.videoSorts[sourceId] = previousSorts[sourceId] ?? {}
+          } else {
+            this.sources[sourceId] = tree
+            this.selectionBySource[sourceId] = []
+          }
           this.pageItemsBySource[sourceId] = { ...saved?.pages }
           if (saved) {
             this.resultPageBySource[sourceId] = saved.page
@@ -412,7 +436,6 @@ export const useParseStore = defineStore('parse', {
           this.sourceEpochById[sourceId] = crypto.randomUUID()
           this.errorsBySource[sourceId] = null
           this.errorDetailsBySource[sourceId] = null
-          this.selectionBySource[sourceId] = batch ? [] : defaultSelection(tree)
         }
         this.sourceOrder = trees.map((tree) => tree.source.id)
         this.activeSourceId = this.sourceOrder[0] ?? null
@@ -436,12 +459,16 @@ export const useParseStore = defineStore('parse', {
                 : []
             })
           : []
-        const unselectedInputs = new Set(previousEntries.filter(entry => !previousSelection.has(entry.id)).map(entry => entry.input))
+        cache.bind(validOutcomes)
+        cache.save(id => this.snapshotSource(id))
         this.selectedBatchEntryIds = this.batchEntries.filter(entry => !unselectedInputs.has(entry.input)).map(entry => entry.id)
-        this.syncBatchSelection()
-        this.input = [...failures.map((failure) => failure.input), ...inputs.slice(outcomes.length)].join('\n')
+        if (batch) this.syncBatchSelection()
+        if (!refresh) this.input = [...failures.map((failure) => failure.input), ...inputs.slice(outcomes.length)].join('\n')
         if (batch && this.pacedParsingStopRequestedBySource.__create__ && this.input) this.stoppedBatchInput = this.input
-        if (failures.length > 0) {
+        if (refresh) {
+          const removed = selectedBefore - this.activeSelection.length
+          this.setNotice(!batch && removed > 0 ? `已刷新，当前列表外的 ${removed} 项已取消勾选` : '已刷新', 'info')
+        } else if (failures.length > 0) {
           this.setNotice(`已解析 ${validOutcomes.length} 个链接，${failures.length} 个失败已保留`, 'warning', undefined, failures.map((failure) => failure.detail).filter(Boolean).join('\n\n'))
         } else {
           this.clearNotice()
@@ -783,6 +810,9 @@ export const useParseStore = defineStore('parse', {
     },
     async clearWorkspace(reason: ParseCancelReason = 'workspace_cleared') {
       if (this.backgroundJob?.status === 'running') { this.setNotice('还有内容正在添加，请先停止添加。', 'warning'); return }
+      if (reason !== 'account_changed') this.sourceCache.save(id => this.snapshotSource(id))
+      this.sourceCache.bind([])
+      this.rootInput = ''
       this.createGeneration++
       this.stoppedBatchInput = null
       const stopping = Object.keys(this.operationsBySource).map(id => this.stopPacedParsing(id, reason))

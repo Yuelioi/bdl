@@ -64,7 +64,7 @@ watch(activeStage, (stage) => {
       >
       <section v-if="activeStage === 'content'" ref="resultNavigation" tabindex="-1" aria-label="解析结果" class="parse-content-stage">
         <ParseBatchWorkspace v-if="parse.isBatch" :back-label="backLabel" @back="returnToInput" />
-        <ParseResultWorkspace v-else :back-label="backLabel" @back="returnToInput" @parse-video="navigateVideo" />
+        <ParseResultWorkspace v-else :refreshable="!navigationStack.length && !parse.activeCollectionSection" :back-label="backLabel" @back="returnToInput" @parse-video="navigateVideo" />
       </section>
       <ParseDownloadPlanner :inline="activeStage === 'content'" />
     </section>

@@ -1672,7 +1672,7 @@ test('desktop parse separates the input from results and keeps the draft and sel
 
   await expect(input).toHaveCount(0);
   await expect(page.getByRole('button', { name: '清除结果' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '刷新当前来源' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '刷新当前来源' })).toBeEnabled();
   await expect(page.getByRole('button', { name: '关闭解析结果' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '下载所选 (0)' })).toBeVisible();
 
@@ -1681,6 +1681,8 @@ test('desktop parse separates the input from results and keeps the draft and sel
   await expect(input).toHaveValue(collectionUrl);
   await page.getByRole('button', { name: '查看上次结果', exact: true }).click();
   await expect(page.getByRole('button', { name: '下载所选 (1)' })).toBeEnabled();
+  await page.getByRole('button', { name: '刷新当前来源' }).click();
+  await expect(page.getByRole('checkbox', { name: '选择 合集视频 1', exact: true })).toBeChecked();
 
   await page.getByRole('button', { name: '清除结果' }).click();
   await expect(input).toHaveValue('');

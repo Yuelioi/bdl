@@ -31,7 +31,14 @@ const source = computed<NormalizedSourceTree>(() => ({
 </script>
 <template>
   <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-    <DetailToolbar :back-label="backLabel" @back="emit('back')">
+    <DetailToolbar
+      :back-label="backLabel"
+      refreshable
+      :refreshing="parse.loadingBySource.__create__"
+      :busy="loading || parse.backgroundJob?.status === 'running'"
+      @refresh="parse.toggleRefresh()"
+      @back="emit('back')"
+    >
       <div class="flex min-w-0 items-baseline gap-2">
         <h2 class="m-0 font-semibold text-(--color-text)">批量解析结果</h2>
         <span class="text-xs text-(--color-muted)">{{ parse.batchEntries.length }} 个链接</span>
