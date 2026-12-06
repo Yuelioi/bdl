@@ -17,6 +17,7 @@ use crate::resolver::favorite::{FavoriteResolver, favorite_media_id_from_url};
 use crate::resolver::paged::{PageRequest, append_source_page};
 use crate::resolver::uploader::UploaderResolver;
 use crate::resolver::video::VideoResolver;
+use crate::settings::ProxyMode;
 
 use super::ResolveOptions;
 use super::pacing::{ResolveGate, ResolvePolicy};
@@ -332,12 +333,23 @@ impl SourceResolver {
 
     /// Expand a share link before dispatching to a source-specific resolver.
     pub async fn expand_short_url(&self, input: &str) -> BdlResult<ClassifiedInput> {
+        self.expand_short_url_with_proxy(input, ProxyMode::Direct, None)
+            .await
+    }
+
+    pub async fn expand_short_url_with_proxy(
+        &self,
+        input: &str,
+        proxy_mode: ProxyMode,
+        proxy_url: Option<&str>,
+    ) -> BdlResult<ClassifiedInput> {
         use bpi_rs::transport::observer::RequestObserver;
-        let client = reqwest::Client::builder()
-            .no_proxy()
+        let builder = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
+            .retry(reqwest::retry::never());
+        let client = proxy_mode
+            .configure_client(builder, proxy_url)?
             .build()
             .map_err(|error| crate::error::bpi_error(error))?;
         let mut url = url::Url::parse(input).map_err(|_| source_error("invalid short link"))?;

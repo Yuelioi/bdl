@@ -4,6 +4,7 @@ import { computed, onDeactivated, onUnmounted, ref, watch } from 'vue';
 import type { LibraryContentSource, NormalizedGroup, NormalizedSourceTree } from '../api/dto';
 import { groupPartIds } from '../features/parse/collectionSections';
 import { useParseStore } from '../stores/parse';
+import { useUiStore, type MediaListScope } from '../stores/ui';
 import MediaCardGrid from './MediaCardGrid.vue';
 import MediaListRow from './MediaListRow.vue';
 import { usePhoneLayout } from './phoneLayout';
@@ -18,9 +19,12 @@ const props = defineProps<{
   folder?: LibraryContentSource;
   canOpenVideo?: boolean;
   disabled?: boolean;
+  viewScope?: MediaListScope;
 }>();
 const emit = defineEmits<{ openVideo: [request: VideoRequest] }>();
 const parse = useParseStore();
+const ui = useUiStore();
+const list = computed(() => ui.mediaListViews[props.viewScope ?? 'parse'] === 'list');
 const section = computed(() => parse.activeCollectionSection);
 const selected = computed(() => new Set(parse.activeSelection));
 const pending = ref<string | null>(null);
@@ -114,7 +118,7 @@ async function toggleVisible() {
     :aria-label="section ? '分组视频' : '合集分组'"
   >
     <div v-if="!section" class="directory-panel workspace-surface">
-      <MediaListHeading title="合集目录" icon="i-tabler-folders">
+      <MediaListHeading title="合集目录" icon="i-tabler-folders" :view-scope="viewScope ?? 'parse'">
         <UiCheckbox
           select-all
           label="全选"
@@ -123,12 +127,13 @@ async function toggleVisible() {
           @update:model-value="toggleVisible"
         />
       </MediaListHeading>
-      <MediaCardGrid label="合集目录" :compact="phone">
+      <MediaCardGrid label="合集目录" :compact="phone" :list="list">
         <MediaListRow
           v-for="group in groups"
           :key="group.id"
           illustration="合集"
           :title="group.title"
+          :list="list"
           :cover="group.section_cover_url"
           :note="groupNote(group)"
           enter
@@ -146,6 +151,7 @@ async function toggleVisible() {
         :key="section.id"
         class="min-h-0 flex-1"
         label="分组内容"
+        :view-scope="viewScope"
         :source="source"
         :section="section.id"
         :page="page"

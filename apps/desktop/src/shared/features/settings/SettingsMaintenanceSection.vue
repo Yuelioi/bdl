@@ -30,9 +30,9 @@ const {
 <template>
   <section class="settings-block" :class="{ 'desktop-maintenance': desktopPaths }">
     <SettingsCard v-if="group === 'network'" title="连接方式">
-      <UiSelect v-model="settingsProxyMode" label="下载代理" :options="proxyModeOptions" :helper="settingsProxyDescription" />
+      <UiSelect v-model="settingsProxyMode" label="代理模式" :options="proxyModeOptions" :helper="settingsProxyDescription" />
       <UiTextField v-if="settingsProxyMode === 'custom'" v-model="settingsProxyUrl" data-setting="proxy-address" label="代理地址" placeholder="例如 http://127.0.0.1:7890" :error="settings.proxySettingsError ?? undefined" />
-      <p class="settings-note">保存后用于新启动的下载{{ desktopPaths ? '和桌面应用更新' : '' }}。</p>
+      <p class="settings-note">保存后用于新发起的解析、下载{{ desktopPaths ? '和桌面应用更新' : '' }}。</p>
     </SettingsCard>
     <SettingsCard v-if="desktopPaths && group === 'storage'" title="应用数据">
       <div class="directory-row">

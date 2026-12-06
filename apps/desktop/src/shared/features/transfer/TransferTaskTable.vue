@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import type { TaskActionKind, TransferTaskView } from '../../stores/transferView';
 import MediaArtwork from '../../ui/MediaArtwork.vue';
 import MediaFactBadge from '../../ui/MediaFactBadge.vue';
@@ -22,6 +22,7 @@ const props = withDefaults(
     phone?: boolean;
     loading?: boolean;
     mode?: 'transfer' | 'completed';
+    list?: boolean;
   }>(),
   { loading: false, mode: 'transfer' },
 );
@@ -47,10 +48,19 @@ const compact = computed(() => narrow.value || shortLandscape.value);
 // Use the same rem measurement for virtual offsets and CSS row sizes.
 const rem = ref(16);
 const rowStride = computed(() => {
+  if (props.list) return 3 * rem.value;
   if (!compact.value) return 7.25 * rem.value;
   return Math.max(3.75 * rem.value, Math.min(4.125 * rem.value, Math.floor(viewportSize.value / 6)));
 });
 const scrollElement = ref<HTMLElement | null>(null);
+watch([() => props.list, rowStride], async ([list, stride], [previousList, previousStride]) => {
+  if (list === previousList || !scrollElement.value) return;
+  const first = Math.floor(scrollElement.value.scrollTop / previousStride);
+  await nextTick();
+  if (!scrollElement.value) return;
+  scrollElement.value.scrollTop = first * stride;
+  scrollOffset.value = scrollElement.value.scrollTop;
+});
 let resizeObserver: ResizeObserver | undefined;
 onMounted(() => {
   if (!scrollElement.value || typeof ResizeObserver === 'undefined') return;
@@ -91,11 +101,13 @@ watch(
 );
 const hasProgress = (view: TransferTaskView) =>
   ['downloading', 'paused'].includes(view.statusBadge) && view.stageProgressLabel !== '';
+const showStatus = (view: TransferTaskView) => props.mode !== 'completed' || view.statusBadge !== 'done';
 </script>
 
 <template>
-  <section class="transfer-table" :class="{ 'compact-tasks': compact }" aria-label="传输任务">
+  <section class="transfer-table" :class="{ 'compact-tasks': compact && !list, 'text-tasks': list }" aria-label="传输任务">
     <MediaListHeading title="传输列表">
+      <slot name="tools" />
       <UiCheckbox
         v-if="rows.length"
         select-all
@@ -121,8 +133,8 @@ const hasProgress = (view: TransferTaskView) =>
         <article
           v-for="row in renderedViews"
           :key="row.view.id"
-          class="task-table-row catalog-tile"
-          :class="{ selected: selected.has(row.view.id) }"
+          class="task-table-row"
+          :class="[list ? 'compact-media-row' : 'catalog-tile', { selected: selected.has(row.view.id) }]"
           :style="{ transform: `translateY(${row.index * rowStride}px)` }"
           :aria-posinset="row.index + 1"
           :aria-setsize="rows.length"
@@ -139,8 +151,8 @@ const hasProgress = (view: TransferTaskView) =>
             :disabled="loading"
             @click="emit('toggleTaskSelection', row.view.id)"
           ></button>
-          <SelectionMark v-if="selected.has(row.view.id)" checked corner />
-          <div class="task-cover">
+          <SelectionMark v-if="list || selected.has(row.view.id)" :checked="selected.has(row.view.id)" :corner="!list" />
+          <div v-if="!list" class="task-cover">
             <MediaArtwork show-fallback-icon :src="row.view.coverUrl" sleeve="corner" illustration="单集" />
             <button
               v-if="!compact && !row.view.isCompleted && row.view.sourceUrl"
@@ -156,21 +168,20 @@ const hasProgress = (view: TransferTaskView) =>
           </div>
           <div class="task-content">
             <h3 class="task-file-title">{{ row.view.displayTitle }}</h3>
-            <div v-if="compact" class="task-meta">
-              <span>{{ row.view.statusLabel }}</span>
+            <div v-if="compact || list" class="task-meta">
+              <span v-if="showStatus(row.view)">{{ row.view.statusLabel }}</span>
               <span v-if="hasProgress(row.view)">{{ row.view.progressLabel }}</span>
               <span v-if="row.view.speedLabel !== '--'">{{ row.view.speedLabel }}</span>
-              <span v-else-if="row.view.statusBadge === 'error'" class="task-issue">{{ row.view.issueLabel }}</span>
-              <span v-else-if="row.view.qualityLabel">{{ row.view.qualityLabel }}</span>
+              <span v-else-if="row.view.statusBadge === 'error' && row.view.issueLabel !== '-'" class="task-issue">{{ row.view.issueLabel }}</span>
+              <span v-else-if="!list && row.view.qualityLabel">{{ row.view.qualityLabel }}</span>
               <span v-if="row.view.isCompleted && row.view.sizeLabel !== '--'">{{ row.view.sizeLabel }}</span>
             </div>
             <div v-else class="task-facts">
               <UiStatusBadge
-                v-if="mode !== 'completed' || row.view.statusLabel !== '已完成'"
+                v-if="showStatus(row.view)"
                 :status="row.view.statusBadge"
                 >{{ row.view.statusLabel }}</UiStatusBadge
               >
-              <span v-else class="sr-only">{{ row.view.statusLabel }}</span>
               <MediaFactBadge v-if="row.view.qualityLabel" kind="quality" :value="row.view.qualityLabel" />
               <MediaFactBadge
                 v-if="row.view.durationSeconds && row.view.durationSeconds > 0"
@@ -189,7 +200,7 @@ const hasProgress = (view: TransferTaskView) =>
                 >{{ row.view.issueLabel }}</span
               >
             </div>
-            <div v-if="hasProgress(row.view)" class="task-progress">
+            <div v-if="!list && hasProgress(row.view)" class="task-progress">
               <UiProgressBar :value="row.view.progressValue" /><span v-if="!compact">{{ row.view.progressLabel }}</span>
               <span v-if="!compact && row.view.speedLabel !== '--'" class="task-speed"
                 ><UIcon name="i-tabler-download" aria-hidden="true" />{{ row.view.speedLabel }}</span
@@ -431,6 +442,18 @@ const hasProgress = (view: TransferTaskView) =>
   border-color: var(--color-accent);
 }
 
+.text-tasks .task-content {
+  align-self: center;
+  gap: 0.125rem;
+}
+
+.text-tasks .task-file-title {
+  margin: 0;
+  font-size: var(--media-list-title-size, var(--font-14));
+  font-weight: 500;
+  line-height: 1.15;
+}
+
 .compact-tasks :deep(.detail-list-heading) {
   min-height: 2.5rem;
   padding-inline: 0.75rem;
@@ -494,6 +517,11 @@ const hasProgress = (view: TransferTaskView) =>
   text-overflow: ellipsis;
 }
 
+.task-meta:empty,
+.task-facts:empty {
+  display: none;
+}
+
 .compact-tasks .task-actions {
   align-self: end;
   gap: 0.25rem;
@@ -518,4 +546,25 @@ const hasProgress = (view: TransferTaskView) =>
   height: 0.1875rem;
 }
 
+.text-tasks .task-table-row {
+  height: var(--task-stride);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+}
+
+.text-tasks .task-actions {
+  align-self: center;
+  gap: var(--space-4);
+}
+
+.text-tasks .task-actions :deep(.ui-icon-button),
+.text-tasks .task-enter :deep(.enter-icon) {
+  width: 1.75rem;
+  height: 1.75rem;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  border-color: transparent;
+  background: transparent;
+}
 </style>

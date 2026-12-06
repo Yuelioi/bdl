@@ -1,5 +1,8 @@
 <script setup lang="ts">
-withDefaults(defineProps<{ title?: string; icon?: string }>(), {
+import type { MediaListScope } from '../stores/ui';
+import MediaListViewSwitch from './MediaListViewSwitch.vue';
+
+withDefaults(defineProps<{ title?: string; icon?: string; viewScope?: MediaListScope }>(), {
   title: '视频列表',
   icon: 'i-tabler-list-details',
 });
@@ -8,7 +11,10 @@ withDefaults(defineProps<{ title?: string; icon?: string }>(), {
 <template>
   <header class="detail-list-heading">
     <h3><UIcon :name="icon" aria-hidden="true" />{{ title }}</h3>
-    <div class="list-tools"><slot /></div>
+    <div class="list-tools">
+      <MediaListViewSwitch v-if="viewScope" :scope="viewScope" />
+      <slot />
+    </div>
   </header>
 </template>
 

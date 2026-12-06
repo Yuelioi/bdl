@@ -38,19 +38,32 @@ impl ProxyMode {
         match self {
             Self::System => Ok(builder),
             Self::Direct => Ok(builder.no_proxy()),
-            Self::Custom => {
-                let address = required_proxy_url(proxy_url)?;
-                validate_proxy_url(Some(address))?;
-                let proxy = reqwest::Proxy::all(address).map_err(|_| {
-                    crate::error::BdlError::classified(
-                        crate::public_error::ErrorCode::SettingsProxyInvalid,
-                        "代理地址无效。",
-                    )
-                })?;
-                Ok(builder.proxy(proxy))
-            }
+            Self::Custom => Ok(builder.proxy(custom_proxy(proxy_url)?)),
         }
     }
+
+    pub fn configure_bilibili_client(
+        self,
+        builder: bpi_rs::client::BpiClientBuilder,
+        proxy_url: Option<&str>,
+    ) -> BdlResult<bpi_rs::client::BpiClientBuilder> {
+        match self {
+            Self::System => Ok(builder.no_proxy(false)),
+            Self::Direct => Ok(builder.no_proxy(true)),
+            Self::Custom => Ok(builder.no_proxy(true).proxy(custom_proxy(proxy_url)?)),
+        }
+    }
+}
+
+fn custom_proxy(proxy_url: Option<&str>) -> BdlResult<reqwest::Proxy> {
+    let address = required_proxy_url(proxy_url)?;
+    validate_proxy_url(Some(address))?;
+    reqwest::Proxy::all(address).map_err(|_| {
+        crate::error::BdlError::classified(
+            crate::public_error::ErrorCode::SettingsProxyInvalid,
+            "代理地址无效。",
+        )
+    })
 }
 
 fn legacy_settings_schema_version() -> u16 {

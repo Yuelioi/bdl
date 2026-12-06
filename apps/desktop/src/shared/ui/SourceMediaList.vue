@@ -8,7 +8,7 @@ import MediaListRow from './MediaListRow.vue';
 import MediaListHeading from './MediaListHeading.vue';
 import UiCheckbox from './Checkbox.vue';
 import { useQueueStore } from '../stores/queue';
-import { useUiStore } from '../stores/ui';
+import { useUiStore, type MediaListScope } from '../stores/ui';
 import { formatBytes } from '../stores/transferView';
 import { openExternalUrl } from '../api/tauri';
 import { contentType, sourceMediaByPart, completedTaskForMedia } from '../utils/sourceMedia';
@@ -27,11 +27,13 @@ const props = defineProps<{
   label?: string;
   compact?: boolean;
   canOpenVideo?: boolean;
+  viewScope?: MediaListScope;
 }>();
 const emit = defineEmits<{ toggle: [id: string, shift: boolean]; toggleAll: []; openVideo: [request: VideoRequest] }>();
 const phone = usePhoneLayout();
 const queue = useQueueStore();
 const ui = useUiStore();
+const list = computed(() => ui.mediaListViews[props.viewScope ?? 'parse'] === 'list');
 const selected = computed(() => new Set(props.selectedIds));
 const selectedRows = computed(() => new Set(props.selectedRowIds));
 const selection = computed<boolean | 'indeterminate'>(() => {
@@ -91,7 +93,7 @@ async function play(entry: (typeof entries.value)[number]) {
 
 <template>
   <section class="source-media-list" :aria-label="label || '解析结果'">
-    <MediaListHeading>
+    <MediaListHeading :view-scope="viewScope ?? 'parse'">
       <slot name="tools">
         <UiCheckbox
           v-if="selectedRowIds"
@@ -107,7 +109,8 @@ async function play(entry: (typeof entries.value)[number]) {
       :key="viewKey ?? source.source.id"
       class="source-list-body"
       :compact="phone"
-      extra-line
+      :extra-line="!list"
+      :list="list"
       :label="label || '解析结果'"
       :count="rows.length"
       @range="setRange"
@@ -119,6 +122,7 @@ async function play(entry: (typeof entries.value)[number]) {
         :aria-posinset="entry.index + 1"
         :aria-setsize="rows.length"
         :title="entry.title"
+        :list="list"
         :index="entry.partIndex"
         :cover="entry.details?.cover"
         :downloaded="Boolean(entry.completed)"

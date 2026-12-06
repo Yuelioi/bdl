@@ -30,6 +30,7 @@ const props = defineProps<{
   note?: string;
   downloaded?: boolean;
   playCount?: number | null;
+  list?: boolean;
 }>();
 const emit = defineEmits<{ toggle: [shift: boolean]; open: []; play: [] }>();
 const plays = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
@@ -42,9 +43,9 @@ function activate(event: MouseEvent) {
 
 <template>
   <article
-    class="media-list-row catalog-tile"
+    class="media-list-row"
     role="listitem"
-    :class="{ selected }"
+    :class="[list ? 'compact-media-row' : 'catalog-tile', { selected }]"
     :data-selected="Boolean(selected)"
     @click.self="activate"
   >
@@ -65,7 +66,10 @@ function activate(event: MouseEvent) {
         :disabled="disabled || selectionDisabled"
         @click="activate"
       >
+        <SelectionMark v-if="list && !folder && !selectionDisabled" :checked="selected ?? false" />
+        <span v-if="list && index" class="list-index">{{ index }}</span>
         <MediaArtwork
+          v-if="!list"
           class="library-cover"
           :src="cover"
           :duration="duration"
@@ -78,7 +82,7 @@ function activate(event: MouseEvent) {
         </MediaArtwork>
         <span class="library-card-copy">
           <span class="media-title">{{ title }}</span>
-          <span v-if="secondary || note || playCount != null" class="library-card-meta">
+          <span v-if="!list && (secondary || note || playCount != null)" class="library-card-meta">
             <AuthorLabel v-if="secondary" :name="secondary" :avatar="ownerAvatar" />
             <MediaFactBadge v-if="note" kind="count" :value="note" />
             <span v-if="playCount != null" class="library-plays" :title="'播放量 ' + playCount.toLocaleString('zh-CN')">
@@ -86,14 +90,23 @@ function activate(event: MouseEvent) {
               >{{ plays.format(playCount) }}
             </span>
           </span>
-          <span v-if="published || (sizeLabel && sizeLabel !== '--')" class="library-card-meta">
+          <span v-if="!list && (published || (sizeLabel && sizeLabel !== '--'))" class="library-card-meta">
             <time v-if="published" :datetime="published" :title="'发布于 ' + published">{{ published }}</time>
             <span v-if="sizeLabel && sizeLabel !== '--'">{{ sizeLabel }}</span>
           </span>
           <slot />
         </span>
+        <span v-if="list && note" class="list-note">{{ note }}</span>
+        <span v-if="list && expired" class="list-note">已失效</span>
+        <UIcon
+          v-if="list && downloaded"
+          name="i-tabler-check"
+          class="list-downloaded"
+          aria-label="已下载"
+          role="img"
+        />
         <CardEnterIcon v-if="folder" class="card-enter" />
-        <SelectionMark v-else-if="selected" :checked="selected" corner />
+        <SelectionMark v-else-if="!list && selected" :checked="selected" corner />
       </button>
     </UTooltip>
     <button
@@ -306,6 +319,20 @@ function activate(event: MouseEvent) {
   border-color: var(--color-accent);
 }
 
+.compact-media-row .library-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+}
+
+.compact-media-row .media-title {
+  margin: 0;
+  font-size: var(--media-list-title-size, var(--font-14));
+  line-height: 1.25;
+  font-weight: 500;
+}
+
 .compact-grid .library-card {
   --compact-cover-width: clamp(4.5rem, 25cqi, 7rem);
 
@@ -406,7 +433,54 @@ function activate(event: MouseEvent) {
   }
 }
 
-.media-list-row:has(.media-actions > :nth-child(2)) .library-card {
+.catalog-tile:has(.media-actions > :nth-child(2)) .library-card {
   padding-right: 5.25rem;
+}
+
+.compact-media-row .library-card-copy {
+  flex: 1;
+  align-self: auto;
+  padding: 0;
+}
+
+.compact-media-row .list-index,
+.compact-media-row .list-note {
+  flex: none;
+  color: var(--workspace-muted);
+  font-size: var(--font-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-media-row .list-index {
+  min-width: 1.5rem;
+  color: var(--color-accent-strong);
+}
+
+.compact-media-row .list-downloaded {
+  flex: none;
+  color: var(--color-accent-strong);
+}
+
+.compact-media-row .card-enter,
+.compact-media-row .media-actions {
+  position: static;
+  flex: none;
+  align-self: center;
+}
+
+.compact-media-row .media-actions {
+  padding-right: var(--space-4);
+}
+
+.compact-media-row .card-enter.enter-icon,
+.compact-media-row .card-enter :deep(.enter-icon),
+.compact-media-row .media-play {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.compact-media-row .media-play {
+  border-color: transparent;
+  background: transparent;
 }
 </style>

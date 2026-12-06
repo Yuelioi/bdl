@@ -6,7 +6,7 @@ export const settingsSections = [
   { id: 'settings-tasks', mobilePage: 'tasks', label: '速度与续传', group: '下载', icon: 'i-tabler-gauge' },
   { id: 'settings-media', mobilePage: 'media', label: '画质与编码', group: '下载', icon: 'i-tabler-adjustments' },
   { id: 'settings-presets', mobilePage: 'presets', label: '预设管理', group: '下载', icon: 'i-tabler-list-details' },
-  { id: 'settings-network', mobilePage: 'network', label: '下载代理', group: '下载', icon: 'i-tabler-world' },
+  { id: 'settings-network', mobilePage: 'network', label: '代理', group: '下载', icon: 'i-tabler-world' },
   { id: 'settings-links', mobilePage: 'links', label: '请求间隔与剪贴板', group: '应用', icon: 'i-tabler-clock' },
   { id: 'settings-maintenance', mobilePage: 'storage', label: '存储与诊断', group: '应用', icon: 'i-tabler-database' },
   { id: 'settings-update', mobilePage: 'update', label: '应用更新', group: '应用', icon: 'i-tabler-refresh' },

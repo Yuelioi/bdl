@@ -7,6 +7,7 @@ import MediaListHeading from '../../ui/MediaListHeading.vue';
 import UiCheckbox from '../../ui/Checkbox.vue';
 import MediaListRow from '../../ui/MediaListRow.vue';
 import MediaCardGrid from '../../ui/MediaCardGrid.vue';
+import MediaListViewSwitch from '../../ui/MediaListViewSwitch.vue';
 import ErrorDetails from '../../ui/ErrorDetails.vue';
 import UiButton from '../../ui/Button.vue';
 import UiEmptyState from '../../ui/EmptyState.vue';
@@ -58,6 +59,7 @@ const {
   initialOperationSource,
 } = useLibraryPage(() => !!props.phone);
 const history = computed(() => library.activeKind === 'history');
+const list = computed(() => ui.mediaListViews.library === 'list');
 const videoList = computed(() => account.profile.logged_in && (history.value || library.activeKind === 'watch_later'));
 const paginated = computed(() => page.value?.total != null && page.value.total > page.value.page_size);
 const pagedVideos = computed(() => videoList.value && !history.value && !library.error && visibleItems.value.length > 0 && paginated.value);
@@ -89,6 +91,7 @@ defineExpose({ back });
         :header-tools="ui.activeTab === 'library'"
         rounded
       >
+        <MediaListViewSwitch scope="library" />
         <FilterSearch ref="search" v-model="query" label="搜索当前分类" />
         <FilterRefresh :disabled="library.loading || submitting" @click="library.refresh()" />
       </FilterTabs>
@@ -162,11 +165,12 @@ defineExpose({ back });
         <MediaCardGrid
           v-else-if="library.loading && !page"
           :compact="phone"
+          :list="list"
           role="status"
           label="正在加载内容"
         >
           <div v-for="index in 6" :key="index" class="skeleton" aria-hidden="true">
-            <span></span>
+            <span v-if="!list"></span>
             <div><i></i><i></i><i></i></div>
           </div>
         </MediaCardGrid>
@@ -175,6 +179,7 @@ defineExpose({ back });
           v-else-if="visibleItems.length"
           :compact="phone"
           :extra-line="history"
+          :list="list"
           :key="history ? 'history' : library.activeKind + page?.page"
           :label="activeCategory.label"
         >
@@ -182,6 +187,7 @@ defineExpose({ back });
             v-for="item in visibleItems"
             :key="item.media_id"
             :title="item.title"
+            :list="list"
             :cover="item.cover_url"
             :illustration="item.kind"
             :expired="item.expired"
@@ -311,6 +317,10 @@ defineExpose({ back });
   gap: var(--space-12);
   padding: var(--space-8);
   pointer-events: none;
+}
+
+.text-list .skeleton {
+  grid-template-columns: 1fr;
 }
 
 .skeleton > span,

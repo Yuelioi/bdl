@@ -9,7 +9,6 @@ import type { NormalizedSourceTree } from '../../../shared/api/dto';
 vi.mock('../../../shared/stores/queue', () => ({
   useQueueStore: () => ({ tasks: [], outputSizesByTask: {}, loadOutputSizes: vi.fn() }),
 }));
-vi.mock('../../../shared/stores/ui', () => ({ useUiStore: () => ({ pushToast: vi.fn() }) }));
 const source: NormalizedSourceTree = {
   source: {
     id: 'test',

@@ -1226,7 +1226,7 @@ test.describe('populated Android interactions', () => {
       'src',
       'https://i0.hdslb.com/transfer-cover.svg',
     );
-    await expect(page.getByRole('list', { name: '传输任务' }).getByRole('listitem').first()).toContainText('已完成');
+    await expect(page.getByRole('list', { name: '传输任务' }).getByRole('listitem').first().getByText('已完成', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('list', { name: '传输任务' }).getByRole('listitem').first().getByRole('button', { name: '播放' })).toBeVisible();
     await expect(page.getByRole('list', { name: '传输任务' }).getByRole('listitem').first().getByText('打开文件', { exact: true })).toHaveCount(0);
     await expect(page.locator('.mobile-header')).toBeVisible();
@@ -1255,7 +1255,7 @@ test.describe('populated Android interactions', () => {
     ]) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       if (viewport.width === 568) {
-        await expect(tasks.getByRole('listitem').first()).toContainText('已完成');
+        await expect(tasks.getByRole('listitem').first().getByText('已完成', { exact: true })).toHaveCount(0);
         await expect(
           tasks.getByRole('listitem').first().getByRole('button', { name: '播放', exact: true }),
         ).toBeVisible();

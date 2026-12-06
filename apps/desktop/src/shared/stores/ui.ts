@@ -3,7 +3,17 @@ import { FEEDBACK_AUTO_DISMISS_MS, type NoticeTone } from './feedback'
 import type { DesktopSettingsSection, SettingsDetailPage, SettingsTarget } from '../features/settings/settingsSections'
 
 export type AppTab = 'parse' | 'library' | 'transfer' | 'settings' | 'about'
+export type MediaListScope = 'parse' | 'library' | 'transfer'
+export type MediaListView = 'cards' | 'list'
 type NavigationGuard = (leave: () => void) => void
+
+function readMediaListView(scope: MediaListScope): MediaListView {
+  try {
+    return localStorage.getItem(`bdl.media-list-view.${scope}`) === 'list' ? 'list' : 'cards'
+  } catch {
+    return 'cards'
+  }
+}
 
 export interface ToastMessage {
   id: number
@@ -21,6 +31,11 @@ export interface ToastAction {
 export const useUiStore = defineStore('ui', {
   state: () => ({
     activeTab: 'parse' as AppTab,
+    mediaListViews: {
+      parse: readMediaListView('parse'),
+      library: readMediaListView('library'),
+      transfer: readMediaListView('transfer'),
+    },
     libraryHomeRequest: 0,
     mobilePersonalPage: 'home' as 'home' | 'settings' | 'about',
     mobileSettingsPath: [] as SettingsDetailPage[],
@@ -37,6 +52,14 @@ export const useUiStore = defineStore('ui', {
     settingsPresetKind: 'download' as 'download' | 'naming',
   }),
   actions: {
+    setMediaListView(scope: MediaListScope, view: MediaListView) {
+      this.mediaListViews[scope] = view
+      try {
+        localStorage.setItem(`bdl.media-list-view.${scope}`, view)
+      } catch {
+        // The view still applies to the running app.
+      }
+    },
     openPresetSettings(kind: 'download' | 'naming') {
       this.settingsSection = 'presets'
       this.settingsFocus = null

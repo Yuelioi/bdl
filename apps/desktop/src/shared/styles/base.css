@@ -344,6 +344,14 @@ button.workspace-nav-item[aria-current='page'] [data-nav-icon] {
   box-shadow: 0 0 0 1px rgb(251 114 153 / 16%);
 }
 
+.compact-media-row + .compact-media-row {
+  border-block-start: 1px solid var(--workspace-edge);
+}
+
+.compact-media-row:is(:hover, :focus-within) {
+  background: var(--color-hover-surface);
+}
+
 :root[data-theme='dark'] .catalog-tile.selected {
   background: linear-gradient(155deg, #312535, #25212d 46%, #402034);
   box-shadow:

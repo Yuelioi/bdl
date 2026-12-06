@@ -33,7 +33,7 @@ use bdl_core::resolver::source::SourceResolver;
 use bdl_core::resolver::uploader::UploaderResolver;
 use bdl_core::resolver::video::VideoResolver;
 use bdl_core::resolver::{ResolveOptions, Resolver};
-use bdl_core::settings::{AppSettings, validate_speed_limit};
+use bdl_core::settings::{AppSettings, ProxyMode, validate_speed_limit};
 use bdl_core::storage::TaskStorage;
 use bdl_core::{BdlError, BdlResult};
 use chrono::{DateTime, Utc};
@@ -68,7 +68,7 @@ use crate::task_execution::TaskExecutionBackend;
 pub struct AppState {
     pub(crate) parse_pacer: crate::parse_pacing::ParsePacer,
     pub(crate) parse_control: crate::parse_control::ParseControl,
-    resolver_client: Mutex<Option<(u64, Arc<bpi_rs::BpiClient>)>>,
+    resolver_client: Mutex<Option<CachedResolverClient>>,
     pub(crate) queue: Mutex<Vec<DownloadTask>>,
     pub(crate) storage: Mutex<TaskStorage>,
     pub(crate) preparations: crate::preparation::PreparationRegistry,
@@ -97,6 +97,13 @@ pub struct AppState {
     media_mux: MediaMuxBackend,
     task_execution: TaskExecutionBackend,
     _queue_owner: fs::File,
+}
+
+struct CachedResolverClient {
+    account_revision: u64,
+    proxy_mode: ProxyMode,
+    proxy_url: Option<String>,
+    client: Arc<bpi_rs::BpiClient>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -287,8 +294,13 @@ impl AppState {
                         // paged sources behave exactly like their full URLs.
                         let classified = match classified {
                             ClassifiedInput::ShortUrl(url) => {
+                                let (proxy_mode, proxy_url) = self.resolver_proxy()?;
                                 SourceResolver::from_bpi_client(self.shared_resolver_client()?)
-                                    .expand_short_url(&url)
+                                    .expand_short_url_with_proxy(
+                                        &url,
+                                        proxy_mode,
+                                        proxy_url.as_deref(),
+                                    )
                                     .await?
                             }
                             input => input,
@@ -2013,19 +2025,37 @@ impl AppState {
         self.parse_control.progress(source_id)
     }
 
+    fn resolver_proxy(&self) -> BdlResult<(ProxyMode, Option<String>)> {
+        let settings = self
+            .settings
+            .lock()
+            .map_err(|_| state_poisoned("settings"))?;
+        let url = if settings.proxy_mode == ProxyMode::Custom {
+            settings.proxy_url.clone()
+        } else {
+            None
+        };
+        Ok((settings.proxy_mode, url))
+    }
+
     pub(crate) fn shared_resolver_client(&self) -> BdlResult<Arc<bpi_rs::BpiClient>> {
         let revision = self.account_session_revision.load(Ordering::SeqCst);
+        let (proxy_mode, proxy_url) = self.resolver_proxy()?;
         let mut cached = self
             .resolver_client
             .lock()
             .map_err(|_| state_poisoned("resolver_client"))?;
-        if let Some((_, client)) = cached
-            .as_ref()
-            .filter(|(cached_revision, _)| *cached_revision == revision)
-        {
-            return Ok(client.clone());
+        if let Some(cached) = cached.as_ref().filter(|cached| {
+            cached.account_revision == revision
+                && cached.proxy_mode == proxy_mode
+                && cached.proxy_url == proxy_url
+        }) {
+            return Ok(cached.client.clone());
         }
-        let mut builder = bpi_rs::BpiClient::builder().timeout(std::time::Duration::from_secs(20));
+        let mut builder = proxy_mode.configure_bilibili_client(
+            bpi_rs::BpiClient::builder().timeout(Duration::from_secs(20)),
+            proxy_url.as_deref(),
+        )?;
         if let Some(cookie) = self.account_cookie()? {
             builder = builder.cookie(cookie);
         }
@@ -2034,7 +2064,12 @@ impl AppState {
                 .build()
                 .map_err(|error| BdlError::Bpi(error.to_string()))?,
         );
-        *cached = Some((revision, client.clone()));
+        *cached = Some(CachedResolverClient {
+            account_revision: revision,
+            proxy_mode,
+            proxy_url,
+            client: client.clone(),
+        });
         Ok(client)
     }
 

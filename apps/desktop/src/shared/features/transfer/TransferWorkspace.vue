@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue';
 import UiButton from '../../ui/Button.vue';
 import DetailToolbar from '../../features/parse/DetailToolbar.vue';
 import MediaArtwork from '../../ui/MediaArtwork.vue';
+import MediaListViewSwitch from '../../ui/MediaListViewSwitch.vue';
 import TaskActionMenu from '../../ui/TaskActionMenu.vue';
 import UiProgressBar from '../../ui/ProgressBar.vue';
 import UiStatusBadge from '../../ui/StatusBadge.vue';
@@ -73,6 +74,7 @@ defineExpose({ back });
       <section class="transfer-list-card workspace-surface">
         <TransferTaskTable
           :rows="taskRows"
+          :list="ui.mediaListViews.transfer === 'list'"
           :phone="phone"
           :mode="queue.activeFilter === 'completed' ? 'completed' : 'transfer'"
           :selected-task-ids="queue.selectedTaskIds"
@@ -84,6 +86,7 @@ defineExpose({ back });
           @open-context-menu="openContextMenu"
           @visible-tasks="queue.loadOutputSizes"
         >
+          <template #tools><MediaListViewSwitch scope="transfer" /></template>
           <template #empty>
             <UiEmptyState
               :title="emptyTitle"

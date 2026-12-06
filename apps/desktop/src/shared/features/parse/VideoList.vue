@@ -3,6 +3,7 @@ import { computed, nextTick, onDeactivated, onBeforeUnmount, ref, watch } from '
 import type { NormalizedSourceTree } from '../../api/dto';
 import type { VideoRequest } from '../../utils/sourceMedia';
 import { useParseStore } from '../../stores/parse';
+import type { MediaListScope } from '../../stores/ui';
 import SourceMediaList from '../../ui/SourceMediaList.vue';
 import UiButton from '../../ui/Button.vue';
 import UiDialog from '../../ui/Dialog.vue';
@@ -20,6 +21,7 @@ const props = defineProps<{
   fallbackOwner?: string | null;
   disabled?: boolean;
   canOpenVideo?: boolean;
+  viewScope?: MediaListScope;
 }>();
 const emit = defineEmits<{ openVideo: [request: VideoRequest]; page: [page: number] }>();
 const parse = useParseStore();
@@ -201,6 +203,7 @@ function finishSort() {
     :source="source"
     :rows="visible"
     :view-key="JSON.stringify([id, scope, page, sort])"
+    :view-scope="viewScope"
     :compact="source.source.kind === 'video'"
     :label="label"
     :fallback-owner="fallbackOwner"

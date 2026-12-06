@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import SourceDetailLayout from '../parse/SourceDetailLayout.vue';
 import SingleVideoDetail from '../parse/SingleVideoDetail.vue';
 import { isSingleVideo } from '../../utils/sourceMedia';
@@ -51,6 +52,7 @@ const {
   stopParsing,
   goToPage,
 } = useLibraryFolderDetail(props);
+const showSelectionCount = computed(() => !phone.value || selectedCount.value > 0);
 </script>
 <template>
   <section class="flex min-h-0 flex-1 flex-col gap-4" :aria-busy="loading">
@@ -92,6 +94,7 @@ const {
         </div>
         <CollectionSections
           v-else-if="source && hasMultipleCollectionSections(source)"
+          view-scope="library"
           :source="source"
           :folder="folder"
           :can-open-video="canOpenVideo"
@@ -104,6 +107,7 @@ const {
             v-if="items.length"
             class="min-h-0 flex-1"
             label="集合内容"
+            view-scope="library"
             :source="source"
             :page="currentPage"
             :page-size="pageSize"
@@ -124,8 +128,12 @@ const {
             embedded
           />
 
-          <footer class="media-list-footer">
-            <div class="selection-tools">
+          <footer
+            v-if="showSelectionCount || totalPages > 1"
+            class="media-list-footer"
+            :class="{ 'phone-footer': phone }"
+          >
+            <div v-if="showSelectionCount" class="selection-tools">
               <output class="library-selection-count" aria-label="已选视频数">已选 {{ selectedCount }}<template v-if="!phone"> / {{ totalCount }}</template></output>
               <UiButton v-if="selectedCount" size="compact" variant="ghost" :disabled="loading" @click="clearSelection" aria-label="取消选择"><UIcon v-if="phone" name="i-tabler-x" /><template v-else>取消选择</template></UiButton>
             </div>
@@ -153,12 +161,20 @@ const {
   width: auto;
 }
 
+.phone-footer {
+  justify-content: center;
+}
+
 .selection-tools {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
   font-size: var(--font-12);
   white-space: nowrap;
+}
+
+.phone-footer > .selection-tools:only-child {
+  margin-inline-end: 0;
 }
 
 .library-selection-count {
