@@ -15,6 +15,7 @@ import { useUiStore } from './ui'
 
 interface AccountState {
   profile: AccountSummary
+  cookieError: string
   qrSession: QrLoginSession | null
   qrStatus: QrLoginStatus | null
   qrMessage: string
@@ -43,6 +44,7 @@ const loggedOutAccount = (): AccountSummary => ({
 export const useAccountStore = defineStore('account', {
   state: (): AccountState => ({
     profile: loggedOutAccount(),
+    cookieError: '',
     qrSession: null,
     qrStatus: null,
     qrMessage: '',
@@ -111,10 +113,10 @@ export const useAccountStore = defineStore('account', {
       })
     },
     async importCookie(cookie: string): Promise<boolean> {
-      const ui = useUiStore()
+      this.cookieError = ''
       const trimmed = cookie.trim()
       if (!trimmed) {
-        this.qrMessage = '请输入 Cookie'
+        this.cookieError = '请粘贴 B 站登录 Cookie'
         return false
       }
 
@@ -130,7 +132,7 @@ export const useAccountStore = defineStore('account', {
         await this.verify()
         return true
       } catch (error) {
-        if (generation === this.sessionGeneration) ui.pushToast(errorMessage(error), 'danger')
+        if (generation === this.sessionGeneration) this.cookieError = errorMessage(error)
         return false
       } finally {
         if (generation === this.sessionGeneration) this.saving = false

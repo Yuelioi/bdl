@@ -236,8 +236,14 @@ onBeforeUnmount(() => {
 })
 
 watch(loginDialogOpen, (open) => {
-  if (!open) account.resetQrLogin()
+  account.cookieError = ''
+  if (!open) {
+    cookieText.value = ''
+    account.resetQrLogin()
+  }
 })
+
+watch(cookieText, () => { account.cookieError = '' })
 
 watch(startupRecoveryDialogOpen, (open, previous) => {
   if (!open && previous && startupRecoveryCount.value > 0 && !queue.startupRecoveryDismissed) {
@@ -340,10 +346,47 @@ watch(
             {{ account.qrMessage || (account.qrLoading ? '正在生成二维码' : '使用哔哩哔哩 App 扫码，并在手机上确认登录。') }}
           </p>
         </div>
-        <UiTextarea v-else v-model="cookieText" label="Cookie" placeholder="SESSDATA=..." />
+        <div v-else class="grid gap-3">
+          <UiTextarea
+            v-model="cookieText"
+            label="B 站登录 Cookie"
+            placeholder="粘贴从浏览器复制的内容"
+            :error="account.cookieError || undefined"
+            :rows="4"
+          />
+          <p class="text-(length:--font-12) text-muted">Cookie 包含你的 B 站账号登录凭证，请勿分享给他人。</p>
+          <details class="text-(length:--font-13)">
+            <summary class="cursor-pointer py-1 font-medium">使用帮助</summary>
+            <ol class="mt-2 list-decimal space-y-3 ps-5 leading-relaxed">
+              <li>
+                <strong class="font-medium">必填字段</strong>
+                <p><code>SESSDATA</code> 和 <code>bili_jct</code> 都必须有值。其他字段可以保留。</p>
+              </li>
+              <li>
+                <strong class="font-medium">支持的格式</strong>
+                <ul class="mt-1 list-disc space-y-1.5 ps-5">
+                  <li>
+                    <strong>字符串</strong>（<code>SESSDATA=abc; bili_jct=xyz</code>）
+                  </li>
+                  <li>
+                    <strong>键值对</strong>（<span class="inline-block align-top"><code>SESSDATA=abc<br />bili_jct=xyz</code>）</span>
+                  </li>
+                  <li>
+                    <strong>JSON</strong>（<code>{"SESSDATA":"abc",<wbr />"bili_jct":"xyz"}</code>）
+                  </li>
+                </ul>
+              </li>
+              <li>
+                <strong class="font-medium">如何获取</strong>
+                <p>在电脑浏览器登录 B 站，右键页面选择「检查」。打开「网络」（Network）并刷新页面，点开类型为 <code>document</code> 的网页请求。</p>
+                <p>在「标头」（Headers）→「请求标头」中找到 <code>Cookie</code>，复制这一行，粘贴到上方输入框。</p>
+              </li>
+            </ol>
+          </details>
+        </div>
         <template #footer>
           <UiButton variant="secondary" @click="loginDialogOpen = false">取消</UiButton>
-          <UiButton v-if="loginMode === 'cookie'" :disabled="cookieSaveDisabled" @click="saveCookieLogin">保存</UiButton>
+          <UiButton v-if="loginMode === 'cookie'" :disabled="cookieSaveDisabled" @click="saveCookieLogin">{{ account.saving ? '正在导入…' : '导入 Cookie' }}</UiButton>
         </template>
       </UiDialog>
 

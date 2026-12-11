@@ -7,6 +7,7 @@ use bpi_rs::fav::{FavCollectedListParams, FavCreatedListParams, FavResourceInfos
 use bpi_rs::ids::Mid;
 use bpi_rs::login::LoginNav;
 use bpi_rs::login::LoginQrPollParams;
+use bpi_rs::session::cookie::{format_cookie_pairs, parse_cookie_header};
 use bpi_rs::user::UserCardsParams;
 use qrcode::QrCode;
 use qrcode::render::svg;
@@ -25,10 +26,14 @@ pub struct ImportedCookie {
 impl ImportedCookie {
     pub fn parse(raw: impl Into<String>) -> BdlResult<Self> {
         let raw = raw.into();
-        let pairs = parse_cookie_pairs(&raw);
+        let entries = parse_cookie_pairs(raw.trim())?;
+        let pairs = entries
+            .iter()
+            .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
+            .collect();
         require_cookie(&pairs, "SESSDATA")?;
         require_cookie(&pairs, "bili_jct")?;
-
+        let raw = format_cookie_pairs(&entries);
         Ok(Self { raw, pairs })
     }
 
@@ -588,20 +593,36 @@ fn cookie_header_from_pairs(pairs: &[(String, String)]) -> BdlResult<String> {
         });
     }
 
-    Ok(pairs
-        .iter()
-        .map(|(name, value)| format!("{name}={value}"))
-        .collect::<Vec<_>>()
-        .join("; "))
+    Ok(format_cookie_pairs(pairs))
 }
 
-fn parse_cookie_pairs(raw: &str) -> BTreeMap<String, String> {
-    raw.split(';')
-        .filter_map(|part| {
-            let (name, value) = part.trim().split_once('=')?;
-            Some((name.trim().to_ascii_lowercase(), value.trim().to_owned()))
-        })
-        .collect()
+fn parse_cookie_pairs(raw: &str) -> BdlResult<Vec<(String, String)>> {
+    let invalid_format = || BdlError::Account {
+        message: "Cookie 格式有误。请粘贴名称=值（用分号或换行分隔），或值为字符串的 JSON 对象。"
+            .to_owned(),
+    };
+    let entries: Vec<(String, String)> = if raw.starts_with('{') {
+        serde_json::from_str::<BTreeMap<String, String>>(raw)
+            .map_err(|_| invalid_format())?
+            .into_iter()
+            .collect()
+    } else {
+        let header = raw
+            .split_once(':')
+            .filter(|(name, _)| name.eq_ignore_ascii_case("cookie"))
+            .map_or(raw, |(_, value)| value);
+        parse_cookie_header(&header.lines().collect::<Vec<_>>().join("; "))
+            .map_err(|_| invalid_format())?
+    };
+    for (name, value) in &entries {
+        if reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err()
+            || value.contains(';')
+            || !value.bytes().all(|b| matches!(b, b' '..=b'~'))
+        {
+            return Err(invalid_format());
+        }
+    }
+    Ok(entries)
 }
 
 fn require_cookie(pairs: &BTreeMap<String, String>, name: &str) -> BdlResult<()> {

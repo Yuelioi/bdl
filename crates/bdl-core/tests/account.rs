@@ -16,6 +16,14 @@ fn imported_cookie_accepts_required_bilibili_login_cookies() -> BdlResult<()> {
     )?;
 
     assert_eq!(cookie.dede_user_id(), Some("42"));
+    for raw in [
+        "Cookie: SESSDATA=session==; bili_jct=csrf",
+        "SESSDATA=session==\r\nbili_jct=csrf",
+        r#"{"SESSDATA":"session==","bili_jct":"csrf"}"#,
+    ] {
+        let parsed = ImportedCookie::parse(raw)?;
+        assert_eq!(parsed.as_header(), "SESSDATA=session==; bili_jct=csrf");
+    }
     Ok(())
 }
 
@@ -33,6 +41,14 @@ fn imported_cookie_rejects_missing_csrf_cookie() {
         .expect_err("missing bili_jct");
 
     assert!(error.to_string().contains("bili_jct"));
+    for raw in [
+        r#"{"SESSDATA":"session","bili_jct":{}}"#,
+        r#"{"SESSDATA":"session; other=value","bili_jct":"csrf"}"#,
+        r#"{"SESSDATA":"session\nother=value","bili_jct":"csrf"}"#,
+        "SESSDATA=session; bili_jct=csrf\nAuthorization: Bearer private",
+    ] {
+        assert!(ImportedCookie::parse(raw).is_err());
+    }
 }
 
 #[test]
