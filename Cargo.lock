@@ -357,7 +357,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bdl-cli"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "anyhow",
  "bdl-core",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "bdl-core"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "async-trait",
  "bpi-rs",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "bdl-desktop"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "bdl-core",
  "bdl-mobile-credentials",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "bdl-mobile-credentials"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "bdl-core",
  "bdl-tauri",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "bdl-mobile-execution"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "bdl-core",
  "bdl-tauri",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "bdl-mobile-media"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "async-trait",
  "bdl-core",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "bdl-mobile-storage"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "bdl-core",
  "bdl-tauri",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "bdl-tauri"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "async-trait",
  "bdl-core",
