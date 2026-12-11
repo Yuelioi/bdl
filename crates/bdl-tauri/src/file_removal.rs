@@ -1,4 +1,5 @@
 //! Exact, previewed file deletion. Queue records outlive their files, never the reverse.
+mod export_cache;
 use crate::{mobile_storage::DocumentSnapshot, state::AppState};
 use bdl_core::public_error::{ErrorCode, ErrorCondition};
 use bdl_core::{
@@ -264,14 +265,27 @@ fn stamp(path: &Path) -> BdlResult<Option<FileStamp>> {
 /// the same identity and ancestor checks as task removal.
 pub(crate) fn clear_cache_directory(root: &Path) -> BdlResult<usize> {
     let root = absolute(root)?;
-    validate_ancestors(&root)?;
-    match fs::symlink_metadata(&root) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
-        Err(e) => return Err(file_io_error("读取缓存目录", &root, e)),
+    let (files, directories) = scan_cache_tree(&root)?;
+    let mut removed = 0;
+    for file in files {
+        removed += usize::from(delete_file(&file)?);
+    }
+    for directory in directories.into_iter().rev().filter(|path| path != &root) {
+        validate_ancestors(&directory)?;
+        fs::remove_dir(&directory).map_err(|e| file_io_error("清理缓存子目录", &directory, e))?;
+    }
+    Ok(removed)
+}
+
+fn scan_cache_tree(root: &Path) -> BdlResult<(Vec<LocalFile>, Vec<PathBuf>)> {
+    validate_ancestors(root)?;
+    match fs::symlink_metadata(root) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok((vec![], vec![])),
+        Err(e) => return Err(file_io_error("读取缓存目录", root, e)),
         Ok(metadata) if !metadata.is_dir() => return Err(error("缓存入口不是目录。")),
         Ok(_) => {}
     }
-    let mut pending = vec![(root.clone(), 0usize)];
+    let mut pending = vec![(root.to_owned(), 0usize)];
     let mut directories = Vec::new();
     let mut files = Vec::new();
     while let Some((directory, depth)) = pending.pop() {
@@ -290,15 +304,7 @@ pub(crate) fn clear_cache_directory(root: &Path) -> BdlResult<usize> {
             }
         }
     }
-    let mut removed = 0;
-    for file in files {
-        removed += usize::from(delete_file(&file)?);
-    }
-    for directory in directories.into_iter().rev().filter(|path| path != &root) {
-        validate_ancestors(&directory)?;
-        fs::remove_dir(&directory).map_err(|e| file_io_error("清理缓存子目录", &directory, e))?;
-    }
-    Ok(removed)
+    Ok((files, directories))
 }
 #[cfg(windows)]
 fn windows_identity(file: &fs::File) -> BdlResult<(u64, u64)> {
@@ -490,9 +496,11 @@ fn validate_part_paths(task: &DownloadTask) -> BdlResult<()> {
     }
     Ok(())
 }
-fn protected_keys(tasks: &[DownloadTask]) -> BdlResult<HashSet<String>> {
+fn protected_keys<'a>(
+    tasks: impl IntoIterator<Item = &'a DownloadTask>,
+) -> BdlResult<HashSet<String>> {
     tasks
-        .iter()
+        .into_iter()
         .flat_map(DownloadTask::file_parts)
         .flat_map(|task| {
             finished_paths(task)
@@ -742,6 +750,7 @@ impl AppState {
         self.remove_idle_task(task_id)
     }
     pub(crate) fn remove_idle_task(&self, task_id: &str) -> BdlResult<bool> {
+        self.clean_completed_export(task_id, None)?;
         let mut queue = self.queue.lock().map_err(|_| lock_error())?;
         if self
             .queue_cancellations
@@ -1055,7 +1064,7 @@ impl AppState {
     pub(crate) fn preview_temp_cleanup(&self) -> BdlResult<RemovalPreview> {
         let queue = self.queue.lock().map_err(|_| lock_error())?;
         let roots = self.temp_roots(&queue)?;
-        let protected = protected_keys(&queue)?;
+        let protected = protected_keys(queue.iter())?;
         let mut plan = Plan {
             task_ids: vec![],
             files: vec![],
@@ -1079,7 +1088,7 @@ impl AppState {
             return Err(error("确认类型不匹配。"));
         }
         let queue = self.queue.lock().map_err(|_| lock_error())?;
-        let protected = protected_keys(&queue)?;
+        let protected = protected_keys(queue.iter())?;
         let candidates = plan
             .files
             .iter()
@@ -1354,10 +1363,14 @@ mod tests {
     #[derive(Clone, Default)]
     struct DocumentBackend {
         files: std::sync::Arc<std::sync::Mutex<HashMap<String, DocumentSnapshot>>>,
+        hashes: std::sync::Arc<std::sync::Mutex<HashMap<String, String>>>,
         refuse_delete: std::sync::Arc<std::sync::atomic::AtomicBool>,
         state: std::sync::Arc<std::sync::Mutex<Option<std::sync::Weak<AppState>>>>,
     }
     impl crate::mobile_storage::MobileStorageBackend for DocumentBackend {
+        fn document_sha256(&self, _: &str, uri: &str) -> BdlResult<Option<String>> {
+            Ok(self.hashes.lock().unwrap().get(uri).cloned())
+        }
         fn pick_document_tree(&self) -> BdlResult<bdl_core::settings::DocumentTreeDirectory> {
             Err(error("unused"))
         }
@@ -1559,6 +1572,70 @@ mod tests {
             .await
             .unwrap();
         assert!(backend.files.lock().unwrap().is_empty());
+
+        // Reproduce keeping the exported document while removing its queue record.
+        let work = fixture.state.data_dir().join("downloads/work");
+        let batch = work.join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&batch).unwrap();
+        let path = batch.join("fixture.mp4");
+        let mut completed = document_task(&fixture, "exported", uri)
+            .with_output_path(path.clone())
+            .unwrap();
+        completed.status = TaskStatus::Completed;
+        backend.files.lock().unwrap().insert(
+            uri.into(),
+            DocumentSnapshot {
+                size: 3,
+                ..snapshot
+            },
+        );
+        backend.hashes.lock().unwrap().insert(
+            uri.into(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
+        );
+        fs::write(&path, b"abc").unwrap();
+        fixture.insert(vec![completed.clone()]);
+        assert_eq!(
+            fixture
+                .state
+                .clean_completed_export(&completed.id, Some(&path))
+                .unwrap(),
+            1
+        );
+        assert!(!path.exists());
+        fs::write(&path, b"abc").unwrap();
+        fixture
+            .state
+            .stop_and_remove_task(&completed.id)
+            .await
+            .unwrap();
+        assert!(!path.exists());
+        assert!(backend.files.lock().unwrap().contains_key(uri));
+
+        // Old orphaned files are reclaimed only when the selected document has
+        // identical bytes. Pending tasks and same-size, different files survive.
+        fixture
+            .state
+            .edit_settings(|settings| {
+                settings.document_tree_output = Some(bdl_core::settings::DocumentTreeDirectory {
+                    tree_uri: "content://fixture/tree/root".into(),
+                    display_name: "fixture".into(),
+                });
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, b"xyz").unwrap();
+        assert_eq!(fixture.state.clean_export_cache().unwrap(), 0);
+        assert_eq!(fs::read(&path).unwrap(), b"xyz");
+        fs::write(&path, b"abc").unwrap();
+        completed.status = TaskStatus::Paused;
+        fixture.insert(vec![completed]);
+        assert_eq!(fixture.state.clean_export_cache().unwrap(), 0);
+        assert!(path.exists());
+        fixture.insert(vec![]);
+        assert_eq!(fixture.state.clean_export_cache().unwrap(), 1);
+        assert!(!batch.exists());
+        assert!(backend.files.lock().unwrap().contains_key(uri));
     }
 
     #[test]

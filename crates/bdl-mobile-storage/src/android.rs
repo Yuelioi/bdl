@@ -102,6 +102,24 @@ struct DocumentResponse {
 }
 
 impl<R: Runtime> MobileStorageBackend for AndroidStorageBackend<R> {
+    fn document_sha256(&self, tree_uri: &str, uri: &str) -> BdlResult<Option<String>> {
+        #[derive(Deserialize)]
+        struct Response {
+            sha256: Option<String>,
+        }
+        self.handle
+            .run_mobile_plugin::<Response>(
+                "hashExportDocument",
+                DocumentPayload {
+                    tree_uri,
+                    document_uri: Some(uri),
+                    relative_path: None,
+                    expected: None,
+                },
+            )
+            .map(|response| response.sha256)
+            .map_err(|e| platform_error("核对导出副本", e))
+    }
     fn inspect_document(
         &self,
         tree_uri: &str,

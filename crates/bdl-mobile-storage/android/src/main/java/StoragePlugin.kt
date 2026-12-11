@@ -92,7 +92,10 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun deleteExportDocument(invoke: Invoke) = documentCommand(invoke, true)
 
-  private fun documentCommand(invoke: Invoke, delete: Boolean) {
+  @Command
+  fun hashExportDocument(invoke: Invoke) = documentCommand(invoke, false, hash = true)
+
+  private fun documentCommand(invoke: Invoke, delete: Boolean, hash: Boolean = false) {
     val args = try { invoke.parseArgs(DocumentArgs::class.java) } catch (error: Exception) {
       invoke.reject(diagnosticError(error, "文件参数无效")); return
     }
@@ -128,6 +131,18 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
         }
         val result = JSObject()
         result.put("document", document ?: org.json.JSONObject.NULL)
+        if (hash && document != null) {
+          val digest = java.security.MessageDigest.getInstance("SHA-256")
+          checkNotNull(activity.contentResolver.openInputStream(uri)).use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+              val count = input.read(buffer)
+              if (count < 0) break
+              digest.update(buffer, 0, count)
+            }
+          }
+          result.put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
+        }
         invoke.resolve(result)
       } catch (error: SecurityException) {
         invoke.reject(diagnosticError(error, "保存目录权限已失效或没有删除权限，请重新选择目录；任务记录已保留"))

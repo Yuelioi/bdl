@@ -1755,13 +1755,12 @@ pub async fn environment_create_download_directory(
 }
 
 #[tauri::command]
-pub async fn maintenance_cleanup_cache(
-    state: State<'_, AppState>,
-) -> CommandResult<MaintenanceResult> {
-    let cache_dir = state.data_dir().join("cache");
-    let cleanup_dir = cache_dir.clone();
-    let removed_files = tauri::async_runtime::spawn_blocking(move || {
-        crate::file_removal::clear_cache_directory(&cleanup_dir)
+pub async fn maintenance_cleanup_cache(app: AppHandle) -> CommandResult<MaintenanceResult> {
+    let cache_dir = app.state::<AppState>().data_dir().join("cache");
+    let removed_files = tauri::async_runtime::spawn_blocking(move || -> BdlResult<usize> {
+        let state = app.state::<AppState>();
+        let count = crate::file_removal::clear_cache_directory(&state.data_dir().join("cache"))?;
+        Ok(count + state.clean_export_cache()?)
     })
     .await
     .map_err(|error| {
@@ -2406,11 +2405,11 @@ pub(crate) async fn run_download_task(
                 emit_queue_warning(app, state, &task.id, &warning)?;
             }
         }
-        export_task_files(app, state, &task.id).await?;
+        let exported = export_task_files(app, state, &task.id).await?;
         return complete_download_part(
             app,
             state,
-            &task.id,
+            &exported,
             &cancel_token,
             "检测到已生成的成品，任务已恢复为完成状态",
         );
@@ -2578,8 +2577,8 @@ async fn run_download_task_inner(
         for warning in crate::workflow_execution::cleanup(&verified).await {
             emit_queue_warning(app, state, &latest.id, &warning)?;
         }
-        export_task_files(app, state, &task.id).await?;
-        return complete_download_part(app, state, &task.id, &cancel_token, "下载完成");
+        let exported = export_task_files(app, state, &task.id).await?;
+        return complete_download_part(app, state, &exported, &cancel_token, "下载完成");
     }
     crate::media_finalize::prepare_sidecars(&latest).await?;
     let attachments = select_mux_attachments(
@@ -2622,9 +2621,9 @@ async fn run_download_task_inner(
 
     finalize_archive_assets(app, state, &task).await?;
     crate::media_finalize::cleanup_converted_sources(&latest).await?;
-    export_task_files(app, state, &task.id).await?;
+    let exported = export_task_files(app, state, &task.id).await?;
 
-    complete_download_part(app, state, &task.id, &cancel_token, "下载完成")
+    complete_download_part(app, state, &exported, &cancel_token, "下载完成")
 }
 
 async fn begin_post_processing<'a>(
@@ -2664,11 +2663,17 @@ async fn begin_post_processing<'a>(
 fn complete_download_part(
     app: &AppHandle,
     state: &AppState,
-    task_id: &str,
+    exported: &DownloadTask,
     cancel_token: &FetchCancelToken,
     message: &str,
 ) -> CommandResult<()> {
-    if let Some(task) = state.complete_download_part(task_id, cancel_token)? {
+    if let Some(task) = state.complete_download_part(&exported.id, cancel_token)? {
+        if exported.export_target.is_some()
+            && let Err(warning) =
+                state.clean_completed_export(&task.id, Some(&exported.output_path))
+        {
+            emit_queue_warning(app, state, &task.id, &warning)?;
+        }
         publish_download_result(app, state, &task, message)?;
     }
     Ok(())

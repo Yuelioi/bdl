@@ -125,9 +125,15 @@ impl MobileStorage {
     pub fn delete_document(&self, tree_uri: &str, expected: &DocumentSnapshot) -> BdlResult<()> {
         self.backend.delete_document(tree_uri, expected)
     }
+    pub fn document_sha256(&self, tree_uri: &str, uri: &str) -> BdlResult<Option<String>> {
+        self.backend.document_sha256(tree_uri, uri)
+    }
 }
 
 pub trait MobileStorageBackend: Send + Sync {
+    fn document_sha256(&self, _tree_uri: &str, _uri: &str) -> BdlResult<Option<String>> {
+        Err(unsupported_error())
+    }
     fn resolve_document(
         &self,
         _tree_uri: &str,
