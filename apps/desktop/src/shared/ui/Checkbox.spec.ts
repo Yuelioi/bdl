@@ -4,12 +4,17 @@ import { describe, expect, it } from 'vitest'
 import UiCheckbox from './Checkbox.vue'
 
 describe('UiCheckbox', () => {
-  it('keeps its label in compact mode', () => {
+  it('toggles a mixed selection and rejects changes while disabled', async () => {
     const wrapper = mount(UiCheckbox, {
-      props: { label: '选择任务', compact: true },
-      global: { stubs: { UCheckbox: { template: '<label><input type="checkbox"><span>{{ label }}</span></label>', props: ['label'] } } },
+      props: { label: '选择任务', compact: true, mark: true, modelValue: 'indeterminate' },
     })
-
-    expect(wrapper.text()).toContain('选择任务')
+    const control = wrapper.get('[role="checkbox"]')
+    expect(control.attributes('aria-checked')).toBe('mixed')
+    await control.trigger('click')
+    await wrapper.setProps({ modelValue: true })
+    await control.trigger('click')
+    await wrapper.setProps({ disabled: true })
+    await control.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[true], [false]])
   })
 })

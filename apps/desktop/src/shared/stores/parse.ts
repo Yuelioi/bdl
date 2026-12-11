@@ -56,7 +56,7 @@ interface BackgroundParseJob {
   detail?: string
   failures: Array<{ partId: string; title: string; message: string; detail?: string }>
   donePartIds: string[]
-  options: CreateTaskOptions
+  request?: SelectionCreateTasksRequest
 }
 
 interface SourceOutcome {
@@ -388,6 +388,10 @@ export const useParseStore = defineStore('parse', {
             failures.push({ ...outcome, tree: null, error: '批量模式只支持视频链接' })
             continue
           }
+          if (batch && !batchPart(outcome.tree, outcome.input)) {
+            failures.push({ ...outcome, tree: null, error: '指定的分 P 不存在' })
+            continue
+          }
           validOutcomes.push({ ...outcome, tree: outcome.tree })
         }
         const trees = uniqueSourceTrees(validOutcomes.map((outcome) => outcome.tree))
@@ -412,6 +416,7 @@ export const useParseStore = defineStore('parse', {
         const previousSorts = this.videoSorts
         const unselectedInputs = new Set((refresh ? this.batchEntries : previousEntries)
           .filter(entry => !previousSelection.has(entry.id)).map(entry => entry.input))
+        if (this.backgroundJob && this.backgroundJob.status !== 'running') this.backgroundJob = null
         this.rootInput = batch ? '' : inputs[0]
         this.sectionViews = {}
         this.videoSorts = {}
@@ -421,7 +426,7 @@ export const useParseStore = defineStore('parse', {
           this.loadingBySource[sourceId] = false
           this.pacedParsingBySource[sourceId] = false
           if (refresh && !batch && this.sources[sourceId]) {
-            this.upsertSource(tree)
+            this.upsertSource(tree, { refresh: true })
             // A non-default sort requires the complete list. Refresh starts on page one.
             if (!tree.source.has_more) this.videoSorts[sourceId] = previousSorts[sourceId] ?? {}
           } else {
@@ -497,7 +502,7 @@ export const useParseStore = defineStore('parse', {
         return false
       } finally {
         this.endOperation(sourceId, operationId)
-        if (owns()) this.loadingBySource[sourceId] = false
+        if (this.sourceEpochById[sourceId] === epoch) this.loadingBySource[sourceId] = false
       }
     },
     async loadPage(sourceId: string, pageNumber: number): Promise<string[] | null> {
@@ -625,16 +630,18 @@ export const useParseStore = defineStore('parse', {
           progress.processed++
         }
       } finally {
-        if (owns()) this.pacedParsingBySource[sourceId] = false
+        if (this.sourceEpochById[sourceId] === epoch) this.pacedParsingBySource[sourceId] = false
       }
     },
     async startBackgroundDownload(sourceId: string, retryFailed = false, confirmedOptions?: CreateTaskOptions): Promise<void> {
       if (this.backgroundJob?.status === 'running' || this.pacedParsingBySource[sourceId] || this.loadingBySource[sourceId]) return
       const source = this.sources[sourceId]
       if (!source) return
-      const previous = this.backgroundJob?.sourceId === sourceId ? this.backgroundJob : null
+      // Only continuation and explicit failure retries can reuse a checkpoint.
+      const previous = !confirmedOptions && this.backgroundJob?.sourceId === sourceId &&
+        (retryFailed || this.backgroundJob.status !== 'completed') ? this.backgroundJob : null
       if (retryFailed && !previous?.failures.length) return
-      let job: BackgroundParseJob = previous ?? { sourceId, title: source.source.title, status: 'running', processed: 0, created: 0, skipped: 0, error: null, failures: [], donePartIds: [], options: {} }
+      let job: BackgroundParseJob = previous ?? { sourceId, title: source.source.title, status: 'running', processed: 0, created: 0, skipped: 0, error: null, failures: [], donePartIds: [] }
       job.status = 'running'
       job.error = null
       job.detail = undefined
@@ -647,26 +654,18 @@ export const useParseStore = defineStore('parse', {
       const done = new Set(job.donePartIds)
       const retryIds = retryFailed ? job.failures.map((failure) => failure.partId) : null
       retryIds?.forEach((id) => done.delete(id))
-      const stopped = () => Boolean(this.pacedParsingStopRequestedBySource[sourceId]) || !this.sources[sourceId]
+      const epoch = this.sourceEpochById[sourceId]
+      const owns = () => this.backgroundJob === job && this.sourceEpochById[sourceId] === epoch
+      const stopped = () => !owns() || Boolean(this.pacedParsingStopRequestedBySource[sourceId])
       try {
         const settings = useSettingsStore()
         await settings.ensureLoaded()
-        const defaults: SettingsSnapshot = JSON.parse(JSON.stringify(settings.saved))
-        const options: CreateTaskOptions = confirmedOptions ?? (previous && Object.keys(job.options).length ? job.options : {
-          downloadDir: defaults.download_dir ?? 'downloads', archiveMode: defaults.archive_mode,
-          mediaMode: defaults.media_mode,
-          downloadPresetId: defaults.selected_download_preset,
-          outputExtension: defaults.media_mode === 'audio_only' ? defaults.audio_output_format : defaults.output_extension, namingTemplate: defaults.naming_template, namingVersion: defaults.naming_template_version,
-          subtitleFormat: defaults.subtitle_format, danmakuFormat: defaults.danmaku_format,
-          duplicateNamingStrategy: defaults.duplicate_naming_strategy, archiveAssets: defaults.archive_assets,
-          retainRawStreams: defaults.retain_raw_streams, embedCover: defaults.embed_cover,
-          embedSubtitles: defaults.embed_subtitles, missingQualityPolicy: defaults.missing_quality_policy,
-          quality: defaults.media_preferences.video.length ? 'best' : defaults.quality,
-          codec: defaults.media_preferences.video.length ? 'auto' : defaults.codec,
-          audioQuality: defaults.media_preferences.audio.length ? 'best' : defaults.audio_quality,
-          mediaPreferences: defaults.media_preferences, duplicatePolicy: 'skip', silent: true,
-        })
-        job.options = options
+        if (!job.request) {
+          const saved = settings.saved
+          const options = confirmedOptions ?? { downloadPresetId: saved.selected_download_preset, duplicatePolicy: 'skip' }
+          job.request = markRaw(backgroundRequest(sourceId, options, saved))
+        }
+        const request = job.request
         while (!stopped()) {
           const tree = this.sources[sourceId]
           const parts = indexSourceParts(tree)
@@ -712,11 +711,12 @@ export const useParseStore = defineStore('parse', {
             const operationId = this.beginOperation(sourceId)
             let result: Awaited<ReturnType<typeof selectionEnqueueBatch>>
             try {
-              result = await selectionEnqueueBatch(taskRequest(sourceId, ids, options, defaults), cloneTree(snapshot), operationId, (byPost ? first : item)?.itemIndex ?? 0)
+              result = await selectionEnqueueBatch({ ...request, part_ids: ids }, cloneTree(snapshot), operationId, (byPost ? first : item)?.itemIndex ?? 0)
             } finally {
               this.endOperation(sourceId, operationId)
             }
             useQueueStore().applyCreatedTasks(result.created)
+            if (!owns()) return
             job.created += result.created.length
             job.skipped += result.skipped
             const processed = new Set(result.processed_part_ids)
@@ -744,22 +744,25 @@ export const useParseStore = defineStore('parse', {
           if (!progressed && !stopped()) throw Object.assign(new Error(this.errorsBySource[sourceId] ?? '没有加载到更多内容，已停止添加'), { detail: this.errorDetailsBySource[sourceId] })
         }
         const remaining = retryFailed && this.sources[sourceId] && (this.sources[sourceId].source.has_more || collectPartIds(this.sources[sourceId]).some((id) => !done.has(id)))
-        if (this.backgroundJob) {
-          this.backgroundJob.status = stopped() || remaining ? 'stopped' : 'completed'
-          if (this.backgroundJob.status === 'completed' && !job.failures.length) useUiStore().notifyQueued(job.created, job.skipped)
+        if (owns()) {
+          job.status = stopped() || remaining ? 'stopped' : 'completed'
+          if (job.status === 'completed' && !job.failures.length) useUiStore().notifyQueued(job.created, job.skipped)
         }
       } catch (error) {
-        if (this.backgroundJob) {
-          this.backgroundJob.status = stopped() ? 'stopped' : 'failed'
-          this.backgroundJob.error = stopped() ? null : errorMessage(error)
-          this.backgroundJob.detail = stopped() ? undefined : commandDiagnostic(error, `操作: 后台解析下载\n来源: ${source.source.title}`)
+        if (owns()) {
+          job.status = stopped() ? 'stopped' : 'failed'
+          job.error = stopped() ? null : errorMessage(error)
+          job.detail = stopped() ? undefined : commandDiagnostic(error, `操作: 后台解析下载\n来源: ${source.source.title}`)
         }
         if (!stopped()) this.recordSourceFailure(sourceId, error)
       } finally {
-        job.donePartIds = [...done]
-        this.pacedParsingBySource[sourceId] = false
-        this.pacedParsingStopRequestedBySource[sourceId] = false
-        this.loadingBySource[sourceId] = false
+        if (owns()) {
+          job.donePartIds = [...done]
+          this.pacedParsingBySource[sourceId] = false
+          this.pacedParsingStopRequestedBySource[sourceId] = false
+        } else if (this.backgroundJob === job) {
+          this.backgroundJob = null
+        }
       }
     },
     enterCollectionSection(sourceId: string, groupId: string) {
@@ -809,7 +812,7 @@ export const useParseStore = defineStore('parse', {
       })))
     },
     async clearWorkspace(reason: ParseCancelReason = 'workspace_cleared') {
-      if (this.backgroundJob?.status === 'running') { this.setNotice('还有内容正在添加，请先停止添加。', 'warning'); return }
+      if (reason !== 'account_changed' && this.backgroundJob?.status === 'running') { this.setNotice('还有内容正在添加，请先停止添加。', 'warning'); return }
       if (reason !== 'account_changed') this.sourceCache.save(id => this.snapshotSource(id))
       this.sourceCache.bind([])
       this.rootInput = ''
@@ -1012,6 +1015,7 @@ export const useParseStore = defineStore('parse', {
     async submitTasksForSources(sourceIds: string[], options: CreateTaskOptions = {}) {
       const settings = useSettingsStore()
       const origin = useUiStore().activeTab
+      const cache = this.sourceCache
       const sources = uniquePartIds(sourceIds).flatMap(sourceId => {
         const tree = this.sources[sourceId]
         const partIds = [...(options.partIdsBySource?.[sourceId] ?? this.selectionBySource[sourceId] ?? [])]
@@ -1028,6 +1032,7 @@ export const useParseStore = defineStore('parse', {
       let submitted = 0
       const preparations = usePreparationsStore()
       for (const { sourceId, snapshot, request } of requests) {
+        if (cache !== this.sourceCache) break
         try { await preparations.submit(request, snapshot, origin); submitted++ }
         catch (error) { failures.push({ message: errorMessage(error), detail: commandDiagnostic(error, `操作: 提交下载准备\n提交入口: ${origin}\n来源: ${snapshot.source.title}\n链接: ${snapshot.source.input}\n来源ID: ${sourceId}\n所选分集数: ${request.part_ids.length}\n所选分集: ${request.part_ids.join(', ')}`) }) }
       }
@@ -1114,7 +1119,7 @@ export const useParseStore = defineStore('parse', {
         })
       }
     },
-    upsertSource(tree: NormalizedSourceTree) {
+    upsertSource(tree: NormalizedSourceTree, { refresh = false } = {}) {
       const sourceId = tree.source.id
       const previous = this.sources[sourceId]
       if (!previous) this.sourceEpochById[sourceId] = crypto.randomUUID()
@@ -1132,8 +1137,8 @@ export const useParseStore = defineStore('parse', {
             return first ? [first.id] : []
           }
           // Only whole-video placeholders expand; explicit P selections stay scoped.
-          if (old && old.part.cid == null) return items.get(old.item.id)?.parts.map(part => part.id) ?? [id]
-          return [id]
+          if (old?.part.cid == null && currentItem) return currentItem.parts.map(part => part.id)
+          return refresh ? [] : [id]
         }))
       }
       this.sources[sourceId] = tree
@@ -1227,6 +1232,25 @@ export const taskRequest = (
   }
 }
 
+function backgroundRequest(sourceId: string, options: CreateTaskOptions, saved: SettingsSnapshot) {
+  const request = taskRequest(sourceId, [], options, saved)
+  if (request.download_preset_id) {
+    const preset = saved.download_presets.find(item => item.id === request.download_preset_id)
+    if (!preset) throw new Error('下载预设已不存在，请重新选择。')
+    request.download_workflow = {
+      ...preset.workflow,
+      quality: saved.quality,
+      audio_quality: saved.audio_quality,
+      codec: saved.codec,
+      media_preferences: saved.media_preferences,
+      missing_quality_policy: saved.missing_quality_policy,
+    }
+    delete request.download_preset_id
+  }
+  // Detach nested settings from Pinia once for all pages, including retries.
+  return JSON.parse(JSON.stringify(request)) as SelectionCreateTasksRequest
+}
+
 export const collectPartIds = (tree: NormalizedSourceTree): string[] =>
   tree.groups.flatMap((group) => group.items.flatMap((item) => selectableParts(item, tree.source.kind).map((part) => part.id)))
 
@@ -1249,9 +1273,12 @@ const batchPart = (tree: NormalizedSourceTree, input: string): NormalizedPart | 
     return null
   }
 
-  const requestedPart = /[?&]p=(\d+)/i.exec(input)?.[1]
-  const requestedIndex = requestedPart ? Number.parseInt(requestedPart, 10) - 1 : 0
-  return parts[requestedIndex] ?? parts[0]
+  const query = input.split('#', 1)[0].split('?')[1]
+  const params = new URLSearchParams(query)
+  const requested = params.get('p') ?? params.get('P')
+  if (requested === null) return parts[0]
+  if (!/^\d+$/.test(requested)) return null
+  return parts[Number(requested) - 1] ?? null
 }
 
 const splitParseInputs = (input: string): string[] =>

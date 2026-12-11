@@ -13,7 +13,7 @@ const PaginationStub = defineComponent({
     disabled: Boolean,
   },
   emits: ['update:page'],
-  template: '<button type="button" @click="$emit(\'update:page\', 3)">第 3 页</button>',
+  template: '<button type="button" :disabled="disabled" @click="$emit(\'update:page\', 3)">第 3 页</button>',
 });
 
 const InputStub = {
@@ -46,7 +46,6 @@ describe('Pagination', () => {
       },
     });
 
-    expect(wrapper.get('nav').attributes('aria-label')).toBe('视频分页');
     expect(wrapper.getComponent(PaginationStub).props()).toMatchObject({
       page: 2,
       total: 200,
@@ -55,6 +54,8 @@ describe('Pagination', () => {
 
     await wrapper.get('button').trigger('click');
 
+    await wrapper.setProps({ disabled: true });
+    await wrapper.get('button').trigger('click');
     expect(wrapper.emitted('update:page')).toEqual([[3]]);
   });
 

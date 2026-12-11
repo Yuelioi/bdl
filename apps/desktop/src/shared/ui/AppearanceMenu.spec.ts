@@ -18,7 +18,7 @@ describe('AppearanceMenu', () => {
           UDropdownMenu: defineComponent({
             props: {
               items: {
-                type: Array as PropType<Array<Array<{ label: string; type: string; checked: boolean }>>>,
+                type: Array as PropType<Array<Array<{ label: string; type: string; checked: boolean; onUpdateChecked: (checked: boolean) => void }>>>,
                 required: true,
               },
             },
@@ -28,6 +28,7 @@ describe('AppearanceMenu', () => {
                 ...props.items.flat().map((item) => h('div', {
                   role: item.type === 'checkbox' ? 'menuitemcheckbox' : 'menuitem',
                   'aria-checked': String(item.checked),
+                  onClick: () => item.onUpdateChecked(!item.checked),
                 }, item.label)),
               ])
             },
@@ -36,6 +37,13 @@ describe('AppearanceMenu', () => {
       },
     })
 
-    expect(wrapper.get('[role="menuitemcheckbox"][aria-checked="true"]').text()).toBe('深色')
+    const selected = wrapper.get('[aria-checked="true"]')
+    await selected.trigger('click')
+    expect(useThemeStore().preference).toBe('dark')
+    const next = wrapper.findAll('[aria-checked="false"]')[0]
+    await next.trigger('click')
+    expect(useThemeStore().preference).not.toBe('dark')
+    expect(next.attributes('aria-checked')).toBe('true')
+    expect(selected.attributes('aria-checked')).toBe('false')
   })
 })

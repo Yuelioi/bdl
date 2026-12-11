@@ -4,15 +4,16 @@ import { describe, expect, it } from 'vitest'
 import UiIconButton from './IconButton.vue'
 
 describe('IconButton', () => {
-  it('keeps its accessible label in compact mode', () => {
+  it('forwards activation and prevents repeated actions when disabled', async () => {
     const wrapper = mount(UiIconButton, {
-      props: {
-        icon: 'refresh',
-        label: '刷新内容',
-        size: 'compact',
-      },
+      props: { icon: 'refresh', label: '刷新内容', size: 'compact' },
+      global: { stubs: { UButton: { template: '<button><slot /></button>' } } },
     })
-
-    expect(wrapper.attributes('aria-label')).toBe('刷新内容')
+    const button = wrapper.get('button')
+    expect(button.attributes('aria-label')).toBe(wrapper.props('label'))
+    await button.trigger('click')
+    await wrapper.setProps({ disabled: true })
+    await button.trigger('click')
+    expect(wrapper.emitted('click')).toHaveLength(1)
   })
 })

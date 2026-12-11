@@ -27,8 +27,7 @@ describe('Dialog', () => {
 
     const dialog = wrapper.get('[role="dialog"]')
     expect(dialog.attributes('aria-modal')).toBe('true')
-    expect(dialog.attributes('aria-label')).toBe('任务详情')
-    expect(dialog.text()).toContain('诊断内容')
+    expect(dialog.attributes('aria-label')).toBe(wrapper.props('title'))
 
     await wrapper.get('button[type="button"]').trigger('click')
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]])

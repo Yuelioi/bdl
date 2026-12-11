@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { TransferTaskView } from '../../stores/transferView';
 import TransferTaskTable from './TransferTaskTable.vue';
-import UiCheckbox from '../../ui/Checkbox.vue';
 
 const view = (index: number): TransferTaskView => ({
   id: `task:${index}`,
@@ -38,7 +37,7 @@ describe('TransferTaskTable virtualization', () => {
       props: { rows, selectedTaskIds: [] },
       global: {
         stubs: {
-          UiCheckbox: true,
+          SelectionMark: true,
           UiIconButton: true,
           UiProgressBar: true,
           UiStatusBadge: true,
@@ -48,17 +47,21 @@ describe('TransferTaskTable virtualization', () => {
       },
     });
 
-    expect(wrapper.find('.task-table-row').attributes('aria-setsize')).toBe('250');
-    expect(wrapper.findAll('.task-table-row').length).toBeLessThan(views.length);
-    expect(project).toHaveBeenCalledTimes(wrapper.findAll('.task-table-row').length);
-    const scroll = wrapper.find('.transfer-scroll');
+    const scroll = wrapper.get('[role="list"]');
+    const visible = () => scroll.findAll('[role="checkbox"]');
+    expect(visible().length).toBeLessThan(views.length);
+    expect(project).toHaveBeenCalledTimes(visible().length);
+    await visible()[0].trigger('click');
     Object.defineProperty(scroll.element, 'scrollTop', { value: Number.MAX_SAFE_INTEGER, configurable: true });
     Object.defineProperty(scroll.element, 'clientHeight', { value: 600, configurable: true });
     await scroll.trigger('scroll');
-    expect(wrapper.findAll('.task-table-row').at(-1)?.attributes('aria-posinset')).toBe('250');
-    const selectAll = wrapper.findAllComponents(UiCheckbox).find(checkbox => !checkbox.props('compact'));
-    expect(selectAll).toBeDefined();
-    selectAll!.vm.$emit('update:modelValue', true);
-    expect(wrapper.emitted('toggleVisibleSelection')?.[0]?.[0]).toEqual(views.map((view) => view.id));
+    await visible().at(-1)!.trigger('click');
+    expect(wrapper.emitted('toggleTaskSelection')).toEqual([['task:0'], ['task:249']]);
+    const selectAll = wrapper.findAll('[role="checkbox"]').find(button => button.text() === '全选当前列表')!;
+    await selectAll.trigger('click');
+    expect(wrapper.emitted('toggleVisibleSelection')).toEqual([[views.map(view => view.id), true]]);
+    await wrapper.setProps({ selectedTaskIds: views.map(view => view.id) });
+    await selectAll.trigger('click');
+    expect(wrapper.emitted('toggleVisibleSelection')?.at(-1)).toEqual([views.map(view => view.id), false]);
   });
 });

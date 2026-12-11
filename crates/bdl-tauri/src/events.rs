@@ -23,7 +23,19 @@ where
     })
 }
 
-pub(crate) fn task_updated<R: Runtime>(
+// The durable queue is authoritative. Failure to notify a view must never
+// become a download error, consume a retry, or stop unrelated workers.
+pub(crate) fn observe_queue(result: Result<(), CommandError>) {
+    if let Err(error) = result {
+        tracing::warn!(code = %error.code, "queue notification or diagnostic log failed");
+    }
+}
+
+pub(crate) fn task_updated<R: Runtime>(app: &AppHandle<R>, task: &bdl_core::queue::DownloadTask) {
+    observe_queue(try_task_updated(app, task));
+}
+
+pub(crate) fn try_task_updated<R: Runtime>(
     app: &AppHandle<R>,
     task: &bdl_core::queue::DownloadTask,
 ) -> Result<(), CommandError> {

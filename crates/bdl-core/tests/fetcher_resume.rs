@@ -46,6 +46,16 @@ async fn fetcher_downloads_full_resource_and_sends_headers() {
     assert!(!resource.temp_path.exists());
     assert!(!state_path_for(&resource.temp_path).exists());
 
+    // An empty success response cannot replace a previously usable file.
+    let empty = TestServer::spawn(Vec::new(), 0).await;
+    let mut replacement = resource.clone();
+    replacement.current_urls = vec![empty.url()];
+    assert!(fetcher.fetch(&replacement, None).await.is_err());
+    assert_eq!(
+        tokio::fs::read(&resource.target_path).await.unwrap(),
+        b"hello from bdl"
+    );
+
     let progress = rx.recv().await.expect("progress should be emitted");
     assert_eq!(progress.resource_id, resource.id);
     assert_eq!(progress.total_bytes, Some(14));
@@ -324,6 +334,29 @@ async fn fetcher_resumes_existing_bdlpart_with_range_request() {
         b"abcdefghij"
     );
     assert_eq!(server.ranges().await, vec![Some("bytes=4-".to_owned())]);
+
+    // Interrupted between the last checkpoint and publishing the file.
+    tokio::fs::rename(&resource.target_path, &resource.temp_path)
+        .await
+        .unwrap();
+    write_fetch_state(
+        &resource.temp_path,
+        &FetchState {
+            total_bytes: Some(10),
+            downloaded_bytes: 10,
+            etag: None,
+            last_modified: None,
+            segment_ranges: None,
+        },
+    )
+    .await
+    .unwrap();
+    fetcher.fetch(&resource, None).await.unwrap();
+    assert_eq!(
+        tokio::fs::read(&resource.target_path).await.unwrap(),
+        b"abcdefghij"
+    );
+    assert!(!server.ranges().await.contains(&Some("bytes=10-".into())));
 }
 
 #[tokio::test]
@@ -397,6 +430,11 @@ async fn fetcher_uses_backup_url_before_exhausting_resource() {
 async fn fetcher_downloads_segments_with_configured_segment_count() {
     let server = TestServer::spawn(b"abcdefgh".to_vec(), 0).await;
     let dir = temp_case_dir("segments").await;
+    let wrong = resource(
+        server.url().replace("/file", "/wrong-range"),
+        &dir,
+        "wrong.bin",
+    );
     let resource = resource(server.url(), &dir, "segments.bin");
     let fetcher = ReqwestFetcher::with_config(FetchConfig {
         max_retries: 0,
@@ -405,10 +443,32 @@ async fn fetcher_downloads_segments_with_configured_segment_count() {
     })
     .expect("fetcher should be created");
 
+    // Stop after the ranges have arrived but before the assembled file is published.
+    tokio::fs::write(&resource.target_path, b"original")
+        .await
+        .unwrap();
+    let cancel = FetchCancelToken::new();
+    let fetch = fetcher.fetch_cancelable(&resource, None, cancel.clone());
+    tokio::pin!(fetch);
+    tokio::select! {
+        biased;
+        _ = async {
+            while !resource.temp_path.exists() {
+                tokio::task::yield_now().await;
+            }
+        } => cancel.cancel(),
+        result = &mut fetch => panic!("stitching never started: {result:?}"),
+    }
+    assert!(fetch.await.is_err());
+    assert_eq!(
+        tokio::fs::read(&resource.target_path).await.unwrap(),
+        b"original"
+    );
+
     fetcher
         .fetch(&resource, None)
         .await
-        .expect("resource should download in segments");
+        .expect("resume stitching without requesting the same ranges again");
 
     assert_eq!(
         tokio::fs::read(&resource.target_path).await.unwrap(),
@@ -423,6 +483,8 @@ async fn fetcher_downloads_segments_with_configured_segment_count() {
             "bytes=6-7".to_owned(),
         ]
     );
+    assert!(fetcher.fetch(&wrong, None).await.is_err());
+    assert!(!wrong.target_path.exists());
 }
 
 #[tokio::test]
@@ -528,6 +590,28 @@ async fn fetcher_resumes_existing_segment_parts() {
             "bytes=4-5".to_owned(),
             "bytes=6-7".to_owned(),
         ]
+    );
+
+    // A complete old segment must not survive a change of object identity.
+    tokio::fs::write(segment_path(&resource.temp_path, 0), b"XX")
+        .await
+        .unwrap();
+    write_fetch_state(
+        &resource.temp_path,
+        &FetchState {
+            total_bytes: Some(8),
+            downloaded_bytes: 2,
+            etag: None,
+            last_modified: Some("Tue, 01 Dec 2026 00:00:00 GMT".into()),
+            segment_ranges: Some(vec![(0, 1), (2, 3), (4, 5), (6, 7)]),
+        },
+    )
+    .await
+    .unwrap();
+    fetcher.fetch(&resource, None).await.unwrap();
+    assert_eq!(
+        tokio::fs::read(&resource.target_path).await.unwrap(),
+        b"abcdefgh"
     );
 }
 
@@ -680,6 +764,32 @@ async fn fetcher_restarts_when_saved_etag_differs_from_remote_etag() {
         b"abcdefghij"
     );
     assert_eq!(server.ranges().await, vec![None]);
+
+    // The replacement CDN can omit the old validator despite identical length.
+    let untagged = TestServer::spawn(b"0123456789".to_vec(), 0).await;
+    let mut resource = resource;
+    resource.current_urls = vec![untagged.url()];
+    tokio::fs::write(&resource.temp_path, b"abcd")
+        .await
+        .unwrap();
+    write_fetch_state(
+        &resource.temp_path,
+        &FetchState {
+            total_bytes: Some(10),
+            downloaded_bytes: 4,
+            etag: Some("old".into()),
+            last_modified: None,
+            segment_ranges: None,
+        },
+    )
+    .await
+    .unwrap();
+    fetcher.fetch(&resource, None).await.unwrap();
+    assert_eq!(
+        tokio::fs::read(&resource.target_path).await.unwrap(),
+        b"0123456789"
+    );
+    assert_eq!(untagged.ranges().await, vec![None]);
 }
 
 #[tokio::test]
@@ -780,6 +890,11 @@ async fn spawn_invalid_segment_body_server() -> (String, tokio::task::JoinHandle
                 let request = String::from_utf8_lossy(&buffer[..read]);
                 let response = if request.starts_with("HEAD ") {
                     "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n"
+                } else if request
+                    .to_ascii_lowercase()
+                    .contains("range: bytes=524288-")
+                {
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 524288-1048575/1048576\r\nContent-Encoding: gzip\r\nContent-Length: 12\r\nConnection: close\r\n\r\ninvalid-gzip"
                 } else {
                     "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-524287/1048576\r\nContent-Encoding: gzip\r\nContent-Length: 12\r\nConnection: close\r\n\r\ninvalid-gzip"
                 };
@@ -1000,6 +1115,7 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<TestServerState>) {
     };
     let mut request_parts = request_line.split_whitespace();
     let method = request_parts.next().unwrap_or_default();
+    let wrong_range = request_parts.next() == Some("/wrong-range");
     let headers = parse_headers(lines);
 
     match method {
@@ -1032,15 +1148,18 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<TestServerState>) {
                 .get("range")
                 .and_then(|range| parse_byte_range(range, state.data.len()))
             {
+                let (start, end) = if wrong_range {
+                    (0, end - start)
+                } else {
+                    (start, end)
+                };
                 let body = &state.data[start..=end];
-                write_response(
-                    &mut stream,
-                    206,
-                    "PARTIAL",
-                    &response_headers(&state, body.len()),
-                    body,
-                )
-                .await;
+                let mut response = response_headers(&state, body.len());
+                response.push((
+                    "Content-Range",
+                    format!("bytes {start}-{end}/{}", state.data.len()),
+                ));
+                write_response(&mut stream, 206, "PARTIAL", &response, body).await;
             } else {
                 write_response(
                     &mut stream,

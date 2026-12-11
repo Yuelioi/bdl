@@ -53,7 +53,7 @@ describe('file deletion consent', () => {
       const dialog = useFileRemoval('tasks', vi.fn().mockResolvedValue(preview), execute);
       dialog.show(['selected']); await flush(); await dialog.confirm(); await dialog.copyError();
       const copied = writeText.mock.calls[0][0];
-      expect(copied).toContain('任务：selected');
+      expect(copied).toContain('selected');
       expect(copied).toContain('os_error=32');
       expect(copied).toContain('C:/downloads/movie.mp4');
       expect(copied).not.toContain('private-cookie');
@@ -69,10 +69,13 @@ describe('file deletion consent', () => {
     try {
       const dialog = useFileRemoval('tasks', vi.fn().mockResolvedValue(preview), vi.fn().mockRejectedValue(new Error('文件被占用')));
       dialog.show(['selected']); await flush(); await dialog.confirm(); await dialog.copyError();
-      expect(dialog.copyNotice.value).toBe('复制失败，请重试');
+      expect(dialog.copyNotice.value).toBeTruthy();
+      expect(writeText).toHaveBeenCalledTimes(1);
       expect(dialog.error.value).toBe('文件被占用');
       expect(dialog.copied.value).toBe(false);
       await dialog.copyError();
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(writeText.mock.calls[1][0]).toBe(writeText.mock.calls[0][0]);
       expect(dialog.copyNotice.value).toBe('');
       expect(dialog.copied.value).toBe(true);
       expect(dialog.error.value).toBe('文件被占用');

@@ -24,10 +24,8 @@ describe('transfer page sorting defaults', () => {
   it('uses newest completion first and remembers user choices separately from the active queue', () => {
     const page = useTransferPage();
     expect(page.transferSort.value).toBe('queue');
-    expect(page.transferSortOptions.value[0]?.label).toBe('最新添加在前');
     page.queue.setFilter('completed');
     expect(page.transferSort.value).toBe('completed_desc');
-    expect(page.transferSortOptions.value[0]?.label).toBe('最新完成在前');
     page.transferSort.value = 'name_asc';
     page.queue.setFilter('active');
     expect(page.transferSort.value).toBe('queue');
@@ -97,7 +95,17 @@ describe('transfer page sorting defaults', () => {
 
     const resumeSnapshot = new Map(page.queue.tasks.map(task => [task.id, task]));
     page.queue.upsertTask({ ...paused[0], status: 'downloading' });
-    page.queue.applyBulkResult({ updated: [{ ...paused[0], status: 'waiting' }], removed: [], failed: [] }, resumeSnapshot);
-    expect(page.queue.tasks[0]?.status).toBe('downloading');
+    page.queue.upsertTask({ ...paused[1], status: 'cancelled' });
+    page.queue.applyBulkResult({ updated: [], removed: [paused[2].id], failed: [] });
+    page.queue.applyBulkResult({
+      updated: paused.slice(0, 4).map(task => ({ ...task, status: 'waiting' as const })),
+      removed: [], failed: [],
+    }, resumeSnapshot);
+    expect(page.queue.tasks.slice(0, 3).map(({ id, status }) => [id, status])).toEqual([
+      [paused[0].id, 'downloading'],
+      [paused[1].id, 'cancelled'],
+      [paused[3].id, 'waiting'],
+    ]);
+    expect(page.queue.tasksById.has(paused[2].id)).toBe(false);
   });
 });

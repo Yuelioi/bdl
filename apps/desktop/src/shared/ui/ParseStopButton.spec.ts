@@ -22,12 +22,15 @@ it('expires the countdown after a suspended window even if status polling stalls
     .mockImplementation(() => new Promise(() => {}));
   const wrapper = mount(ParseStopButton, { props: { sourceId: 'test' } });
   await flushPromises();
-  expect(wrapper.text()).toContain('休息中');
+  const waiting = wrapper.text();
+  expect(waiting).not.toBe(wrapper.props('action'));
   await vi.advanceTimersByTimeAsync(500);
   vi.setSystemTime(Date.now() + 30000);
   window.dispatchEvent(new Event('focus'));
   await wrapper.vm.$nextTick();
-  expect(wrapper.text()).toBe('停止解析');
+  expect(wrapper.text()).toBe(wrapper.props('action'));
+  await wrapper.trigger('click');
+  expect(wrapper.emitted('stop')).toHaveLength(1);
   wrapper.unmount();
   await vi.advanceTimersByTimeAsync(1000);
   expect(stopClock).toHaveBeenCalledWith(startClock.mock.results[0]?.value);

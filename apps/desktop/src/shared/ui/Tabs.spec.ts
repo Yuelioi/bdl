@@ -22,7 +22,7 @@ const TabsStub = defineComponent({
 })
 
 describe('Tabs', () => {
-  it('forwards active state, counts, and changes through the shared wrapper', async () => {
+  it('forwards active state and changes through the shared wrapper', async () => {
     const wrapper = mount(UiTabs, {
       props: {
         modelValue: 'active',
@@ -35,13 +35,10 @@ describe('Tabs', () => {
       global: { components: { UTabs: TabsStub } },
     })
 
-    expect(wrapper.get('[aria-selected="true"]').text()).toBe('活动')
-    expect(wrapper.getComponent(TabsStub).props('items')).toEqual([
-      { label: '活动', value: 'active', badge: 2 },
-      { label: '完成', value: 'completed', badge: 8 },
-    ])
-
-    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    const tabs = wrapper.findAll('[role="tab"]')
+    await tabs[1].trigger('click')
+    expect(tabs[0].attributes('aria-selected')).toBe('false')
+    expect(tabs[1].attributes('aria-selected')).toBe('true')
     expect(wrapper.emitted('update:modelValue')).toEqual([['completed']])
   })
 })

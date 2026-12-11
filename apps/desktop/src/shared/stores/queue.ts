@@ -145,7 +145,7 @@ export const useQueueStore = defineStore('queue', {
           const sizes = await queueOutputSizes(batch.map((task) => task.id))
           for (const task of batch) {
             const current = this.tasksById.get(task.id)
-            if (current?.status === 'completed' && current.output_path === task.output_path) {
+            if (current === task) {
               this.outputSizesByTask[task.id] = { path: task.output_path, bytes: sizes?.[task.id] ?? null }
             }
           }
@@ -257,16 +257,20 @@ export const useQueueStore = defineStore('queue', {
     },
     mergeTaskSnapshots(incoming: DownloadTask[]): DownloadTask[] {
       const previous = this.tasksById
+      const retained = new Set(incoming.map(task => task.id))
+      for (const id of previous.keys()) if (!retained.has(id)) this.clearTaskData(id)
       const merged = incoming.map(task => {
         const existing = previous.get(task.id)
-        return existing && JSON.stringify(existing) === JSON.stringify(task) ? existing : task
+        if (existing && JSON.stringify(existing) === JSON.stringify(task)) return existing
+        return this.normalizeTaskUpdate(task, existing)
       })
       return merged.length === this.tasks.length && merged.every((task, index) => task === this.tasks[index])
         ? this.tasks
         : merged
     },
     normalizeTaskUpdate(task: DownloadTask, previous?: DownloadTask): DownloadTask {
-      if (task.status !== 'completed' || this.outputSizesByTask[task.id]?.path !== task.output_path) {
+      if (task.status !== 'completed' || this.outputSizesByTask[task.id]?.path !== task.output_path ||
+          (task.completed_at && previous?.completed_at !== task.completed_at)) {
         delete this.outputSizesByTask[task.id]
       }
       if ((task.status === 'waiting' && task.resources.every((resource) => resource.status === 'pending'))
@@ -461,23 +465,23 @@ export const useQueueStore = defineStore('queue', {
       }
     },
     async pause(taskId: string) {
-      await this.runTaskCommand(() => queuePause(taskId), '已暂停')
+      await this.runTaskCommand(taskId, () => queuePause(taskId), '已暂停')
     },
     async resume(taskId: string) {
-      await this.runTaskCommand(() => queueResume(taskId), '已恢复到队列')
+      await this.runTaskCommand(taskId, () => queueResume(taskId), '已恢复到队列')
     },
     async unschedule(taskId: string) {
-      await this.runTaskCommand(() => queueUnschedule(taskId), '已取消定时并恢复到队列')
+      await this.runTaskCommand(taskId, () => queueUnschedule(taskId), '已取消定时并恢复到队列')
     },
     async cancel(taskId: string) {
-      await this.runTaskCommand(() => queueCancel(taskId), '已取消')
+      await this.runTaskCommand(taskId, () => queueCancel(taskId), '已取消')
     },
     async retry(taskId: string) {
-      await this.runTaskCommand(() => queueRetry(taskId), '已放回下载队列')
+      await this.runTaskCommand(taskId, () => queueRetry(taskId), '已放回下载队列')
       await this.loadLogs(taskId)
     },
     async refreshUrlsAndRetry(taskId: string) {
-      await this.runTaskCommand(() => queueRefreshUrlsAndRetry(taskId), '已放回下载队列')
+      await this.runTaskCommand(taskId, () => queueRefreshUrlsAndRetry(taskId), '已放回下载队列')
       await this.loadLogs(taskId)
     },
     async bulkPause(taskIds: string[]) {
@@ -509,10 +513,7 @@ export const useQueueStore = defineStore('queue', {
         this.reconciledRevision = null
         this.tasks = this.tasks.filter((task) => task.id !== taskId)
         this.selectedTaskIds = this.selectedTaskIds.filter((selectedTaskId) => selectedTaskId !== taskId)
-        delete this.logsByTask[taskId]
-        delete this.logsLoadingByTask[taskId]
-        delete this.progressByTask[taskId]
-        delete this.outputSizesByTask[taskId]
+        this.clearTaskData(taskId)
         this.ensureSelectedTask(true)
         if (this.selectedTaskId) {
           void this.loadLogs(this.selectedTaskId)
@@ -582,17 +583,26 @@ export const useQueueStore = defineStore('queue', {
         this.logsLoadingByTask[taskId] = false
       }
     },
+    clearTaskData(taskId: string) {
+      this.invalidateLogs([taskId])
+      delete this.logsLoadingByTask[taskId]
+      delete this.progressByTask[taskId]
+      delete this.outputSizesByTask[taskId]
+    },
     invalidateLogs(taskIds: string[]) {
       for (const taskId of taskIds) {
         this.logVersions[taskId] = (this.logVersions[taskId] ?? 0) + 1
         delete this.logsByTask[taskId]
       }
     },
-    async runTaskCommand(command: () => Promise<DownloadTask>, successMessage: string): Promise<boolean> {
+    async runTaskCommand(taskId: string, command: () => Promise<DownloadTask>, successMessage: string): Promise<boolean> {
       const ui = useUiStore()
       try {
+        const previous = this.tasksById.get(taskId)
         const task = await command()
-        this.upsertTask(task)
+        // Never replace a newer worker event or resurrect a removed task.
+        if (this.tasksById.get(taskId) === previous) this.upsertTask(task)
+        else this.reconciledRevision = null
         ui.pushToast(successMessage, 'success')
         return true
       } catch (error) {
@@ -639,12 +649,13 @@ export const useQueueStore = defineStore('queue', {
           const task = updates.get(previous.id)
           if (!task) return previous
           updates.delete(previous.id)
-          // A resumed task can publish a newer state while the command returns.
-          if (before && before.get(task.id) !== previous && task.status === 'waiting'
-            && ['parsing', 'downloading', 'mux_queued', 'muxing', 'completed', 'failed'].includes(previous.status)) return previous
+          // Keep changes observed since this batch started, just like single commands.
+          if (before && before.get(task.id) !== previous) return previous
           return this.normalizeTaskUpdate(task, previous)
         })
-        for (const task of updates.values()) next.push(this.normalizeTaskUpdate(task))
+        for (const task of updates.values()) {
+          if (!before?.has(task.id)) next.push(this.normalizeTaskUpdate(task))
+        }
         this.tasks = next
       }
 
@@ -652,9 +663,7 @@ export const useQueueStore = defineStore('queue', {
       if (removed.size > 0) {
         this.tasks = this.tasks.filter((task) => !removed.has(task.id))
         for (const taskId of removed) {
-          delete this.logsByTask[taskId]
-          delete this.logsLoadingByTask[taskId]
-          delete this.progressByTask[taskId]
+          this.clearTaskData(taskId)
         }
       }
 

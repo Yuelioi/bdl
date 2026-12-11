@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DownloadTask } from '../api/dto'
 import { useQueueStore } from './queue'
 
-const api = vi.hoisted(() => ({ queueList: vi.fn(), queueRevision: vi.fn(), queueOutputSizes: vi.fn() }))
+const api = vi.hoisted(() => ({ queueList: vi.fn(), queueResume: vi.fn(), queueRevision: vi.fn(), queueOutputSizes: vi.fn() }))
 vi.mock('../api/tauri', () => api)
 
 const task = (status: DownloadTask['status']): DownloadTask => ({
@@ -67,6 +67,23 @@ describe('queue reconciliation', () => {
     await queue.reconcile()
     expect(api.queueList).toHaveBeenCalledTimes(4)
     expect(queue.tasks[0]?.status).toBe('completed')
+
+    // A task event may arrive while the resume IPC reply is in flight.
+    queue.upsertTask(task('paused'))
+    api.queueResume.mockImplementationOnce(async () => {
+      queue.upsertTask(task('downloading'))
+      return task('waiting')
+    })
+    await queue.resume('task:mux')
+    expect(queue.tasks[0]?.status).toBe('downloading')
+
+    api.queueResume.mockImplementationOnce(async () => {
+      queue.applyBulkResult({ updated: [], removed: ['task:mux'], failed: [] })
+      return task('waiting')
+    })
+    queue.upsertTask(task('paused'))
+    await queue.resume('task:mux')
+    expect(queue.tasks.map(row => row.id)).toEqual([added.id])
   })
 
   it('keeps completion time through events and replaces it when a retried task completes', async () => {
@@ -163,5 +180,11 @@ describe('completed output sizes', () => {
     await first
     expect(queue.outputSizesLoading).toEqual([])
     expect(queue.outputSizesByTask['task:mux']?.bytes).toBe(2048)
+
+    queue.applyBulkResult({ removed: ['task:mux'], updated: [], failed: [] })
+    queue.applyCreatedTasks([task('completed')])
+    api.queueOutputSizes.mockResolvedValueOnce({ 'task:mux': 4096 })
+    await queue.loadOutputSizes(['task:mux'])
+    expect(queue.outputSizesByTask['task:mux']?.bytes).toBe(4096)
   })
 })

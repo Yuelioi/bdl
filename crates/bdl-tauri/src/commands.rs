@@ -46,6 +46,7 @@ use crate::media_finalize::{
     completed_resource_by_intent, select_mux_attachments, task_has_resource_intent, write_nfo,
 };
 use crate::mobile_storage::{ExportOutcome, ExportResult, MobileStorage};
+use crate::queue_coordinator::ManualRetry;
 use crate::queue_worker::start as start_queue_worker;
 use crate::state::{AccountSnapshot, AppState, SettingsSnapshot, StartupRecoverySnapshot};
 use crate::task_execution::NotificationPermissionState;
@@ -408,6 +409,7 @@ pub struct ParseLoadAllRequest {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SelectionCreateTasksRequest {
+    pub download_workflow: Option<bdl_core::workflow::DownloadWorkflow>,
     pub download_preset_id: Option<String>,
     pub source_id: String,
     pub part_ids: Vec<String>,
@@ -937,8 +939,8 @@ pub(crate) fn download_options_from_request(
         settings.naming_template_version
     };
     bdl_core::naming::validate_naming_version(options.naming_template_version)?;
-    if let Some(id) = &request.download_preset_id {
-        let workflow = &settings
+    let workflow = if let Some(id) = &request.download_preset_id {
+        let preset = settings
             .download_presets
             .iter()
             .find(|preset| &preset.id == id)
@@ -947,8 +949,12 @@ pub(crate) fn download_options_from_request(
                     ErrorCode::QueuePresetMissing,
                     "下载预设已不存在，请重新选择。",
                 )
-            })?
-            .workflow;
+            })?;
+        Some(preset.workflow.with_quality_settings(settings))
+    } else {
+        request.download_workflow.clone()
+    };
+    if let Some(workflow) = workflow {
         #[cfg(target_os = "android")]
         if (workflow.cover.enabled
             && workflow.cover.embed
@@ -962,9 +968,7 @@ pub(crate) fn download_options_from_request(
             )
             .into());
         }
-        workflow
-            .with_quality_settings(settings)
-            .apply(&mut options)?;
+        workflow.apply(&mut options)?;
         options.naming_template = request
             .naming_template
             .clone()
@@ -1238,15 +1242,12 @@ pub fn queue_schedule(
             BdlError::classified(ErrorCode::QueueInvalidStartTime, "请选择任务开始时间。")
         })?;
     let task = state.set_task_schedule(&request.task_id, Some(scheduled_at))?;
-    events::task_updated(&app, &task)?;
-    emit_queue_log(
+    publish_runnable_change(
         &app,
-        state.inner(),
-        &task.id,
-        QueueLogLevel::Info,
-        &format!("任务已定时至 {}", scheduled_at.to_rfc3339()),
-    )?;
-    start_queue_worker(&app);
+        &state,
+        &task,
+        Some(&format!("任务已定时至 {}", scheduled_at.to_rfc3339())),
+    );
     Ok((&task).into())
 }
 
@@ -1257,15 +1258,7 @@ pub fn queue_unschedule(
     task_id: String,
 ) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
     let task = state.set_task_schedule(&task_id, None)?;
-    events::task_updated(&app, &task)?;
-    emit_queue_log(
-        &app,
-        state.inner(),
-        &task.id,
-        QueueLogLevel::Info,
-        "已取消定时，任务恢复到队列",
-    )?;
-    start_queue_worker(&app);
+    publish_runnable_change(&app, &state, &task, Some("已取消定时，任务恢复到队列"));
     Ok((&task).into())
 }
 
@@ -1277,13 +1270,11 @@ pub fn queue_set_speed_limit(
 ) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
     let speed_limit = parse_speed_limit(request.speed_limit_bytes_per_second)?;
     let task = state.set_task_speed_limit(&request.task_id, speed_limit)?;
-    events::task_updated(&app, &task)?;
     let message = speed_limit.map_or_else(
         || "单任务下载限速已取消".to_owned(),
         |limit| format!("单任务下载限速已设为 {limit} B/s"),
     );
-    emit_queue_log(&app, state.inner(), &task.id, QueueLogLevel::Info, &message)?;
-    start_queue_worker(&app);
+    publish_runnable_change(&app, &state, &task, Some(&message));
     Ok((&task).into())
 }
 
@@ -1302,7 +1293,7 @@ pub fn queue_retry(
     state: State<'_, AppState>,
     task_id: String,
 ) -> CommandResult<crate::queue_view::QueueTaskSnapshot> {
-    retry_task(app, state.inner(), &task_id).map(|task| (&task).into())
+    retry_task(app, state.inner(), &task_id, ManualRetry::ReuseUrls).map(|task| (&task).into())
 }
 
 #[tauri::command]
@@ -1365,7 +1356,7 @@ pub async fn queue_bulk_retry(
         state.inner(),
         request.task_ids,
         TaskStatus::Waiting,
-        true,
+        Some(ManualRetry::ReuseUrls),
     );
     start_queue_worker(&app);
     journal_bulk_failures(&state, "queue_bulk_retry", &mut result).await;
@@ -1391,7 +1382,13 @@ pub async fn queue_bulk_refresh_urls_and_retry(
     let mut result = if queued.is_empty() {
         BulkQueueResult::default()
     } else {
-        let result = bulk_mutate_tasks(&app, state.inner(), queued, TaskStatus::Waiting, true);
+        let result = bulk_mutate_tasks(
+            &app,
+            state.inner(),
+            queued,
+            TaskStatus::Waiting,
+            Some(ManualRetry::RefreshUrls),
+        );
         start_queue_worker(&app);
         result
     };
@@ -1465,28 +1462,36 @@ async fn refresh_urls_and_retry(
     task_id: &str,
 ) -> CommandResult<DownloadTask> {
     let task = state.task_snapshot(task_id)?;
+    crate::queue_coordinator::validate_restart(task.status, true)?;
     if task.media_selection.deferred.is_some() || task.can_resolve_media_urls() {
-        return retry_task(app, state, task_id);
+        return retry_task(app, state, task_id, ManualRetry::RefreshUrls);
     }
-    emit_queue_log(&app, state, task_id, QueueLogLevel::Info, "刷新下载地址")?;
+    emit_queue_log(&app, state, task_id, QueueLogLevel::Info, "刷新下载地址");
     if let Err(error) = state
         .refresh_task_media_urls(task_id, crate::parse_pacing::CooldownBehavior::Report)
         .await
     {
         let error = CommandError::from(error);
-        let entry = state.append_task_log(error.task_log(task_id, "refresh_urls"))?;
-        events::emit(&app, events::QUEUE_LOG_APPENDED, &entry)?;
+        events::observe_queue(
+            state
+                .append_task_log(error.task_log(task_id, "refresh_urls"))
+                .map_err(CommandError::from)
+                .and_then(|entry| events::emit(&app, events::QUEUE_LOG_APPENDED, &entry)),
+        );
         return Err(error);
     }
 
-    retry_task(app, state, task_id)
+    retry_task(app, state, task_id, ManualRetry::ReuseUrls)
 }
 
-fn retry_task(app: AppHandle, state: &AppState, task_id: &str) -> CommandResult<DownloadTask> {
-    let task = state.retry_task(task_id)?;
-    events::task_updated(&app, &task)?;
-    emit_queue_log(&app, state, task_id, QueueLogLevel::Info, "重试任务")?;
-    start_queue_worker(&app);
+fn retry_task(
+    app: AppHandle,
+    state: &AppState,
+    task_id: &str,
+    mode: ManualRetry,
+) -> CommandResult<DownloadTask> {
+    let task = state.retry_task_with_mode(task_id, mode)?;
+    publish_runnable_change(&app, state, &task, Some("重试任务"));
     Ok(task)
 }
 
@@ -1496,7 +1501,7 @@ fn bulk_update_task_status(
     task_ids: Vec<String>,
     status: TaskStatus,
 ) -> BulkQueueResult {
-    bulk_mutate_tasks(app, state, task_ids, status, false)
+    bulk_mutate_tasks(app, state, task_ids, status, None)
 }
 
 fn bulk_mutate_tasks(
@@ -1504,7 +1509,7 @@ fn bulk_mutate_tasks(
     state: &AppState,
     task_ids: Vec<String>,
     status: TaskStatus,
-    retry: bool,
+    retry: Option<ManualRetry>,
 ) -> BulkQueueResult {
     let changed = match state.bulk_update_tasks(&task_ids, status, retry) {
         Ok(changed) => changed,
@@ -1530,13 +1535,9 @@ fn bulk_mutate_tasks(
             .collect(),
     };
     // The invocation returns the committed tasks to the queue view in one batch.
-    if retry {
+    if retry.is_some() {
         for task in &result.updated {
-            if let Err(error) =
-                emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "重试任务")
-            {
-                tracing::warn!(code = %error.code, "failed to record a bulk retry log");
-            }
+            emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "重试任务");
         }
     }
     result
@@ -2168,6 +2169,33 @@ pub fn start_queue_processing(app: &AppHandle) {
     start_queue_worker(app);
 }
 
+fn publish_runnable_change(
+    app: &AppHandle,
+    state: &AppState,
+    task: &DownloadTask,
+    message: Option<&str>,
+) {
+    wake_after_commit(
+        events::try_task_updated(app, task),
+        message.map_or(Ok(()), |text| {
+            try_record_queue_log(app, state, &task.id, QueueLogLevel::Info, text, None)
+        }),
+        || start_queue_worker(app),
+    );
+}
+
+// The queue change is durable. An observer error must not strand it or
+// invite a second submission. Publish first to preserve event ordering.
+pub(crate) fn wake_after_commit(
+    update: CommandResult<()>,
+    log: CommandResult<()>,
+    wake: impl FnOnce(),
+) {
+    events::observe_queue(update);
+    events::observe_queue(log);
+    wake();
+}
+
 fn update_task_status(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2182,9 +2210,10 @@ fn update_task_status(
         )
         .into());
     }
-    events::task_updated(&app, &task)?;
     if status.can_start() {
-        start_queue_worker(&app);
+        publish_runnable_change(&app, &state, &task, None);
+    } else {
+        events::task_updated(&app, &task);
     }
     Ok(task)
 }
@@ -2386,7 +2415,7 @@ pub(crate) async fn run_download_task(
             finalize_archive_assets(app, state, &task).await?;
         } else {
             for warning in crate::workflow_execution::cleanup(&task).await {
-                emit_queue_warning(app, state, &task.id, &warning)?;
+                emit_queue_warning(app, state, &task.id, &warning);
             }
         }
         let exported = export_task_files(app, state, &task.id).await?;
@@ -2427,14 +2456,14 @@ async fn run_download_task_inner(
         .iter()
         .filter(|resource| should_fetch(resource))
     {
-        if !task_should_continue(state, &task.id)? {
+        if cancel_token.is_cancelled() || state.task_status(&task.id)? != TaskStatus::Downloading {
             emit_queue_log(
                 app,
                 state,
                 &task.id,
                 QueueLogLevel::Warning,
                 "任务已暂停或取消",
-            )?;
+            );
             return Ok(());
         }
         let invalid_completed_media =
@@ -2449,55 +2478,41 @@ async fn run_download_task_inner(
                 &task.id,
                 QueueLogLevel::Warning,
                 "已完成的媒体输入无效，重新下载该轨道",
-            )?;
+            );
         }
 
         let updated =
             state.update_resource_status(&task.id, &resource.id, ResourceStatus::Downloading)?;
-        events::task_updated(app, &updated)?;
+        if updated.status != TaskStatus::Downloading {
+            return Ok(());
+        }
+        events::task_updated(app, &updated);
         emit_queue_log(
             app,
             state,
             &task.id,
             QueueLogLevel::Info,
             &format!("下载资源 {}", resource_label(resource)),
-        )?;
+        );
 
         let progress = progress_sender(app, &task.id);
         if let Err(error) = fetcher
             .fetch_cancelable(resource, Some(progress), cancel_token.clone())
             .await
         {
-            if cancel_token.is_cancelled() {
-                let Ok(status) = state.task_status(&task.id) else {
-                    return Ok(());
-                };
-                let resource_status = match status {
-                    TaskStatus::Paused => ResourceStatus::Paused,
-                    TaskStatus::Cancelled => ResourceStatus::Cancelled,
-                    TaskStatus::Waiting => ResourceStatus::Pending,
-                    _ => ResourceStatus::Failed,
-                };
-                let updated =
-                    state.update_resource_status(&task.id, &resource.id, resource_status)?;
-                events::task_updated(app, &updated)?;
+            let updated =
+                state.update_resource_status(&task.id, &resource.id, ResourceStatus::Failed)?;
+            events::task_updated(app, &updated);
+            if cancel_token.is_cancelled() || updated.status != TaskStatus::Downloading {
                 emit_queue_log(
                     app,
                     state,
                     &task.id,
                     QueueLogLevel::Warning,
                     "任务已暂停或取消",
-                )?;
+                );
                 return Ok(());
             }
-
-            let resource_status = match state.task_status(&task.id) {
-                Ok(TaskStatus::Paused) => ResourceStatus::Paused,
-                Ok(TaskStatus::Cancelled) => ResourceStatus::Cancelled,
-                _ => ResourceStatus::Failed,
-            };
-            let updated = state.update_resource_status(&task.id, &resource.id, resource_status)?;
-            events::task_updated(app, &updated)?;
             let mut failure = CommandError::from(error);
             failure.detail = Some(bdl_core::account::redact_diagnostic(&format!(
                 "[stage=download_{} code={}] resource={} target={} temp={}\n{}",
@@ -2513,17 +2528,17 @@ async fn run_download_task_inner(
 
         let updated =
             state.update_resource_status(&task.id, &resource.id, ResourceStatus::Completed)?;
-        events::task_updated(app, &updated)?;
+        events::task_updated(app, &updated);
     }
 
-    if !task_should_continue(state, &task.id)? {
+    if cancel_token.is_cancelled() || state.task_status(&task.id)? != TaskStatus::Downloading {
         emit_queue_log(
             app,
             state,
             &task.id,
             QueueLogLevel::Warning,
             "任务已暂停或取消",
-        )?;
+        );
         return Ok(());
     }
 
@@ -2537,7 +2552,7 @@ async fn run_download_task_inner(
         &task.id,
         QueueLogLevel::Info,
         task_mux_label(&task),
-    )?;
+    );
 
     let latest = state.task_snapshot(&task.id)?;
     if latest.media_selection.workflow.is_some() {
@@ -2548,7 +2563,7 @@ async fn run_download_task_inner(
         )
         .await?;
         for warning in warnings {
-            emit_queue_warning(app, state, &latest.id, &warning)?;
+            emit_queue_warning(app, state, &latest.id, &warning);
         }
         for resource in latest
             .resources
@@ -2559,7 +2574,7 @@ async fn run_download_task_inner(
         }
         let verified = state.verify_task_outputs(&latest.id)?;
         for warning in crate::workflow_execution::cleanup(&verified).await {
-            emit_queue_warning(app, state, &latest.id, &warning)?;
+            emit_queue_warning(app, state, &latest.id, &warning);
         }
         let exported = export_task_files(app, state, &task.id).await?;
         return complete_download_part(app, state, &exported, &cancel_token, "下载完成");
@@ -2572,10 +2587,10 @@ async fn run_download_task_inner(
     )
     .await;
     for warning in &attachments.warnings {
-        emit_queue_warning(app, state, &latest.id, warning)?;
+        emit_queue_warning(app, state, &latest.id, warning);
     }
     if attachments.cover_path.is_some() || !attachments.subtitle_paths.is_empty() {
-        emit_queue_log(app, state, &latest.id, QueueLogLevel::Info, "嵌入归档素材")?;
+        emit_queue_log(app, state, &latest.id, QueueLogLevel::Info, "嵌入归档素材");
     }
 
     let video_path = completed_resource_by_intent(&latest, DownloadResourceIntent::Video)
@@ -2596,7 +2611,7 @@ async fn run_download_task_inner(
         .await?;
 
     for warning in crate::media_finalize::cleanup_embedded_sources(&latest, &attachments).await {
-        emit_queue_warning(app, state, &latest.id, &warning)?;
+        emit_queue_warning(app, state, &latest.id, &warning);
     }
 
     if !runtime_options.retain_raw_streams {
@@ -2629,7 +2644,7 @@ async fn begin_post_processing<'a>(
         else {
             return Ok(None);
         };
-        events::task_updated(app, &waiting)?;
+        events::task_updated(app, &waiting);
         let Some(permit) = slots.wait_for_post_process(cancel).await else {
             return Ok(None);
         };
@@ -2640,7 +2655,7 @@ async fn begin_post_processing<'a>(
     else {
         return Ok(None);
     };
-    events::task_updated(app, &muxing)?;
+    events::task_updated(app, &muxing);
     Ok(Some(permit))
 }
 
@@ -2656,9 +2671,9 @@ fn complete_download_part(
             && let Err(warning) =
                 state.clean_completed_export(&task.id, Some(&exported.output_path))
         {
-            emit_queue_warning(app, state, &task.id, &warning)?;
+            emit_queue_warning(app, state, &task.id, &warning);
         }
-        publish_download_result(app, state, &task, message)?;
+        publish_download_result(app, state, &task, message);
     }
     Ok(())
 }
@@ -2668,13 +2683,11 @@ pub(crate) fn publish_download_result(
     state: &AppState,
     task: &DownloadTask,
     message: &str,
-) -> CommandResult<()> {
-    events::task_updated(app, task)?;
-    if task.status != TaskStatus::Completed {
-        return Ok(());
+) {
+    events::task_updated(app, task);
+    if task.status == TaskStatus::Completed {
+        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, message);
     }
-    emit_queue_log(app, state, &task.id, QueueLogLevel::Info, message)?;
-    Ok(())
 }
 
 pub(crate) async fn has_recoverable_completed_output(task: &DownloadTask) -> CommandResult<bool> {
@@ -2738,7 +2751,7 @@ async fn export_task_files(
             task_id,
             QueueLogLevel::Info,
             "导出到 Android 保存目录",
-        )?;
+        );
         crate::workflow_execution::export_manifest(task, state.mobile_storage(), |snapshot| {
             let updated = state.update_task_file_exports(
                 task_id,
@@ -2747,9 +2760,7 @@ async fn export_task_files(
                 snapshot.media_selection.owned_document_uris.clone(),
                 snapshot.media_selection.preserved_document_uris.clone(),
             )?;
-            events::task_updated(app, &updated).map_err(|error| BdlError::Platform {
-                message: error.message,
-            })?;
+            events::task_updated(app, &updated);
             Ok(())
         })
         .await?;
@@ -2759,7 +2770,7 @@ async fn export_task_files(
             task_id,
             QueueLogLevel::Info,
             "Android 文件导出完成",
-        )?;
+        );
         return state.task_snapshot(task_id).map_err(Into::into);
     }
     let DownloadExportTarget::DocumentTree {
@@ -2774,7 +2785,7 @@ async fn export_task_files(
         task_id,
         QueueLogLevel::Info,
         "导出到 Android 保存目录",
-    )?;
+    );
     let result =
         export_file_with_storage(state.mobile_storage(), task.output_path.clone(), target).await?;
 
@@ -2793,7 +2804,7 @@ async fn export_task_files(
         receipt_task.media_selection.owned_document_uris,
         receipt_task.media_selection.preserved_document_uris,
     )?;
-    events::task_updated(app, &updated)?;
+    events::task_updated(app, &updated);
 
     if result.outcome == ExportOutcome::SkippedExisting {
         emit_queue_log(
@@ -2802,7 +2813,7 @@ async fn export_task_files(
             task_id,
             QueueLogLevel::Info,
             "目标文件已存在，按设置跳过导出",
-        )?;
+        );
         return Ok(updated);
     }
 
@@ -2850,7 +2861,7 @@ async fn export_task_files(
         task_id,
         QueueLogLevel::Info,
         "Android 文件导出完成",
-    )?;
+    );
     state.task_snapshot(task_id).map_err(Into::into)
 }
 
@@ -2952,7 +2963,8 @@ async fn cleanup_raw_streams(
         &task.id,
         QueueLogLevel::Info,
         "清理原始音视频轨道",
-    )
+    );
+    Ok(())
 }
 
 async fn finalize_archive_assets(
@@ -2976,8 +2988,8 @@ async fn finalize_archive_assets(
                     &resource.id,
                     ResourceStatus::Completed,
                 )?;
-                events::task_updated(app, &updated)?;
-                emit_queue_log(app, state, &latest.id, QueueLogLevel::Info, "生成 NFO")?;
+                events::task_updated(app, &updated);
+                emit_queue_log(app, state, &latest.id, QueueLogLevel::Info, "生成 NFO");
             }
             DownloadResourceIntent::Cover
             | DownloadResourceIntent::Subtitle
@@ -2989,27 +3001,20 @@ async fn finalize_archive_assets(
                     &resource.id,
                     ResourceStatus::Completed,
                 )?;
-                events::task_updated(app, &updated)?;
+                events::task_updated(app, &updated);
                 emit_queue_log(
                     app,
                     state,
                     &latest.id,
                     missing_asset_log_level(),
                     missing_asset_message(resource.intent),
-                )?;
+                );
             }
             _ => {}
         }
     }
 
     Ok(())
-}
-
-fn task_should_continue(state: &AppState, task_id: &str) -> CommandResult<bool> {
-    Ok(!matches!(
-        state.task_status(task_id)?,
-        TaskStatus::Paused | TaskStatus::Cancelled
-    ))
 }
 
 fn resource_label(resource: &DownloadResource) -> &'static str {
@@ -3081,13 +3086,8 @@ fn open_path(app: &AppHandle, path: &Path) -> CommandResult<()> {
         })
 }
 
-fn emit_queue_warning(
-    app: &AppHandle,
-    state: &AppState,
-    task_id: &str,
-    warning: &BdlError,
-) -> CommandResult<()> {
-    persist_queue_log(
+fn emit_queue_warning(app: &AppHandle, state: &AppState, task_id: &str, warning: &BdlError) {
+    record_queue_log(
         app,
         state,
         task_id,
@@ -3103,11 +3103,24 @@ pub(crate) fn emit_queue_log(
     task_id: &str,
     level: QueueLogLevel,
     message: &str,
-) -> CommandResult<()> {
-    persist_queue_log(app, state, task_id, level, message, None)
+) {
+    record_queue_log(app, state, task_id, level, message, None)
 }
 
-pub(crate) fn persist_queue_log(
+pub(crate) fn record_queue_log(
+    app: &AppHandle,
+    state: &AppState,
+    task_id: &str,
+    level: QueueLogLevel,
+    message: &str,
+    problem: Option<PublicError>,
+) {
+    events::observe_queue(try_record_queue_log(
+        app, state, task_id, level, message, problem,
+    ));
+}
+
+fn try_record_queue_log(
     app: &AppHandle,
     state: &AppState,
     task_id: &str,
@@ -3229,6 +3242,16 @@ mod tests {
         assert_eq!(changed.output_extension, "ass");
         settings.download_presets.retain(|p| p.id != "subtitles");
         assert!(super::download_options_from_request(&request, &settings, None).is_err());
+
+        settings.quality = "120".into();
+        let continued: super::SelectionCreateTasksRequest =
+            serde_json::from_value(serde_json::json!({
+                "source_id": "test", "part_ids": ["next"], "download_workflow": options.workflow,
+            }))
+            .unwrap();
+        let page = super::download_options_from_request(&continued, &settings, None).unwrap();
+        assert_eq!(page.workflow, options.workflow);
+        assert_eq!(page.output_extension, "srt");
     }
 
     #[test]

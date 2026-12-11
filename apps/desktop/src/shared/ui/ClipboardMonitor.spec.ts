@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 });
 const mountMonitor = () => mount(ClipboardMonitor, { global: { stubs: {
-  UiDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot/><slot name="footer"/></div>' },
+  UiDialog: { props: ['modelValue'], template: '<div role="dialog" v-if="modelValue"><slot/><slot name="footer"/></div>' },
   UiButton: { template: '<button><slot/></button>' },
 } } });
 it('reads only when enabled, stays quiet on failure, ignores non-links and adds only after confirmation', async () => {
@@ -27,16 +27,19 @@ it('reads only when enabled, stays quiet on failure, ignores non-links and adds 
   vi.mocked(readClipboardText).mockResolvedValue('无关文字');
   window.dispatchEvent(new Event('focus'));
   await flushPromises();
-  expect(wrapper.findAll('button')).toHaveLength(0);
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+  expect(useClipboardStore().additions).toEqual([]);
   vi.mocked(readClipboardText).mockResolvedValue('分享 https://www.bilibili.com/video/BV1xx411c7mD');
   window.dispatchEvent(new Event('focus'));
   await flushPromises();
   expect(useClipboardStore().additions).toEqual([]);
-  await wrapper.findAll('button')[1].trigger('click');
+  const confirm = wrapper.findAll('button').find(button => button.text() === '添加到解析');
+  await confirm!.trigger('click');
   expect(useClipboardStore().additions).toEqual(['https://www.bilibili.com/video/BV1xx411c7mD']);
   window.dispatchEvent(new Event('focus'));
   await flushPromises();
-  expect(wrapper.findAll('button')).toHaveLength(0);
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+  expect(useClipboardStore().additions).toEqual(['https://www.bilibili.com/video/BV1xx411c7mD']);
   wrapper.unmount();
 });
 it('discards pending reads after disabling and never reads in background', async () => {
@@ -48,7 +51,8 @@ it('discards pending reads after disabling and never reads in background', async
   await flushPromises();
   resolve('BV1xx411c7mD');
   await flushPromises();
-  expect(wrapper.findAll('button')).toHaveLength(0);
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+  expect(useClipboardStore().additions).toEqual([]);
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   vi.mocked(readClipboardText).mockClear();
   useSettingsStore().saved.clipboard_monitor_enabled = true;

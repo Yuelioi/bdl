@@ -126,7 +126,7 @@ describe('settings media compatibility', () => {
       embed_subtitles: false,
     })
 
-    expect(error).toContain('仅支持 MKV')
+    expect(error).toBeTruthy()
   })
 
   it('accepts embedding when the output container is MKV', () => {

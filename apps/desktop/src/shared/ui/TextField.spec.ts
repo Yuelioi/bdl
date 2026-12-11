@@ -20,7 +20,7 @@ const InputStub = defineComponent({
 });
 
 describe('TextField validation', () => {
-  it('associates an inline error with the native input', () => {
+  it('associates an inline error with the native input', async () => {
     const wrapper = mount(UiTextField, {
       props: {
         label: '开始时间',
@@ -38,7 +38,10 @@ describe('TextField validation', () => {
     const messageId = input.attributes('aria-describedby');
 
     expect(input.attributes('aria-invalid')).toBe('true');
-    expect(wrapper.get(`#${messageId}`).text()).toBe('开始时间必须晚于当前时间');
+    expect(wrapper.get(`#${messageId}`).text()).toBe(wrapper.props('error'));
     expect(wrapper.get(`#${messageId}`).attributes('aria-live')).toBe('polite');
+    await wrapper.setProps({ error: '' });
+    expect(input.attributes('aria-invalid')).toBeUndefined();
+    expect(input.attributes('aria-describedby')).toBeUndefined();
   });
 });

@@ -814,7 +814,7 @@ impl AppState {
             .collect::<Vec<_>>();
         self.persist_queue(&queue, &updated)?;
         self.invalidate_task_previews(&[task_id.to_owned()]);
-        *queue = updated;
+        *queue = updated.into();
         Ok(true)
     }
     fn task_plan(&self, tasks: &[DownloadTask], ids: &[String]) -> BdlResult<Plan> {
@@ -1054,10 +1054,10 @@ impl AppState {
             .collect::<Vec<_>>();
         self.persist_queue(&queue, &updated)?;
         self.invalidate_task_previews(&approved.task_ids);
-        *queue = updated;
+        *queue = updated.into();
         Ok(approved.task_ids)
     }
-    fn temp_roots(&self, tasks: &[DownloadTask]) -> BdlResult<Vec<PathBuf>> {
+    fn temp_roots(&self, resources: Vec<PathBuf>) -> BdlResult<Vec<PathBuf>> {
         let mut roots = vec![
             self.data_dir().join("temp"),
             self.data_dir().join("downloads"),
@@ -1065,11 +1065,7 @@ impl AppState {
         if let Some(path) = self.settings()?.download_dir {
             roots.push(PathBuf::from(path));
         }
-        roots.extend(tasks.iter().flat_map(|t| {
-            t.resources
-                .iter()
-                .filter_map(|r| r.temp_path.parent().map(Path::to_path_buf))
-        }));
+        roots.extend(resources);
         let mut seen = HashSet::new();
         let mut result = Vec::new();
         for root in roots {
@@ -1086,8 +1082,14 @@ impl AppState {
     }
     pub(crate) fn preview_temp_cleanup(&self) -> BdlResult<RemovalPreview> {
         let queue = self.queue.lock().map_err(|_| lock_error())?;
-        let roots = self.temp_roots(&queue)?;
+        let resources = queue
+            .iter()
+            .flat_map(|task| &task.resources)
+            .filter_map(|resource| resource.temp_path.parent().map(Path::to_path_buf))
+            .collect();
         let protected = protected_keys(queue.iter())?;
+        drop(queue);
+        let roots = self.temp_roots(resources)?;
         let mut plan = Plan {
             task_ids: vec![],
             files: vec![],
@@ -1141,6 +1143,11 @@ fn is_download_temp(name: &str) -> bool {
     if name.ends_with(".bdlpart") || name.ends_with(".bdl-copy.tmp") {
         return true;
     }
+    let name = if name.ends_with(".state.tmp") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    };
     let Some((base, suffix)) = name.rsplit_once('.') else {
         return false;
     };
@@ -1263,7 +1270,7 @@ mod tests {
         fn insert(&self, tasks: Vec<DownloadTask>) {
             let mut queue = self.state.queue.lock().unwrap();
             self.state.persist_queue(&queue, &tasks).unwrap();
-            *queue = tasks;
+            *queue = tasks.into();
         }
     }
     impl Drop for FixtureCleanup {
@@ -2024,6 +2031,8 @@ mod tests {
         let names = [
             "orphan.video.m4s.bdlpart".to_string(),
             "orphan.video.m4s.bdlpart.state".into(),
+            "orphan.video.m4s.bdlpart.state.tmp".into(),
+            format!(".bdl-{}.state.tmp", uuid::Uuid::new_v4()),
             "orphan.video.m4s.bdlpart.seg0".into(),
             format!(".bdl-{}.seg7", uuid::Uuid::new_v4()),
         ];

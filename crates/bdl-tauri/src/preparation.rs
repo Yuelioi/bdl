@@ -11,6 +11,7 @@ use bdl_core::queue::{
     DownloadExportTarget, DownloadTask, DuplicateTaskPolicy, portable_relative_path,
 };
 use bdl_core::settings::DocumentTreeDirectory;
+use bdl_core::storage::PreparationWrite;
 use bdl_core::{BdlError, BdlResult};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -129,6 +130,14 @@ impl PreparationRegistry {
         for value in storage.preparation_records()? {
             let mut job: PreparationJob = serde_json::from_value(value)?;
             if job.status.active() {
+                for batch in storage.preparation_batches(&job.id)? {
+                    job.processed = batch.processed;
+                    job.skipped_existing = batch.skipped_existing;
+                    job.created += batch.task_ids.len();
+                    job.created_task_ids
+                        .get_or_insert_with(Vec::new)
+                        .extend(batch.task_ids);
+                }
                 job.status = PreparationStatus::Interrupted;
                 job.duplicates.clear();
                 job.error = Some(CommandError {
@@ -179,10 +188,14 @@ pub(crate) fn build_input(
         .into());
     }
     let settings = state.settings()?;
-    let document_tree = request
-        .document_tree_output
-        .clone()
-        .or_else(|| settings.document_tree_output.clone());
+    let document_tree = if request.download_workflow.is_some() {
+        request.document_tree_output.clone()
+    } else {
+        request
+            .document_tree_output
+            .clone()
+            .or_else(|| settings.document_tree_output.clone())
+    };
     let work_dir = document_tree
         .as_ref()
         .map(|_| state.data_dir().join("downloads/work").join(&id));
@@ -568,29 +581,35 @@ fn commit_prepared_job(
     strategy: DuplicateNamingStrategy,
     processed: Option<usize>,
 ) -> CommandResult<SelectionCreateTasksResult> {
-    let mut updated = job.clone();
-    let outcome = state.enqueue_prepared_tasks(tasks, policy, strategy, &job.id, |outcome| {
-        updated.created += outcome.inserted.len();
-        updated
-            .created_task_ids
-            .get_or_insert_with(Vec::new)
-            .extend(outcome.inserted.iter().map(|task| task.id.clone()));
-        updated.skipped_existing += skipped
+    let processed = processed.unwrap_or(job.total);
+    let confirming = job.status == PreparationStatus::AwaitingConfirmation;
+    let previous_skipped = job.skipped_existing;
+    let skipped_total = |outcome: &DuplicateTaskEnqueueResult| {
+        previous_skipped
+            + skipped
             + outcome.skipped_existing
             + if policy == DuplicateTaskPolicy::Skip {
                 outcome.duplicates.len()
             } else {
                 0
-            };
-        if job.status == PreparationStatus::AwaitingConfirmation {
+            }
+    };
+    let apply = |updated: &mut PreparationJob, outcome: &DuplicateTaskEnqueueResult| {
+        updated.created += outcome.inserted.len();
+        updated
+            .created_task_ids
+            .get_or_insert_with(Vec::new)
+            .extend(outcome.inserted.iter().map(|task| task.id.clone()));
+        updated.skipped_existing = skipped_total(outcome);
+        if confirming {
             updated.duplicates.clear();
         } else {
             updated
                 .duplicates
                 .extend(outcome.duplicates.iter().cloned().map(duplicate_match));
         }
-        updated.processed = processed.unwrap_or(updated.total);
-        updated.status = if updated.processed < updated.total {
+        updated.processed = processed;
+        updated.status = if processed < updated.total {
             PreparationStatus::Preparing
         } else if policy == DuplicateTaskPolicy::Ask && !updated.duplicates.is_empty() {
             PreparationStatus::AwaitingConfirmation
@@ -598,9 +617,22 @@ fn commit_prepared_job(
             PreparationStatus::Completed
         };
         updated.error = None;
-        Ok((updated.status.name(), serde_json::to_value(&updated)?))
+    };
+    let outcome = state.enqueue_prepared_tasks(tasks, policy, strategy, &job.id, |outcome| {
+        if processed < job.total {
+            return Ok(PreparationWrite::Batch {
+                processed,
+                skipped_existing: skipped_total(outcome),
+            });
+        }
+        let mut snapshot = job.clone();
+        apply(&mut snapshot, outcome);
+        Ok(PreparationWrite::Snapshot {
+            status: snapshot.status.name(),
+            record: serde_json::to_value(&snapshot)?,
+        })
     })?;
-    *job = updated;
+    apply(job, &outcome);
     Ok(selection_result(outcome, skipped))
 }
 
@@ -892,7 +924,12 @@ pub(crate) async fn run<F: Future<Output = ()>>(
         let locations = item_locations(&input.tree);
         for (index, id) in input.selected.iter().enumerate() {
             let work = async {
-                turn.progress(state, index, input.selected.len()).await?;
+                // Each item already checkpoints its progress in the enqueue transaction.
+                if index == 0 {
+                    turn.progress(state, 0, input.selected.len()).await?;
+                } else {
+                    turn.with_entry(|_| Ok::<_, BdlError>(())).await?;
+                }
                 let (tasks, skipped) =
                     plan_item(state, &input, &locations, std::slice::from_ref(id), 0).await?;
                 turn.with_entry(|entry| {
@@ -989,11 +1026,13 @@ impl AppState {
             .get_mut(id)
             .filter(|entry| entry.job.status.active())
         {
+            let mut updated = entry.job.clone();
+            updated.status = PreparationStatus::Cancelled;
+            persist(self, &updated)?;
+            entry.job = updated;
+            entry.plan = None;
             entry.token.cancel();
             self.cancel_parse(id, crate::parse_control::CancelReason::StopRequested);
-            entry.plan = None;
-            entry.job.status = PreparationStatus::Cancelled;
-            persist(self, &entry.job)?;
         }
         Ok(())
     }

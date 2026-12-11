@@ -40,7 +40,14 @@ async fn media_muxer_uses_configured_ffmpeg_path() {
     assert!(args.contains("audio.m4s"));
     assert!(args.contains("-c"));
     assert!(args.contains("copy"));
-    assert!(args.contains("output.mp4"));
+    assert!(args.contains(".mp4"));
+    assert_eq!(
+        tokio::fs::read_to_string(&request.output_path)
+            .await
+            .unwrap()
+            .trim(),
+        "encoded"
+    );
 }
 
 #[tokio::test]
@@ -96,7 +103,14 @@ async fn media_muxer_supports_video_only_output() {
     let args = tokio::fs::read_to_string(record_path).await.unwrap();
     assert!(args.contains("video.m4s"));
     assert!(!args.contains("audio.m4s"));
-    assert!(args.contains("output.mp4"));
+    assert!(args.contains(".mp4"));
+    assert_eq!(
+        tokio::fs::read_to_string(&request.output_path)
+            .await
+            .unwrap()
+            .trim(),
+        "encoded"
+    );
 }
 
 #[tokio::test]
@@ -115,7 +129,14 @@ async fn media_muxer_supports_audio_only_output() {
     let args = tokio::fs::read_to_string(record_path).await.unwrap();
     assert!(!args.contains("video.m4s"));
     assert!(args.contains("audio.m4s"));
-    assert!(args.contains("output.mp4"));
+    assert!(args.contains(".mp4"));
+    assert_eq!(
+        tokio::fs::read_to_string(&request.output_path)
+            .await
+            .unwrap()
+            .trim(),
+        "encoded"
+    );
 }
 
 #[tokio::test]
@@ -331,11 +352,18 @@ async fn media_muxer_returns_exit_code_and_stderr_when_ffmpeg_fails() {
     let record_path = dir.join("args.txt");
     let ffmpeg = fake_ffmpeg(&dir, &record_path, 7, "mux failed").await;
     let request = mux_request(dir);
+    tokio::fs::write(&request.output_path, b"original")
+        .await
+        .unwrap();
 
     let error = MediaMuxer::with_ffmpeg_path(ffmpeg)
         .mux(&request)
         .await
         .expect_err("fake ffmpeg should fail");
+    assert_eq!(
+        tokio::fs::read(&request.output_path).await.unwrap(),
+        b"original"
+    );
 
     assert!(matches!(
         error,
@@ -523,7 +551,7 @@ async fn fake_ffmpeg(dir: &Path, record_path: &Path, exit_code: i32, stderr: &st
         format!("echo {stderr} 1>&2\r\n")
     };
     let script = format!(
-        "@echo off\r\necho %* > \"{}\"\r\necho ffmpeg version bdl-test\r\n{}exit /B {exit_code}\r\n",
+        "@echo off\r\necho %* > \"{}\"\r\necho ffmpeg version bdl-test\r\nif not \"%~1\"==\"-version\" for %%F in (%*) do set \"last=%%~F\"\r\nif defined last echo encoded>\"%last%\"\r\n{}exit /B {exit_code}\r\n",
         record_path.display(),
         stderr_line
     );
@@ -546,7 +574,7 @@ async fn fake_ffmpeg(dir: &Path, record_path: &Path, exit_code: i32, stderr: &st
 
     let path = dir.join("ffmpeg");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\nprintf '%s\\n' 'ffmpeg version bdl-test'\nprintf '%s\\n' '{}' >&2\nexit {exit_code}\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\nprintf '%s\\n' 'ffmpeg version bdl-test'\nif [ \"$1\" != '-version' ]; then for last do :; done; printf 'encoded' > \"$last\"; fi\nprintf '%s\\n' '{}' >&2\nexit {exit_code}\n",
         record_path.display(),
         stderr
     );

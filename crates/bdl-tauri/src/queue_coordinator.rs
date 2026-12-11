@@ -1,6 +1,6 @@
 //! Deterministic queue transition rules shared by startup recovery and commands.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bdl_core::BdlResult;
 use bdl_core::naming::{
@@ -40,6 +40,16 @@ pub struct StartupRecoverySnapshot {
     pub auto_recovery_enabled: bool,
 }
 
+pub(crate) fn validate_restart(current: TaskStatus, retry: bool) -> BdlResult<()> {
+    if (retry && current.is_terminal()) || (!retry && current == TaskStatus::Paused) {
+        return Ok(());
+    }
+    Err(bdl_core::BdlError::classified(
+        bdl_core::public_error::ErrorCode::QueueTransitionBlocked,
+        "任务状态已变化，无法继续或重试。",
+    ))
+}
+
 pub(crate) fn ignores_status_transition(current: TaskStatus, next: TaskStatus) -> bool {
     matches!(
         (current, next),
@@ -53,31 +63,79 @@ pub(crate) fn ignores_status_transition(current: TaskStatus, next: TaskStatus) -
     )
 }
 
-pub(crate) fn dedupe_tasks_by_id(queue: &mut Vec<DownloadTask>) -> bool {
-    let original_len = queue.len();
-    let mut seen = HashSet::new();
-    queue.retain(|task| seen.insert(task.id.clone()));
-    queue.len() != original_len
+/// Index both the exact task and the first copy of each logical download.
+/// Structural changes go through append or rebuild, under the queue lock.
+#[derive(Default)]
+pub(crate) struct TaskQueue {
+    tasks: Vec<DownloadTask>,
+    ids: HashMap<String, usize>,
+    first: HashMap<String, usize>,
 }
 
-pub(crate) fn duplicate_task_matches(
-    planned: &[DownloadTask],
-    existing: &[DownloadTask],
-) -> Vec<DuplicateTaskMatch> {
-    planned
-        .iter()
-        .filter_map(|candidate| {
-            existing
-                .iter()
-                .find(|task| task.logical_id() == candidate.id)
-                .map(|task| DuplicateTaskMatch {
+impl std::ops::Deref for TaskQueue {
+    type Target = Vec<DownloadTask>;
+    fn deref(&self) -> &Self::Target {
+        &self.tasks
+    }
+}
+
+impl From<Vec<DownloadTask>> for TaskQueue {
+    fn from(tasks: Vec<DownloadTask>) -> Self {
+        let mut queue = Self::default();
+        queue.append(tasks);
+        queue
+    }
+}
+
+impl TaskQueue {
+    pub fn append(&mut self, tasks: impl IntoIterator<Item = DownloadTask>) {
+        for task in tasks {
+            if self.ids.contains_key(&task.id) {
+                continue;
+            }
+            let index = self.tasks.len();
+            self.ids.insert(task.id.clone(), index);
+            self.first
+                .entry(task.logical_id().to_owned())
+                .or_insert(index);
+            self.tasks.push(task);
+        }
+    }
+
+    pub fn get_task(&self, id: &str) -> Option<&DownloadTask> {
+        self.ids.get(id).map(|&i| &self.tasks[i])
+    }
+
+    pub fn get_task_mut(&mut self, id: &str) -> Option<&mut DownloadTask> {
+        self.ids.get(id).map(|&i| &mut self.tasks[i])
+    }
+
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, DownloadTask> {
+        self.tasks.iter_mut()
+    }
+
+    pub fn new_tasks(&self, tasks: Vec<DownloadTask>) -> Vec<DownloadTask> {
+        let mut incoming = HashSet::new();
+        tasks
+            .into_iter()
+            .filter(|t| !self.ids.contains_key(&t.id) && incoming.insert(t.id.clone()))
+            .collect()
+    }
+
+    pub fn duplicates(&self, planned: &[DownloadTask]) -> Vec<DuplicateTaskMatch> {
+        planned
+            .iter()
+            .filter_map(|candidate| {
+                let task = &self.tasks[*self.first.get(&candidate.id)?];
+                Some(DuplicateTaskMatch {
                     proposed_task_id: candidate.id.clone(),
                     title: candidate.title.clone(),
                     existing_task_id: task.id.clone(),
                     existing_status: task.status,
                 })
-        })
-        .collect()
+            })
+            .collect()
+    }
 }
 
 pub(crate) fn prepare_duplicate_copies(
@@ -179,24 +237,6 @@ pub(crate) fn reserve_queued_paths(
     Ok(prepared)
 }
 
-pub(crate) fn append_new_tasks(
-    queue: &mut Vec<DownloadTask>,
-    tasks: Vec<DownloadTask>,
-) -> Vec<DownloadTask> {
-    let mut known_ids = queue
-        .iter()
-        .map(|task| task.id.clone())
-        .collect::<HashSet<_>>();
-    let mut inserted = Vec::new();
-    for task in tasks {
-        if known_ids.insert(task.id.clone()) {
-            inserted.push(task.clone());
-            queue.push(task);
-        }
-    }
-    inserted
-}
-
 pub(crate) fn prepare_startup_recovery(
     queue: &mut [DownloadTask],
     auto_recovery_enabled: bool,
@@ -261,6 +301,67 @@ pub(crate) fn clear_media_urls<'a>(resources: impl IntoIterator<Item = &'a mut D
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ManualRetry {
+    ReuseUrls,
+    RefreshUrls,
+}
+
+// A completed task relinquished its paths. Reclaim them as one set before
+// replay, including the finished parts that reset_task_for_retry will move.
+pub(crate) struct RetryReservations {
+    active: ReservedPaths,
+    stopped: ReservedPaths,
+}
+
+fn retry_paths(task: &DownloadTask) -> impl Iterator<Item = std::path::PathBuf> + '_ {
+    task.file_paths()
+        .into_iter()
+        .chain(task.file_parts().flat_map(|part| {
+            part.resources
+                .iter()
+                .map(|resource| resource.temp_path.clone())
+        }))
+}
+
+impl RetryReservations {
+    pub(crate) fn new(queue: &[DownloadTask], removing: &HashSet<String>) -> Self {
+        let mut active = ReservedPaths::new();
+        let mut stopped = ReservedPaths::new();
+        for task in queue {
+            if !task.status.is_terminal() || removing.contains(&task.id) {
+                active.extend(retry_paths(task));
+            } else if task.status != TaskStatus::Completed {
+                stopped.extend(retry_paths(task));
+            }
+        }
+        Self { active, stopped }
+    }
+
+    pub(crate) fn restart(&mut self, task: &mut DownloadTask, mode: ManualRetry) -> BdlResult<()> {
+        let paths: Vec<_> = retry_paths(task).collect();
+        if paths.iter().any(|path| {
+            self.active.contains(path)
+                || (task.status == TaskStatus::Completed && self.stopped.contains(path))
+        }) {
+            return Err(bdl_core::BdlError::classified(
+                bdl_core::public_error::ErrorCode::QueueTransitionBlocked,
+                "其他任务正在使用相同的下载路径，请在任务完成后重试。",
+            ));
+        }
+        self.active.extend(paths);
+        reset_task_for_retry(task);
+        if matches!(mode, ManualRetry::RefreshUrls) && task.can_resolve_media_urls() {
+            clear_media_urls(
+                task.resources
+                    .iter_mut()
+                    .filter(|r| r.status != ResourceStatus::Completed),
+            );
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn reset_task_for_retry(task: &mut DownloadTask) {
     let redownload_all = task.status == TaskStatus::Completed;
     if redownload_all && let Some(mut post) = task.media_selection.post.take() {
@@ -294,6 +395,15 @@ fn reset_resources_for_retry(task: &mut DownloadTask, redownload_all: bool) {
     task.scheduled_at = None;
     if redownload_all {
         task.media_selection.outputs_verified = false;
+        // A new transfer must export again. Retain ownership receipts for cleanup.
+        if let Some(bdl_core::queue::DownloadExportTarget::DocumentTree { document_uri, .. }) =
+            &mut task.export_target
+        {
+            *document_uri = None;
+        }
+        for artifact in &mut task.media_selection.artifacts {
+            artifact.document_uri = None;
+        }
     }
     for resource in &mut task.resources {
         if redownload_all || resource.status != ResourceStatus::Completed {

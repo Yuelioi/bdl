@@ -138,6 +138,9 @@ pub(crate) fn start(app: &AppHandle) {
         if let Err(error) = result {
             tracing::error!("queue worker failed: {}", error.diagnostic_message());
             crate::commands::report_runtime_error(&app, &state, "queue_worker", error).await;
+            // A failed pickup can leave the same row waiting. Only an explicit
+            // command should start another worker after a scheduler failure.
+            return;
         }
 
         let should_restart = matches!(state.has_startable_task(), Ok(true))
@@ -175,7 +178,6 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                 let download = slots
                     .try_download()
                     .expect("queue worker owns download admission");
-                start_wakeup = state.queue_start_deadline()?;
                 let attempt = AttemptGuard {
                     state,
                     task_id: task.id.clone(),
@@ -196,15 +198,8 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                     }
                 }
                 let launch =
-                    queue_task_launch_context(state.settings()?, task.speed_limit_bytes_per_second);
+                    queue_task_launch_context(current_settings, task.speed_limit_bytes_per_second);
 
-                events::task_updated(app, &task)?;
-                let message = if task.status == TaskStatus::Parsing {
-                    "正在获取下载地址"
-                } else {
-                    "开始下载任务"
-                };
-                emit_queue_log(app, state, &task.id, QueueLogLevel::Info, message)?;
                 running.push(run_download_attempt(
                     app,
                     state,
@@ -221,6 +216,7 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                     launch.runtime_options,
                     launch.settings,
                 ));
+                start_wakeup = state.queue_start_deadline()?;
                 if start_wakeup.is_none_or(|deadline| deadline <= Instant::now())
                     && slots.can_start_new_download()
                 {
@@ -348,6 +344,13 @@ async fn run_download_attempt(
     ) {
         return Ok(());
     }
+    events::task_updated(app, &task);
+    let message = if task.status == TaskStatus::Parsing {
+        "正在获取下载地址"
+    } else {
+        "开始下载任务"
+    };
+    emit_queue_log(app, state, &task.id, QueueLogLevel::Info, message);
     let outcome = match ReqwestFetcher::with_global_limiter(fetch_config, global_limiter) {
         Ok(fetcher) => {
             async {
@@ -372,7 +375,7 @@ async fn run_download_attempt(
                         let Some(resolved) = resolved? else {
                             return Ok(());
                         };
-                        publish_download_result(app, state, &resolved, "下载完成")?;
+                        publish_download_result(app, state, &resolved, "下载完成");
                         match resolved.status {
                             TaskStatus::Parsing => {
                                 current = resolved;
@@ -385,13 +388,13 @@ async fn run_download_attempt(
                                     &task.id,
                                     QueueLogLevel::Info,
                                     "已跳过已有文件",
-                                )?;
+                                );
                                 return Ok(());
                             }
                             TaskStatus::Downloading => {}
                             _ => return Ok(()),
                         }
-                        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "开始下载任务")?;
+                        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "开始下载任务");
                         current = resolved;
                     }
                     if (current.can_resolve_media_urls() || current.media_selection.post.is_some())
@@ -403,7 +406,7 @@ async fn run_download_attempt(
                                 && resource.current_urls.is_empty()
                         })
                     {
-                        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "刷新下载地址")?;
+                        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "刷新下载地址");
                         let Some(refreshed) = cancellable_refresh(
                             &cancel_token,
                             state.refresh_task_media_urls(
@@ -476,12 +479,12 @@ async fn handle_download_outcome(
     }
     match state.task_status(&task.id) {
         Ok(TaskStatus::Paused | TaskStatus::Cancelled) => {
-            emit_queue_log(app, state, &task.id, QueueLogLevel::Warning, "任务已停止")?;
+            emit_queue_log(app, state, &task.id, QueueLogLevel::Warning, "任务已停止");
         }
         Ok(TaskStatus::Completed) => {
             let completed = state.task_snapshot(&task.id)?;
-            events::task_updated(app, &completed)?;
-            crate::commands::persist_queue_log(
+            events::task_updated(app, &completed);
+            crate::commands::record_queue_log(
                 app,
                 state,
                 &task.id,
@@ -491,7 +494,7 @@ async fn handle_download_outcome(
                     error.diagnostic_message()
                 ),
                 error.problem.as_deref().cloned(),
-            )?;
+            );
         }
         _ => {
             let mut stage = "task";
@@ -513,7 +516,7 @@ async fn handle_download_outcome(
                 None
             };
             if let Some(attempt) = attempt {
-                crate::commands::persist_queue_log(
+                crate::commands::record_queue_log(
                     app,
                     state,
                     &task.id,
@@ -523,7 +526,7 @@ async fn handle_download_outcome(
                         error.diagnostic_message()
                     ),
                     error.problem.as_deref().cloned(),
-                )?;
+                );
 
                 let Some(refreshed) = cancellable_refresh(
                     cancel_token,
@@ -544,7 +547,7 @@ async fn handle_download_outcome(
                             cancel_token,
                             None,
                         )? {
-                            events::task_updated(app, &retried)?;
+                            events::task_updated(app, &retried);
                         }
                         return Ok(());
                     }
@@ -562,8 +565,8 @@ async fn handle_download_outcome(
                 cancel_token,
                 Some(&entry),
             )? {
-                events::emit(app, events::QUEUE_LOG_APPENDED, &entry)?;
-                events::task_updated(app, &failed)?;
+                events::observe_queue(events::emit(app, events::QUEUE_LOG_APPENDED, &entry));
+                events::task_updated(app, &failed);
             }
         }
     }

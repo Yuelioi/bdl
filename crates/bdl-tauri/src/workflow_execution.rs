@@ -633,7 +633,7 @@ mod tests {
                 .document_uri
                 .is_none()
         );
-        let result = export_manifest(checkpoint, backend, |snapshot| {
+        let mut result = export_manifest(checkpoint, backend.clone(), |snapshot| {
             persisted.push(snapshot.clone());
             Ok(())
         })
@@ -653,6 +653,12 @@ mod tests {
                 "collection/字幕 (1).subtitle.json"
             ]
         );
+        result.status = TaskStatus::Completed;
+        crate::queue_coordinator::reset_task_for_retry(&mut result);
+        let previous = result.media_selection.owned_document_uris.clone();
+        let exported = export_manifest(result, backend, |_| Ok(())).await.unwrap();
+        assert_eq!(state.lock().unwrap().calls.len(), 4);
+        assert_eq!(exported.media_selection.owned_document_uris, previous);
     }
 
     #[tokio::test]

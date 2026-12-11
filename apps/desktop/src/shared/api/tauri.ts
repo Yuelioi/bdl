@@ -16,6 +16,7 @@ import type {
   DiagnosticEnvironment,
   DocumentTreeDirectory,
   DownloadTask,
+  DownloadWorkflow,
   DownloadDirectoryHealth,
   DuplicateTaskPolicy,
   CleanupResult,
@@ -79,6 +80,7 @@ export interface ParseLoadAllRequest {
 }
 
 export interface SelectionCreateTasksRequest {
+  download_workflow?: DownloadWorkflow
   download_preset_id?: string
   source_id: string
   part_ids: string[]

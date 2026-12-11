@@ -10,6 +10,8 @@ export default defineConfig({
   // Functional browser checks; no screenshot baselines or visual acceptance.
   testDir: './tests/browser',
   fullyParallel: false,
+  // Bound simultaneous workspaces now that feature suites run in separate files.
+  workers: 3,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {

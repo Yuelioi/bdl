@@ -263,6 +263,8 @@ impl ReqwestFetcher {
             .configure_client(Client::builder(), config.proxy_url.as_deref())?;
 
         let client = client
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .read_timeout(std::time::Duration::from_secs(45))
             .no_deflate()
             .build()
             .map_err(|error| fetch_error(format!("创建下载客户端失败: {error}")))?;
@@ -434,6 +436,9 @@ impl ReqwestFetcher {
             .resource_metadata(url, headers.clone(), &cancel_token)
             .await?;
         ensure_not_cancelled(&cancel_token)?;
+        if let Some(total) = metadata.total_bytes {
+            require_nonempty(total)?;
+        }
         let resume_from = if metadata.content_encoding.as_deref() == Some("deflate") {
             remove_if_exists(&resource.temp_path).await?;
             remove_if_exists(&state_path_for(&resource.temp_path)).await?;
@@ -460,6 +465,13 @@ impl ReqwestFetcher {
         };
 
         validate_get_status(response.status(), resume_from)?;
+        validate_object(&response, &metadata)?;
+        if resume_from > 0 || response.status() == StatusCode::PARTIAL_CONTENT {
+            let total = metadata
+                .total_bytes
+                .ok_or_else(|| fetch_error("分段响应缺少资源长度"))?;
+            validate_range(&response, resume_from, total.saturating_sub(1), total)?;
+        }
         let response_info = response_diagnostic_context(&response);
 
         if response_uses_deflate(&response, &metadata) {
@@ -503,10 +515,7 @@ impl ReqwestFetcher {
             send_progress(&progress, resource, metadata.total_bytes, downloaded_bytes);
         }
 
-        if downloaded_bytes == resume_from {
-            persist_fetch_progress(&resource.temp_path, &metadata, downloaded_bytes).await?;
-            send_progress(&progress, resource, metadata.total_bytes, downloaded_bytes);
-        }
+        require_nonempty(downloaded_bytes)?;
         file.flush()
             .await
             .path_context("flush_temp", &resource.temp_path)?;
@@ -521,11 +530,7 @@ impl ReqwestFetcher {
             ));
         }
 
-        if resource.target_path.exists() {
-            fs::remove_file(&resource.target_path)
-                .await
-                .path_context("remove_old_target", &resource.target_path)?;
-        }
+        ensure_not_cancelled(&cancel_token)?;
         fs::rename(&resource.temp_path, &resource.target_path)
             .await
             .path_context("rename_temp_to_target", &resource.target_path)?;
@@ -578,15 +583,13 @@ impl ReqwestFetcher {
             ));
         }
 
+        ensure_not_cancelled(&cancel_token)?;
         let decoded = decode_deflate_body(&encoded)?;
+        require_nonempty(decoded.len() as u64)?;
         fs::write(&resource.temp_path, &decoded)
             .await
             .path_context("write_decoded_temp", &resource.temp_path)?;
-        if resource.target_path.exists() {
-            fs::remove_file(&resource.target_path)
-                .await
-                .path_context("remove_old_target", &resource.target_path)?;
-        }
+        ensure_not_cancelled(&cancel_token)?;
         fs::rename(&resource.temp_path, &resource.target_path)
             .await
             .path_context("rename_temp_to_target", &resource.target_path)?;
@@ -680,12 +683,14 @@ impl ReqwestFetcher {
             let mut segment_file = fs::File::open(&segment_path)
                 .await
                 .path_context("open_segment_for_stitch", &segment_path)?;
-            let copied = tokio::io::copy(&mut segment_file, &mut temp_file)
-                .await
-                .path_context("stitch_segment", &segment_path)
-                .map_err(|error| {
-                    error.with_context(format!("destination={}", resource.temp_path.display()))
-                })?;
+            let copied = tokio::select! {
+                _ = cancel_token.cancelled() => return Err(cancelled_error()),
+                result = tokio::io::copy(&mut segment_file, &mut temp_file) => result,
+            }
+            .path_context("stitch_segment", &segment_path)
+            .map_err(|error| {
+                error.with_context(format!("destination={}", resource.temp_path.display()))
+            })?;
             if copied != end - start + 1 {
                 return Err(BdlError::classified(
                     ErrorCode::DownloadIncomplete,
@@ -711,11 +716,7 @@ impl ReqwestFetcher {
             ));
         }
 
-        if resource.target_path.exists() {
-            fs::remove_file(&resource.target_path)
-                .await
-                .path_context("remove_old_target", &resource.target_path)?;
-        }
+        ensure_not_cancelled(&cancel_token)?;
         fs::rename(&resource.temp_path, &resource.target_path)
             .await
             .path_context("rename_stitched_to_target", &resource.target_path)?;
@@ -769,6 +770,13 @@ impl ReqwestFetcher {
                 format!("分段下载请求失败: HTTP {}", response.status()),
             ));
         }
+        validate_object(&response, metadata)?;
+        validate_range(
+            &response,
+            request_start,
+            segment.end,
+            metadata.total_bytes.expect("segment length"),
+        )?;
         let response_info = response_diagnostic_context(&response);
 
         let mut file = OpenOptions::new()
@@ -792,6 +800,9 @@ impl ReqwestFetcher {
             ), error))?;
             self.wait_for_bandwidth(chunk.len() as u64, &cancel_token)
                 .await?;
+            if chunk.len() as u64 > expected_len - downloaded_bytes {
+                return Err(fetch_error("分段响应超出了请求范围"));
+            }
             file.write_all(&chunk)
                 .await
                 .path_context("write_segment", &segment_path)?;
@@ -984,6 +995,49 @@ fn remote_resource_metadata(
     })
 }
 
+fn require_nonempty(bytes: u64) -> BdlResult<()> {
+    if bytes == 0 {
+        return Err(BdlError::classified(
+            ErrorCode::DownloadIncomplete,
+            "下载内容为空。",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_object(
+    response: &reqwest::Response,
+    expected: &RemoteResourceMetadata,
+) -> BdlResult<()> {
+    let headers = response.headers();
+    let etag = header_to_string(headers, ETAG)?;
+    let modified = header_to_string(headers, LAST_MODIFIED)?;
+    if (expected.etag.is_some() && expected.etag != etag)
+        || (expected.last_modified.is_some() && expected.last_modified != modified)
+    {
+        return Err(fetch_error("下载期间远端文件标识已变化或缺失"));
+    }
+    Ok(())
+}
+
+fn validate_range(response: &reqwest::Response, start: u64, end: u64, total: u64) -> BdlResult<()> {
+    let actual = response
+        .headers()
+        .get(CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok());
+    let expected = format!("bytes {start}-{end}/{total}");
+    if total == 0
+        || start > end
+        || end >= total
+        || !actual.is_some_and(|value| value.eq_ignore_ascii_case(&expected))
+    {
+        return Err(fetch_error(format!(
+            "Content-Range 与请求不符，预期 {expected}"
+        )));
+    }
+    Ok(())
+}
+
 fn content_range_total(value: &str) -> BdlResult<u64> {
     value
         .rsplit_once('/')
@@ -1170,10 +1224,7 @@ async fn segmented_resume_is_valid(
     }
 
     let state = read_fetch_state(&state_path).await?;
-    Ok(state.segment_ranges.as_deref() == Some(ranges)
-        && state.total_bytes == metadata.total_bytes
-        && validator_matches(&state.etag, &metadata.etag)
-        && validator_matches(&state.last_modified, &metadata.last_modified))
+    Ok(state.segment_ranges.as_deref() == Some(ranges) && checkpoint_matches(&state, metadata))
 }
 
 fn segment_ranges(total_bytes: u64, segment_count: usize) -> Vec<(u64, u64)> {
@@ -1214,11 +1265,17 @@ async fn resume_offset(temp_path: &Path, metadata: &RemoteResourceMetadata) -> B
         .path_context("stat_resume_temp", temp_path)?
         .len();
     let state = read_fetch_state(&state_path).await?;
-    if state.total_bytes == metadata.total_bytes
+    // A partial stitch is not a single-stream prefix. Leave the segment
+    // checkpoint for fetch_segmented to validate against the current ranges.
+    if state.segment_ranges.is_some() {
+        return Ok(0);
+    }
+    if checkpoint_matches(&state, metadata)
         && state.downloaded_bytes == temp_len
+        // A checkpoint records bytes written, not a verified final file. Only
+        // request a suffix when there are bytes left to request.
+        && metadata.total_bytes.is_some_and(|total| temp_len < total)
         && temp_len > 0
-        && validator_matches(&state.etag, &metadata.etag)
-        && validator_matches(&state.last_modified, &metadata.last_modified)
     {
         return Ok(temp_len);
     }
@@ -1228,11 +1285,11 @@ async fn resume_offset(temp_path: &Path, metadata: &RemoteResourceMetadata) -> B
     Ok(0)
 }
 
-fn validator_matches(previous: &Option<String>, current: &Option<String>) -> bool {
-    match (previous, current) {
-        (Some(previous), Some(current)) => previous == current,
-        _ => true,
-    }
+fn checkpoint_matches(state: &FetchState, metadata: &RemoteResourceMetadata) -> bool {
+    // A change of validator availability is also a change of identity.
+    state.total_bytes == metadata.total_bytes
+        && state.etag == metadata.etag
+        && state.last_modified == metadata.last_modified
 }
 
 async fn read_fetch_state(path: &Path) -> BdlResult<FetchState> {

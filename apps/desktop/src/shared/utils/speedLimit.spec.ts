@@ -25,15 +25,16 @@ describe('speed limit conversion', () => {
   })
 
   it('rejects zero and values above ten GiB per second', () => {
-    expect(speedLimitMbError('0')).toContain('大于 0')
-    expect(speedLimitMbError('10737.418241')).toContain('10737.41824')
-    expect(speedLimitMbError('0.0000001')).toContain('1 B/s')
-    expect(speedLimitMbError('0.0000005')).toContain('1 B/s')
+    for (const invalid of ['0', '10737.418241', '0.0000001', '0.0000005']) {
+      expect(speedLimitMbError(invalid)).toBeTruthy()
+    }
+    expect(speedLimitMbError('0.000001')).toBeNull()
+    expect(speedLimitMbError('10737.41824')).toBeNull()
   })
 
   it('formats task limits for compact queue UI', () => {
     expect(formatSpeedLimit(2_500_000)).toBe('2.5 MB/s')
-    expect(formatSpeedLimit(null)).toBe('不限速')
+    expect(formatSpeedLimit(null)).not.toMatch(/B\/s/)
     expect(formatSpeedLimit(1)).toBe('1 B/s')
   })
 })

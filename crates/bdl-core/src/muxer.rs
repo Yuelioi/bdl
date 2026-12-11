@@ -103,6 +103,25 @@ impl MediaMuxer {
 
     pub async fn mux(&self, request: &MuxRequest) -> Result<(), MuxError> {
         let ffmpeg_path = ensure_executable(self.ffmpeg_path.clone())?;
+        // Keep the original untouched until the encoder has produced a complete file.
+        let destination = &request.output_path;
+        let parent = destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let existed = destination.try_exists()?;
+        let mut suffix = OsString::from(".");
+        suffix.push(destination.extension().unwrap_or_default());
+        let temporary = tempfile::Builder::new()
+            .prefix(".bdl-mux-")
+            .suffix(&suffix)
+            .tempfile_in(parent)?
+            .into_temp_path();
+        let staged = MuxRequest {
+            output_path: temporary.to_path_buf(),
+            ..request.clone()
+        };
+        let request = &staged;
         let mut command = hidden_command(ffmpeg_path);
         command.kill_on_drop(true);
         for arg in ffmpeg_args(request)? {
@@ -138,6 +157,20 @@ impl MediaMuxer {
         };
 
         if output.status.success() {
+            let metadata = tokio::fs::metadata(&temporary).await?;
+            if !metadata.is_file() || metadata.len() == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "FFmpeg 没有生成有效文件",
+                )
+                .into());
+            }
+            if existed {
+                temporary.persist(destination)
+            } else {
+                temporary.persist_noclobber(destination)
+            }
+            .map_err(|err| err.error)?;
             return Ok(());
         }
 

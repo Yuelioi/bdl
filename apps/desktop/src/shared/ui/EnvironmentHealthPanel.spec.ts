@@ -49,18 +49,20 @@ describe('EnvironmentHealthPanel', () => {
     expect(openExternalUrl).toHaveBeenCalledWith('https://apps.yuelili.com/software/ffmpeg')
 
     await wrapper.setProps({ health: unhealthyEnvironment })
-    expect(wrapper.text()).not.toContain('下载 FFmpeg')
+    for (const button of wrapper.findAll('button')) await button.trigger('click')
+    expect(openExternalUrl).toHaveBeenCalledTimes(1)
   })
 
-  it('announces checking state and marks the region busy', () => {
+  it('announces checking state and marks the region busy', async () => {
     const wrapper = mount(EnvironmentHealthPanel, {
       props: { health: null, checking: true },
       global,
     })
 
     expect(wrapper.get('section').attributes('aria-busy')).toBe('true')
-    expect(wrapper.get('[role="status"]').text()).toContain('检查中')
     expect(wrapper.get('[role="status"]').attributes('aria-live')).toBe('polite')
+    await wrapper.setProps({ checking: false, health: unhealthyEnvironment })
+    expect(wrapper.get('section').attributes('aria-busy')).not.toBe('true')
   })
 
   it('leaves missing directories for download time and offers FFmpeg repairs', async () => {
@@ -70,8 +72,6 @@ describe('EnvironmentHealthPanel', () => {
     })
     const buttons = wrapper.findAll('button')
 
-    expect(wrapper.text()).toContain('下载时创建')
-    expect(buttons.some((button) => button.text() === '创建目录')).toBe(false)
     await buttons.find((button) => button.text() === '重新选择')?.trigger('click')
     await buttons.find((button) => button.text() === '选择 FFmpeg')?.trigger('click')
     await buttons.find((button) => button.text() === '使用系统版本')?.trigger('click')

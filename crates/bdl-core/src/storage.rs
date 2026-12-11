@@ -52,6 +52,25 @@ pub struct CompletedRecord {
     pub completed_at: String,
 }
 
+/// A running preparation journals each committed item. A full snapshot replaces
+/// the journal when the user pauses, cancels or finishes the preparation.
+pub enum PreparationWrite {
+    Batch {
+        processed: usize,
+        skipped_existing: usize,
+    },
+    Snapshot {
+        status: &'static str,
+        record: serde_json::Value,
+    },
+}
+
+pub struct PreparationBatch {
+    pub processed: usize,
+    pub skipped_existing: usize,
+    pub task_ids: Vec<String>,
+}
+
 impl TaskStorage {
     pub fn open(path: impl AsRef<Path>) -> BdlResult<Self> {
         let path = path.as_ref();
@@ -107,6 +126,7 @@ impl TaskStorage {
             "INSERT INTO task_preparations (id, status, record, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET status=excluded.status, record=excluded.record, updated_at=excluded.updated_at",
             params![id, status, serde_json::to_string(record)?, Utc::now().to_rfc3339()],
         )?;
+        tx.execute("DELETE FROM task_preparation_batches WHERE job_id=?1", [id])?;
         prune_preparation_records(tx)?;
         Ok(())
     }
@@ -117,6 +137,23 @@ impl TaskStorage {
             .prepare("SELECT record FROM task_preparations ORDER BY updated_at DESC")?;
         let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
+    pub fn preparation_batches(&self, id: &str) -> BdlResult<Vec<PreparationBatch>> {
+        let mut query = self.conn.prepare(
+            "SELECT processed, skipped_existing, task_ids FROM task_preparation_batches
+             WHERE job_id=?1 ORDER BY processed",
+        )?;
+        let mut rows = query.query([id])?;
+        let mut batches = Vec::new();
+        while let Some(row) = rows.next()? {
+            batches.push(PreparationBatch {
+                processed: row.get(0)?,
+                skipped_existing: row.get(1)?,
+                task_ids: serde_json::from_str(&row.get::<_, String>(2)?)?,
+            });
+        }
+        Ok(batches)
     }
 
     pub fn delete_preparation_record(&mut self, id: &str) -> BdlResult<()> {
@@ -291,16 +328,24 @@ impl TaskStorage {
         })
     }
 
-    pub fn apply_queue_preparation(
+    pub fn append_prepared_tasks(
         &mut self,
-        previous: &[DownloadTask],
-        next: &[DownloadTask],
+        inserted: &[DownloadTask],
         id: &str,
-        status: &str,
-        record: &serde_json::Value,
+        write: PreparationWrite,
     ) -> BdlResult<()> {
-        self.transact_queue_changes(previous, next, |tx| {
-            Self::write_preparation_record(tx, id, status, record)
+        self.transact_queue_changes(&[], inserted, |tx| match write {
+            PreparationWrite::Batch { processed, skipped_existing } => {
+                let ids: Vec<_> = inserted.iter().map(|task| &task.id).collect();
+                tx.execute(
+                    "INSERT INTO task_preparation_batches (job_id, processed, skipped_existing, task_ids)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![id, processed, skipped_existing, serde_json::to_string(&ids)?],
+                )?;
+                Ok(())
+            }
+            PreparationWrite::Snapshot { status, record } =>
+                Self::write_preparation_record(tx, id, status, &record),
         })
     }
 
@@ -902,6 +947,14 @@ fn run_migrations(conn: &Connection) -> BdlResult<()> {
             status TEXT NOT NULL,
             record TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS task_preparation_batches (
+            job_id TEXT NOT NULL REFERENCES task_preparations(id) ON DELETE CASCADE,
+            processed INTEGER NOT NULL,
+            skipped_existing INTEGER NOT NULL,
+            task_ids TEXT NOT NULL,
+            PRIMARY KEY (job_id, processed)
         );
 
         CREATE TABLE IF NOT EXISTS account_summary (
