@@ -38,10 +38,33 @@ fn classifies_short_url_as_unknown_source_kind() {
 
     assert_eq!(classified, ClassifiedInput::ShortUrl(input.into()));
     assert_eq!(classified.source_kind(), SourceKind::Unknown);
+    for input in [
+        "bili2233.cn/AbC123",
+        "复制打开 bili2233.cn/AbC123。",
+        "https://bili2233.cn/AbC123 复制打开",
+    ] {
+        assert_eq!(
+            classify_input(input).unwrap(),
+            ClassifiedInput::ShortUrl("https://bili2233.cn/AbC123".into())
+        );
+    }
 }
 
 #[test]
 fn extracts_supported_inputs_from_share_text() {
+    for url in [
+        "www.bilibili.com/video/BV1xx411c7mD?p=2",
+        "bilibili.com/bangumi/play/ep456",
+        "www.bilibili.com/cheese/play/ss123",
+        "m.bilibili.com/space/42",
+        "space.bilibili.com/42/favlist?fid=678",
+        "space.bilibili.com/42/lists/7?type=season",
+        "space.bilibili.com/42/lists/7?type=series",
+    ] {
+        let expected = classify_input(&format!("https://{url}")).unwrap();
+        assert_eq!(classify_input(url).unwrap(), expected);
+        assert_eq!(classify_input(&format!("分享 {url}。")).unwrap(), expected);
+    }
     assert_eq!(
         classify_input("【测试标题】 https://www.bilibili.com/video/BV1xx411c7mD/?spm_id_from=333.1007 复制打开")
             .unwrap(),
@@ -268,6 +291,10 @@ fn rejects_invalid_or_overlong_bvid_tokens() {
 fn rejects_false_positives_from_non_bilibili_urls() {
     let inputs = [
         "https://example.com/video/av170001",
+        "https://example.com/?next=bili2233.cn/abc",
+        "bili2233.cn.example/abc",
+        "bili2233.cn.example/BV1xx411c7mD",
+        "标题 example.com/?next=https://bili2233.cn/abc",
         "https://example.com/video/BV1xx411c7mD",
         "https://example.com/watch?next=https://space.bilibili.com/12345/video",
         "https://example.com/watch?season_id=678",

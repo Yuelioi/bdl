@@ -16,6 +16,7 @@ pub mod public_error;
 pub mod queue;
 pub mod resolver;
 pub mod settings;
+mod short_links;
 pub mod storage;
 pub mod subtitles;
 pub mod workflow;

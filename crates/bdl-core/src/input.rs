@@ -2,6 +2,7 @@ use url::Url;
 
 use crate::error::{BdlError, BdlResult};
 use crate::model::SourceKind;
+use crate::short_links::is_short_link_host;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassifiedInput {
@@ -36,7 +37,9 @@ impl ClassifiedInput {
 pub fn classify_input(input: &str) -> BdlResult<ClassifiedInput> {
     let trimmed = input.trim();
 
-    if let Ok(url) = Url::parse(trimmed) {
+    if !trimmed.contains(char::is_whitespace)
+        && let Ok(url) = Url::parse(trimmed)
+    {
         return classify_url(trimmed, &url).ok_or_else(unrecognized);
     }
 
@@ -48,17 +51,20 @@ pub fn classify_input(input: &str) -> BdlResult<ClassifiedInput> {
         return Ok(ClassifiedInput::VideoAid(aid));
     }
 
-    let contains_url = trimmed.contains("http://") || trimmed.contains("https://");
     if let Some(classified) = classify_embedded_url(trimmed) {
         return Ok(classified);
     }
 
+    let contains_url = trimmed.contains("http://") || trimmed.contains("https://");
     if !contains_url {
-        if let Some(bvid) = extract_embedded_bvid(trimmed) {
+        let mut words = trimmed
+            .split_whitespace()
+            .filter(|word| !looks_like_bare_url(word));
+        if let Some(bvid) = words.clone().find_map(extract_embedded_bvid) {
             return Ok(ClassifiedInput::VideoBvid(bvid));
         }
 
-        if let Some(aid) = extract_embedded_aid(trimmed) {
+        if let Some(aid) = words.find_map(extract_embedded_aid) {
             return Ok(ClassifiedInput::VideoAid(aid));
         }
     }
@@ -67,32 +73,38 @@ pub fn classify_input(input: &str) -> BdlResult<ClassifiedInput> {
 }
 
 fn classify_embedded_url(input: &str) -> Option<ClassifiedInput> {
-    let mut offset = 0;
-
-    while offset < input.len() {
-        let remaining = &input[offset..];
-        let http = remaining.find("http://");
-        let https = remaining.find("https://");
-        let relative_start = match (http, https) {
-            (Some(left), Some(right)) => left.min(right),
-            (Some(start), None) | (None, Some(start)) => start,
-            (None, None) => return None,
+    for token in input.split_whitespace() {
+        let token = token.trim_end_matches(is_share_url_trailing_punctuation);
+        let absolute;
+        let candidate = if looks_like_bare_url(token) {
+            absolute = format!("https://{token}");
+            absolute.as_str()
+        } else {
+            let start = match (token.find("http://"), token.find("https://")) {
+                (Some(left), Some(right)) => left.min(right),
+                (Some(start), None) | (None, Some(start)) => start,
+                (None, None) => continue,
+            };
+            &token[start..]
         };
-        let start = offset + relative_start;
-        let tail = &input[start..];
-        let end = tail.find(char::is_whitespace).unwrap_or(tail.len());
-        let candidate = tail[..end].trim_end_matches(is_share_url_trailing_punctuation);
-
         if let Ok(url) = Url::parse(candidate)
             && let Some(classified) = classify_url(candidate, &url)
         {
             return Some(classified);
         }
-
-        offset = start + end.max(1);
     }
 
     None
+}
+
+fn looks_like_bare_url(token: &str) -> bool {
+    token.split_once('/').is_some_and(|(host, path)| {
+        !path.is_empty()
+            && host.contains('.')
+            && host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+    })
 }
 
 fn is_share_url_trailing_punctuation(ch: char) -> bool {
@@ -125,7 +137,7 @@ fn classify_url(raw_url: &str, url: &Url) -> Option<ClassifiedInput> {
     }
 
     let host = url.host_str()?.to_ascii_lowercase();
-    if is_short_link_host(&host) || host.ends_with(".b23.tv") {
+    if is_short_link_host(&host) {
         return Some(ClassifiedInput::ShortUrl(raw_url.to_string()));
     }
 
@@ -364,10 +376,6 @@ fn has_query_param(url: &Url, key: &str) -> bool {
 fn query_param_eq(url: &Url, key: &str, expected_value: &str) -> bool {
     url.query_pairs()
         .any(|(name, value)| name == key && value.eq_ignore_ascii_case(expected_value))
-}
-
-pub(crate) fn is_short_link_host(host: &str) -> bool {
-    matches!(host, "b23.tv" | "www.b23.tv" | "bili2233.cn")
 }
 
 fn is_bilibili_host(host: &str) -> bool {
