@@ -80,7 +80,7 @@ impl AppState {
         &self,
         id: &str,
         published: Option<&Path>,
-    ) -> BdlResult<usize> {
+    ) -> BdlResult<CleanupResult> {
         let root = work_root(self);
         let checked = if published.is_some() {
             None
@@ -88,7 +88,7 @@ impl AppState {
             let copies = {
                 let queue = self.queue.lock().map_err(|_| lock_error())?;
                 let Some(task) = queue.iter().find(|t| t.id == id) else {
-                    return Ok(0);
+                    return Ok(CleanupResult::default());
                 };
                 recorded_copies(&root, task, published)?
             };
@@ -102,17 +102,17 @@ impl AppState {
                 }
             }
             if checked.is_empty() {
-                return Ok(0);
+                return Ok(CleanupResult::default());
             }
             Some(checked)
         };
         let queue = self.queue.lock().map_err(|_| lock_error())?;
         let Some(task) = queue.iter().find(|t| t.id == id) else {
-            return Ok(0);
+            return Ok(CleanupResult::default());
         };
         let copies = recorded_copies(&root, task, published)?;
         if copies.is_empty() {
-            return Ok(0);
+            return Ok(CleanupResult::default());
         }
         validate_task_paths(task)?;
         let mut protected = protected_keys(queue.iter().filter(|t| t.id != id))?;
@@ -124,25 +124,28 @@ impl AppState {
                 protected.insert(key(&path)?);
             }
         }
-        let mut removed = 0;
+        let mut removed = CleanupResult::default();
         for copy in copies {
             if checked
                 .as_ref()
                 .is_none_or(|c| c.get(&copy.local.path) == Some(&copy))
                 && !protected.contains(&key(&copy.local.path)?)
             {
-                removed += usize::from(delete_file(&copy.local)?);
+                removed.remove(&copy.local)?;
             }
         }
         Ok(removed)
     }
 
-    pub(crate) fn clean_export_cache(&self) -> BdlResult<usize> {
+    pub(crate) fn clean_export_cache(
+        &self,
+        selected_tree: Option<&str>,
+    ) -> BdlResult<CleanupResult> {
         let root = work_root(self);
         validate_ancestors(&root)?;
         let children = match fs::read_dir(&root) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(CleanupResult::default()),
             Err(e) => return Err(file_io_error("读取导出工作目录", &root, e)),
         };
         // Take the directory list first. New submissions always allocate fresh UUIDs.
@@ -160,7 +163,7 @@ impl AppState {
         {
             batches.remove(&root.join(&job.id));
         }
-        let mut removed = 0;
+        let mut removed = CleanupResult::default();
         for task in self.queue_snapshot()? {
             for part in task.file_parts() {
                 // Deferred parts can have an empty output_path while still reserving a batch.
@@ -184,34 +187,68 @@ impl AppState {
                     }
                 }
             }
-            if task.status == TaskStatus::Completed && task.export_target.is_some() {
-                removed += self.clean_completed_export(&task.id, None)?;
+            if selected_tree.is_none()
+                && task.status == TaskStatus::Completed
+                && task.export_target.is_some()
+            {
+                removed.merge(self.clean_completed_export(&task.id, None)?);
             }
         }
-        let Some(tree) = self.settings()?.document_tree_output else {
-            return Ok(removed);
-        };
+        let settings = self.settings()?;
+        let tree = selected_tree.or_else(|| {
+            settings
+                .document_tree_output
+                .as_ref()
+                .map(|t| t.tree_uri.as_str())
+        });
         for batch in batches {
-            removed += self.clean_orphan_export_batch(&batch, &tree.tree_uri)?;
+            removed.merge(self.clean_orphan_export_batch(&batch, tree)?);
         }
         Ok(removed)
     }
 
-    fn clean_orphan_export_batch(&self, batch: &Path, tree: &str) -> BdlResult<usize> {
+    fn clean_orphan_export_batch(
+        &self,
+        batch: &Path,
+        tree: Option<&str>,
+    ) -> BdlResult<CleanupResult> {
         let (files, dirs) = scan_cache_tree(batch)?;
         let storage = self.mobile_storage();
-        let mut removed = 0;
+        let mut removed = CleanupResult::default();
         for file in files {
+            // Download fragments are handled by the preview-and-confirm flow.
+            if file
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_download_temp)
+            {
+                continue;
+            }
             let relative = portable_relative_path(
                 file.path
                     .strip_prefix(batch)
                     .map_err(|_| error("文件超出导出工作目录。"))?,
             )?;
-            let Some(doc) = storage.resolve_document(tree, &relative)? else {
+            let Some(tree) = tree else {
+                removed.unverified_exports += 1;
                 continue;
             };
-            if matches_export(&storage, &file, tree, &doc)? {
-                removed += usize::from(delete_file(&file)?);
+            let verified = storage
+                .resolve_document(tree, &relative)
+                .and_then(|doc| match doc {
+                    Some(doc) => matches_export(&storage, &file, tree, &doc),
+                    None => Ok(false),
+                });
+            match verified {
+                Ok(true) => removed.remove(&file)?,
+                Ok(false) => removed.unverified_exports += 1,
+                Err(e) if matches!(e.root_cause(), BdlError::Platform { .. }) => {
+                    // A revoked tree grant cannot establish that a local copy is redundant.
+                    tracing::warn!("Could not verify exported document: {e}");
+                    removed.unverified_exports += 1;
+                }
+                Err(e) => return Err(e),
             }
         }
         for dir in dirs.into_iter().rev() {

@@ -557,7 +557,7 @@ mod tests {
             fn write_clipboard_text(&self, _: &str) -> BdlResult<()> {
                 unreachable!()
             }
-            fn pick_document_tree(&self) -> BdlResult<DocumentTreeDirectory> {
+            fn pick_document_tree(&self, _: bool) -> BdlResult<Option<DocumentTreeDirectory>> {
                 unreachable!()
             }
             fn read_clipboard_text(&self) -> BdlResult<String> {

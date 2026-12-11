@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { formatBytes } from '../../stores/transferView';
 import UiDialog from '../../ui/Dialog.vue';
 import UiButton from '../../ui/Button.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
@@ -7,19 +8,18 @@ import DisclosureCard from '../../ui/DisclosureCard.vue';
 import type { FileRemovalController } from './useFileRemoval';
 const { controller } = defineProps<{ controller: FileRemovalController }>();
 const { kind, open, busy, executing, preview, error, errorDetails, copied, copyNotice, copyError, canConfirm, confirm, refresh } = controller;
-const bytes = (value: number) => value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(1)} GB` : value >= 1024 ** 2 ? `${(value / 1024 ** 2).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`;
 const fileSummary = computed(() => {
   const files = preview.value;
   if (!files) return '';
-  return `${files.file_count} 个${kind === 'tasks' ? '成品或附件' : '临时文件'} · ${bytes(files.total_bytes)}`;
+  return `${files.file_count} 个${kind === 'tasks' ? '成品或附件' : '临时文件'} · ${formatBytes(files.total_bytes)}`;
 });
 </script>
 <template>
-  <UiDialog v-model="open" :title="kind === 'tasks' ? '删除任务及文件' : '清理临时文件'" workspace-icon="i-tabler-trash" :dismissible="!busy" :show-close="!busy">
-    <p v-if="busy" role="status">{{ executing ? '正在停止任务并清理文件…' : '正在核对文件…' }}</p>
+  <UiDialog v-model="open" :title="kind === 'tasks' ? '删除任务及文件' : '清理下载临时文件'" workspace-icon="i-tabler-trash" :dismissible="!busy" :show-close="!busy">
+    <p v-if="busy" role="status">{{ executing ? '正在清理文件…' : '正在核对文件…' }}</p>
     <template v-if="preview">
       <p v-if="kind === 'tasks'">将删除 {{ preview.task_ids.length }} 个任务及其成品、附件和下载临时文件。<strong>此操作无法撤销。</strong></p>
-      <p v-else>仅清理扫描目录中未被任务使用的下载临时文件。排队、暂停和下载中的任务文件会保留。</p>
+      <p v-else>这些是下载时留下的临时文件，现有任务都用不到了。要一起清理吗？</p>
       <DisclosureCard v-if="preview.files.length" title="查看将删除的文件" icon="i-tabler-files" class="removal-details">
         <template #meta>{{ fileSummary }}</template>
         <ul><li v-for="file in preview.files" :key="file">{{ file }}</li></ul>

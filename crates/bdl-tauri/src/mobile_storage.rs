@@ -58,8 +58,8 @@ impl MobileStorage {
         }
     }
 
-    pub fn pick_document_tree(&self) -> BdlResult<DocumentTreeDirectory> {
-        self.backend.pick_document_tree()
+    pub fn pick_document_tree(&self, persist: bool) -> BdlResult<Option<DocumentTreeDirectory>> {
+        self.backend.pick_document_tree(persist)
     }
 
     pub fn read_clipboard_text(&self) -> BdlResult<String> {
@@ -151,7 +151,7 @@ pub trait MobileStorageBackend: Send + Sync {
     fn delete_document(&self, _tree_uri: &str, _expected: &DocumentSnapshot) -> BdlResult<()> {
         Err(unsupported_error())
     }
-    fn pick_document_tree(&self) -> BdlResult<DocumentTreeDirectory>;
+    fn pick_document_tree(&self, persist: bool) -> BdlResult<Option<DocumentTreeDirectory>>;
     fn read_clipboard_text(&self) -> BdlResult<String>;
     fn write_clipboard_text(&self, text: &str) -> BdlResult<()>;
     fn save_diagnostic_file(&self, path: &Path) -> BdlResult<bool>;
@@ -180,7 +180,7 @@ impl MobileStorageBackend for UnsupportedMobileStorageBackend {
     fn write_clipboard_text(&self, _text: &str) -> BdlResult<()> {
         Err(unsupported_error())
     }
-    fn pick_document_tree(&self) -> BdlResult<DocumentTreeDirectory> {
+    fn pick_document_tree(&self, _: bool) -> BdlResult<Option<DocumentTreeDirectory>> {
         Err(unsupported_error())
     }
 

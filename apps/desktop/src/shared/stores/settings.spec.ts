@@ -19,8 +19,6 @@ vi.mock('../api/tauri', () => ({
   diagnosticsExport: vi.fn(),
   environmentCreateDownloadDirectory: vi.fn(),
   environmentHealth: vi.fn(),
-  maintenanceCleanupCache: vi.fn(),
-  maintenanceCleanupTemp: vi.fn(),
   settingsGet: vi.fn(),
   settingsUpdate: vi.fn(),
 }))

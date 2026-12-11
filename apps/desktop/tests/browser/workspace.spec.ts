@@ -598,6 +598,7 @@ test.describe('safe file removal', () => {
           }));
           let selectedIds: string[] = [];
           let failedOnce = false;
+          let tempRemoved = false;
           const invoke = target.__TAURI_INTERNALS__.invoke;
           target.__TAURI_INTERNALS__.invoke = async (command, args) => {
             target.__REMOVAL_CALLS__.push({ command, args });
@@ -628,6 +629,18 @@ test.describe('safe file removal', () => {
               tasks = tasks.filter((t) => !selectedIds.includes(t.id));
               return { updated: [], removed: selectedIds, failed: [] };
             }
+            if (command === 'maintenance_cleanup_cache') {
+              if (tempRemoved && !args?.treeUri) return { removed_files: 0, removed_bytes: 0, unverified_exports: 0 };
+              if (args?.treeUri === 'content://old/videos') return { removed_files: 1, removed_bytes: 8192, unverified_exports: 0 };
+              return { removed_files: 1, removed_bytes: 1024, unverified_exports: /Android/.test(navigator.userAgent) ? 1 : 0 };
+            }
+            if (command === 'mobile_pick_export_directory') {
+              if (args?.persist !== false) throw new Error('Cleanup folder selection must be temporary');
+              return { tree_uri: 'content://old/videos', display_name: '旧视频' };
+            }
+            if (command === 'maintenance_temp_preview' && tempRemoved) {
+              return { token: 'empty', task_ids: [], files: [], file_count: 0, total_bytes: 0, preserved: [], roots: ['downloads'] };
+            }
             if (command === 'maintenance_temp_preview')
               return {
                 token: 'temp-confirmation',
@@ -638,7 +651,10 @@ test.describe('safe file removal', () => {
                 preserved: ['仍有任务使用的文件'],
                 roots: ['downloads'],
               };
-            if (command === 'maintenance_cleanup_temp') return { removed_files: 1, path: 'downloads' };
+            if (command === 'maintenance_cleanup_temp') {
+              tempRemoved = true;
+              return { removed_files: 1, removed_bytes: 4096, unverified_exports: 0 };
+            }
             return invoke(command, args);
           };
         });
@@ -709,8 +725,8 @@ test.describe('safe file removal', () => {
             .click();
           await page.getByRole('button', { name: '存储与诊断', exact: true }).click();
         }
-        await page.getByRole('button', { name: '清理临时文件', exact: true }).click();
-        const cleanup = page.getByRole('dialog', { name: '清理临时文件', exact: true });
+        await page.getByRole('button', { name: '开始清理', exact: true }).click();
+        const cleanup = page.getByRole('dialog', { name: '清理下载临时文件', exact: true });
         await expect(cleanup.getByText(/1 个临时文件/)).toBeVisible();
         await cleanup.getByRole('button', { name: '取消', exact: true }).click();
         const tempCalls = () =>
@@ -721,8 +737,18 @@ test.describe('safe file removal', () => {
               ).length,
           );
         expect(await tempCalls()).toBe(0);
-        await page.getByRole('button', { name: '清理临时文件', exact: true }).click();
+        await page.getByRole('button', { name: '开始清理', exact: true }).click();
         await cleanup.getByRole('button', { name: '确认清理', exact: true }).click();
+        await expect(cleanup).toBeHidden();
+        expect(await tempCalls()).toBe(1);
+        await expect(page.getByText(/已释放 5.0 KB/)).toBeVisible();
+        if (device !== 'desktop') {
+          await page.getByRole('button', { name: '选择原保存文件夹' }).click();
+          await expect(page.getByText(/已释放 13 KB/)).toBeVisible();
+          await expect(page.getByRole('button', { name: '选择原保存文件夹' })).toHaveCount(0);
+        }
+        await page.getByRole('button', { name: '开始清理', exact: true }).click();
+        await expect(page.getByText('没有需要清理的文件。')).toBeVisible();
         await expect(cleanup).toBeHidden();
         expect(await tempCalls()).toBe(1);
       });

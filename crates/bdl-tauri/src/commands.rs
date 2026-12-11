@@ -506,12 +506,6 @@ pub struct AccountLoginQrPollResponse {
     pub account: Option<AccountSnapshot>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct MaintenanceResult {
-    pub removed_files: usize,
-    pub path: String,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct EnvironmentHealthRequest {
     pub download_dir: Option<String>,
@@ -1135,8 +1129,9 @@ pub async fn queue_output_sizes(
 #[tauri::command]
 pub fn mobile_pick_export_directory(
     state: State<'_, AppState>,
-) -> CommandResult<DocumentTreeDirectory> {
-    Ok(state.mobile_storage().pick_document_tree()?)
+    persist: bool,
+) -> CommandResult<Option<DocumentTreeDirectory>> {
+    Ok(state.mobile_storage().pick_document_tree(persist)?)
 }
 
 #[tauri::command]
@@ -1755,44 +1750,33 @@ pub async fn environment_create_download_directory(
 }
 
 #[tauri::command]
-pub async fn maintenance_cleanup_cache(app: AppHandle) -> CommandResult<MaintenanceResult> {
-    let cache_dir = app.state::<AppState>().data_dir().join("cache");
-    let removed_files = tauri::async_runtime::spawn_blocking(move || -> BdlResult<usize> {
+pub async fn maintenance_cleanup_cache(
+    app: AppHandle,
+    tree_uri: Option<String>,
+) -> CommandResult<crate::file_removal::CleanupResult> {
+    tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let count = crate::file_removal::clear_cache_directory(&state.data_dir().join("cache"))?;
-        Ok(count + state.clean_export_cache()?)
+        let mut result = state.clean_export_cache(tree_uri.as_deref())?;
+        if tree_uri.is_none() {
+            result.merge(crate::file_removal::clear_cache_directory(
+                &state.data_dir().join("cache"),
+            )?);
+        }
+        Ok(result)
     })
     .await
-    .map_err(|error| {
-        BdlError::caused_by(
-            ErrorCode::PlatformFailed,
-            format!("缓存清理任务失败：{error}"),
-            error,
-        )
-    })??;
-    Ok(MaintenanceResult {
-        removed_files,
-        path: cache_dir.to_string_lossy().into_owned(),
-    })
+    .map_err(|e| CommandError::coded(ErrorCode::FileCleanupFailed, e))?
 }
 
 #[tauri::command]
 pub async fn maintenance_cleanup_temp(
     app: AppHandle,
     token: String,
-) -> CommandResult<MaintenanceResult> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        Ok(MaintenanceResult {
-            removed_files: state.cleanup_temp_files(&token)?,
-            path: state.data_dir().to_string_lossy().into_owned(),
-        })
-    })
-    .await
-    .map_err(|e| CommandError {
-        code: "cleanup_failed".into(),
-        ..CommandError::coded(ErrorCode::FileCleanupFailed, e)
-    })?
+) -> CommandResult<crate::file_removal::CleanupResult> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().cleanup_temp_files(&token))
+        .await
+        .map_err(|e| CommandError::coded(ErrorCode::FileCleanupFailed, e))?
+        .map_err(Into::into)
 }
 
 #[tauri::command]

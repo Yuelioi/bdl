@@ -18,7 +18,7 @@ import type {
   DownloadTask,
   DownloadDirectoryHealth,
   DuplicateTaskPolicy,
-  MaintenanceResult,
+  CleanupResult,
   LogMaintenanceUsage,
   TaskLogCleanup,
   EnvironmentHealthSnapshot,
@@ -201,8 +201,8 @@ export const selectionEstimateSize = (request: SelectionEstimateSizeRequest, sna
 export const selectionPrepare = (sourceId: string, partIds: string[], snapshot: NormalizedSourceTree, operationId: string) =>
   invokeCommand<NormalizedSourceTree>('selection_prepare', { sourceId, partIds, snapshot, operationId })
 
-export const mobilePickExportDirectory = () =>
-  invokeCommand<DocumentTreeDirectory>('mobile_pick_export_directory')
+export const mobilePickExportDirectory = (persist = true) =>
+  invokeCommand<DocumentTreeDirectory | null>('mobile_pick_export_directory', { persist })
 
 export const writeNativeClipboardText = (text: string, android: boolean) =>
   invokeCommand<void>(android ? 'mobile_write_clipboard_text' : 'desktop_write_clipboard_text', { text })
@@ -304,9 +304,9 @@ export const environmentHealth = (request: EnvironmentHealthRequest) =>
 export const environmentCreateDownloadDirectory = (path: string) =>
   invokeCommand<DownloadDirectoryHealth>('environment_create_download_directory', { request: { path } })
 
-export const maintenanceCleanupCache = () => invokeCommand<MaintenanceResult>('maintenance_cleanup_cache')
+export const maintenanceCleanupCache = (treeUri?: string) => invokeCommand<CleanupResult>('maintenance_cleanup_cache', { treeUri })
 
-export const maintenanceCleanupTemp = (token: string) => invokeCommand<MaintenanceResult>('maintenance_cleanup_temp', { token })
+export const maintenanceCleanupTemp = (token: string) => invokeCommand<CleanupResult>('maintenance_cleanup_temp', { token })
 
 export const maintenanceLogUsage = () => invokeCommand<LogMaintenanceUsage>('maintenance_log_usage')
 export const maintenanceCleanupLogs = async () => {

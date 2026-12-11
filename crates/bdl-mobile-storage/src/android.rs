@@ -34,8 +34,7 @@ struct AndroidStorageBackend<R: Runtime> {
 
 #[derive(Debug, Deserialize)]
 struct PickDirectoryResponse {
-    tree_uri: String,
-    display_name: String,
+    directory: Option<DocumentTreeDirectory>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -170,13 +169,13 @@ impl<R: Runtime> MobileStorageBackend for AndroidStorageBackend<R> {
             .map(|r| r.document)
             .map_err(|e| platform_error("检查导出文件路径", e))
     }
-    fn pick_document_tree(&self) -> BdlResult<DocumentTreeDirectory> {
+    fn pick_document_tree(&self, persist: bool) -> BdlResult<Option<DocumentTreeDirectory>> {
         self.handle
-            .run_mobile_plugin::<PickDirectoryResponse>("pickDirectory", ())
-            .map(|response| DocumentTreeDirectory {
-                tree_uri: response.tree_uri,
-                display_name: response.display_name,
-            })
+            .run_mobile_plugin::<PickDirectoryResponse>(
+                "pickDirectory",
+                HashMap::from([("persist", persist)]),
+            )
+            .map(|response| response.directory)
             .map_err(|error| platform_error("选择保存目录", error))
     }
 

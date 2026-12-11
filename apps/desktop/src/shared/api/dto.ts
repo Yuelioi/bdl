@@ -423,9 +423,10 @@ export interface DownloadPreset {
   name: string;
   workflow: DownloadWorkflow;
 }
-export interface MaintenanceResult {
+export interface CleanupResult {
   removed_files: number;
-  path: string;
+  removed_bytes: number;
+  unverified_exports: number;
 }
 
 export interface LogMaintenanceUsage {

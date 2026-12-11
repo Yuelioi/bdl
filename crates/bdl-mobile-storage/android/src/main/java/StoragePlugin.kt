@@ -30,6 +30,11 @@ import java.io.File
 import java.io.FileInputStream
 
 @InvokeArg
+class PickDirectoryArgs {
+  var persist: Boolean = true
+}
+
+@InvokeArg
 class ClipboardTextArgs {
   lateinit var text: String
 }
@@ -324,19 +329,17 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun pickDirectory(invoke: Invoke) {
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-    intent.addFlags(
-      Intent.FLAG_GRANT_READ_URI_PERMISSION or
-        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-    )
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+    if (invoke.parseArgs(PickDirectoryArgs::class.java).persist) {
+      intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+    }
     startActivityForResult(invoke, intent, "pickDirectoryResult")
   }
 
   @ActivityCallback
   fun pickDirectoryResult(invoke: Invoke, result: ActivityResult) {
     if (result.resultCode == Activity.RESULT_CANCELED) {
-      invoke.reject("已取消选择保存目录")
+      invoke.resolve(JSObject())
       return
     }
     if (result.resultCode != Activity.RESULT_OK) {
@@ -354,10 +357,14 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     try {
       val takeFlags =
         data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-      activity.contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+      if (invoke.parseArgs(PickDirectoryArgs::class.java).persist) {
+        activity.contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+      }
+      val directory = JSObject()
+      directory.put("tree_uri", treeUri.toString())
+      directory.put("display_name", displayName(treeUri))
       val response = JSObject()
-      response.put("tree_uri", treeUri.toString())
-      response.put("display_name", displayName(treeUri))
+      response.put("directory", directory)
       invoke.resolve(response)
     } catch (error: Exception) {
       invoke.reject(diagnosticError(error, "无法保存目录访问权限"))

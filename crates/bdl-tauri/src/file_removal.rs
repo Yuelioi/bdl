@@ -261,14 +261,37 @@ fn stamp(path: &Path) -> BdlResult<Option<FileStamp>> {
     }))
 }
 
+#[derive(Debug, Default, Serialize)]
+pub struct CleanupResult {
+    pub removed_files: usize,
+    pub removed_bytes: u64,
+    pub unverified_exports: usize,
+}
+
+impl CleanupResult {
+    fn remove(&mut self, file: &LocalFile) -> BdlResult<()> {
+        if delete_file(file)? {
+            self.removed_files += 1;
+            self.removed_bytes += file.stamp.size;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.removed_files += other.removed_files;
+        self.removed_bytes += other.removed_bytes;
+        self.unverified_exports += other.unverified_exports;
+    }
+}
+
 /// Validate the entire cache tree before deleting anything. File deletion uses
 /// the same identity and ancestor checks as task removal.
-pub(crate) fn clear_cache_directory(root: &Path) -> BdlResult<usize> {
+pub(crate) fn clear_cache_directory(root: &Path) -> BdlResult<CleanupResult> {
     let root = absolute(root)?;
     let (files, directories) = scan_cache_tree(&root)?;
-    let mut removed = 0;
+    let mut removed = CleanupResult::default();
     for file in files {
-        removed += usize::from(delete_file(&file)?);
+        removed.remove(&file)?;
     }
     for directory in directories.into_iter().rev().filter(|path| path != &root) {
         validate_ancestors(&directory)?;
@@ -1082,7 +1105,7 @@ impl AppState {
         }
         self.save_preview(plan)
     }
-    pub(crate) fn cleanup_temp_files(&self, token: &str) -> BdlResult<usize> {
+    pub(crate) fn cleanup_temp_files(&self, token: &str) -> BdlResult<CleanupResult> {
         let plan = self.consume_preview(token)?;
         if !plan.task_ids.is_empty() {
             return Err(error("确认类型不匹配。"));
@@ -1106,9 +1129,9 @@ impl AppState {
                 return Err(error("临时文件已变化，请重新预览后清理。"));
             }
         }
-        let mut removed = 0;
+        let mut removed = CleanupResult::default();
         for file in candidates {
-            removed += usize::from(delete_file(file)?);
+            removed.remove(file)?;
         }
         Ok(removed)
     }
@@ -1371,7 +1394,10 @@ mod tests {
         fn document_sha256(&self, _: &str, uri: &str) -> BdlResult<Option<String>> {
             Ok(self.hashes.lock().unwrap().get(uri).cloned())
         }
-        fn pick_document_tree(&self) -> BdlResult<bdl_core::settings::DocumentTreeDirectory> {
+        fn pick_document_tree(
+            &self,
+            _: bool,
+        ) -> BdlResult<Option<bdl_core::settings::DocumentTreeDirectory>> {
             Err(error("unused"))
         }
         fn write_clipboard_text(&self, _: &str) -> BdlResult<()> {
@@ -1599,8 +1625,9 @@ mod tests {
             fixture
                 .state
                 .clean_completed_export(&completed.id, Some(&path))
-                .unwrap(),
-            1
+                .unwrap()
+                .removed_bytes,
+            3
         );
         assert!(!path.exists());
         fs::write(&path, b"abc").unwrap();
@@ -1625,15 +1652,50 @@ mod tests {
             })
             .unwrap();
         fs::write(&path, b"xyz").unwrap();
-        assert_eq!(fixture.state.clean_export_cache().unwrap(), 0);
+        assert_eq!(
+            fixture
+                .state
+                .clean_export_cache(None)
+                .unwrap()
+                .unverified_exports,
+            1
+        );
         assert_eq!(fs::read(&path).unwrap(), b"xyz");
         fs::write(&path, b"abc").unwrap();
         completed.status = TaskStatus::Paused;
         fixture.insert(vec![completed]);
-        assert_eq!(fixture.state.clean_export_cache().unwrap(), 0);
+        assert_eq!(
+            fixture
+                .state
+                .clean_export_cache(None)
+                .unwrap()
+                .unverified_exports,
+            0
+        );
         assert!(path.exists());
         fixture.insert(vec![]);
-        assert_eq!(fixture.state.clean_export_cache().unwrap(), 1);
+        fixture
+            .state
+            .edit_settings(|s| {
+                s.document_tree_output = None;
+                Ok(())
+            })
+            .unwrap();
+        let pending = fixture.state.clean_export_cache(None).unwrap();
+        assert_eq!((pending.removed_bytes, pending.unverified_exports), (0, 1));
+        let cleaned = fixture
+            .state
+            .clean_export_cache(Some("content://fixture/tree/root"))
+            .unwrap();
+        assert_eq!((cleaned.removed_bytes, cleaned.unverified_exports), (3, 0));
+        assert!(
+            fixture
+                .state
+                .settings()
+                .unwrap()
+                .document_tree_output
+                .is_none()
+        );
         assert!(!batch.exists());
         assert!(backend.files.lock().unwrap().contains_key(uri));
     }
@@ -1730,7 +1792,8 @@ mod tests {
         fs::create_dir_all(cache.join("child")).unwrap();
         write(&cache.join("one"));
         write(&cache.join("child/two"));
-        assert_eq!(clear_cache_directory(&cache).unwrap(), 2);
+        let cleaned = clear_cache_directory(&cache).unwrap();
+        assert_eq!((cleaned.removed_files, cleaned.removed_bytes), (2, 30));
         assert!(cache.exists());
         assert!(!cache.join("child").exists());
         let cleanup = fixture.root.clone();
@@ -1972,8 +2035,12 @@ mod tests {
         let preview = fixture.state.preview_temp_cleanup().unwrap();
         assert_eq!(preview.file_count, names.len());
         assert_eq!(
-            fixture.state.cleanup_temp_files(&preview.token).unwrap(),
-            names.len()
+            fixture
+                .state
+                .cleanup_temp_files(&preview.token)
+                .unwrap()
+                .removed_bytes,
+            preview.total_bytes
         );
         assert!(unrelated.exists());
         assert!(temporary_paths(&task).iter().all(|p| p.exists()));
@@ -1987,7 +2054,14 @@ mod tests {
         let preview = fixture.state.preview_temp_cleanup().unwrap();
         assert_eq!(preview.file_count, 1);
         fixture.insert(vec![task.clone()]);
-        assert_eq!(fixture.state.cleanup_temp_files(&preview.token).unwrap(), 0);
+        assert_eq!(
+            fixture
+                .state
+                .cleanup_temp_files(&preview.token)
+                .unwrap()
+                .removed_bytes,
+            0
+        );
         assert!(task.resources[0].temp_path.exists());
         fixture.insert(vec![]);
         let preview = fixture.state.preview_temp_cleanup().unwrap();

@@ -5,8 +5,6 @@ import type { DocumentTreeDirectory, EnvironmentHealthSnapshot, SettingsSnapshot
 import {
   environmentCreateDownloadDirectory,
   environmentHealth,
-  maintenanceCleanupCache,
-  maintenanceCleanupTemp,
   mobilePickExportDirectory,
   settingsGet,
   settingsUpdate,
@@ -418,7 +416,9 @@ export const useSettingsStore = defineStore('settings', {
     async chooseDocumentTreeOutput(): Promise<boolean> {
       const ui = useUiStore()
       try {
-        this.draft.document_tree_output = await mobilePickExportDirectory()
+        const directory = await mobilePickExportDirectory()
+        if (!directory) return false
+        this.draft.document_tree_output = directory
         return true
       } catch (error) {
         this.error = errorMessage(error)
@@ -490,15 +490,6 @@ export const useSettingsStore = defineStore('settings', {
         ui.pushToast(this.error, 'danger')
       }
     },
-    async cleanupCache() {
-      const ui = useUiStore()
-      try {
-        const result = await maintenanceCleanupCache()
-        this.setNotice(`已清理缓存 ${result.removed_files} 个文件`, 'success')
-      } catch (error) {
-        ui.pushToast(errorMessage(error), 'danger')
-      }
-    },
     async checkEnvironment(overrides: EnvironmentCheckOverrides = {}): Promise<EnvironmentHealthSnapshot | null> {
       const ui = useUiStore()
       const checkId = ++this.environmentCheckId
@@ -560,10 +551,6 @@ export const useSettingsStore = defineStore('settings', {
           this.environmentChecking = false
         }
       }
-    },
-    async cleanupTemp(token: string) {
-      const result = await maintenanceCleanupTemp(token)
-      this.setNotice(`已清理临时文件 ${result.removed_files} 个`, 'success')
     },
     resetDraft() {
       this.draft = cloneSettings(this.saved)

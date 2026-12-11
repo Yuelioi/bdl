@@ -25,14 +25,17 @@ export function useFileRemoval(
     errorDetails.value = failure instanceof BdlCommandError
       ? redactDiagnosticMessage(`错误码: ${failure.problem?.code ?? failure.code}\n${failure.problem ? `追踪编号: ${failure.problem.traceId}\n` : ''}${failure.detail ?? ''}`) : '';
   };
-  watch(open, (value) => { if (!value) { generation++; if (!executing.value) busy.value = false; } });
-  const refresh = async () => {
-    const current = ++generation;
-    busy.value = true;
+  const resetFeedback = () => {
     error.value = '';
     errorDetails.value = '';
     copied.value = false;
     copyNotice.value = '';
+  };
+  watch(open, (value) => { if (!value) { generation++; if (!executing.value) busy.value = false; } });
+  const refresh = async () => {
+    const current = ++generation;
+    busy.value = true;
+    resetFeedback();
     canConfirm.value = false;
     try {
       const result = await previewFiles(ids);
@@ -53,15 +56,19 @@ export function useFileRemoval(
     open.value = true;
     void refresh();
   };
+  const reviewTemp = (result: RemovalPreview) => {
+    if (kind !== 'temp' || busy.value || !result.file_count) return;
+    resetFeedback();
+    preview.value = result;
+    canConfirm.value = true;
+    open.value = true;
+  };
   const confirm = async () => {
     if (!preview.value || !canConfirm.value || busy.value) return;
     busy.value = true;
     canConfirm.value = false;
     executing.value = true;
-    error.value = '';
-    errorDetails.value = '';
-    copied.value = false;
-    copyNotice.value = '';
+    resetFeedback();
     try {
       await execute(preview.value.token);
       open.value = false;
@@ -78,7 +85,7 @@ export function useFileRemoval(
       copied.value = true;
     } catch { copied.value = false; copyNotice.value = '复制失败，请重试'; }
   };
-  return { kind, open, busy, executing, preview, error, errorDetails, copied, copyNotice, copyError, canConfirm, show, refresh, confirm };
+  return { kind, open, busy, executing, preview, error, errorDetails, copied, copyNotice, copyError, canConfirm, show, reviewTemp, refresh, confirm };
 }
 export type FileRemovalController = ReturnType<typeof useFileRemoval>;
 import { writeClipboardText } from '../../utils/clipboard';
