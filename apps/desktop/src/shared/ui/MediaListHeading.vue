@@ -19,11 +19,31 @@ withDefaults(defineProps<{ title?: string; icon?: string; viewScope?: MediaListS
 </template>
 
 <style scoped>
+.detail-list-heading {
+  container: media-heading / inline-size;
+}
+
+.detail-list-heading h3 {
+  flex: none;
+}
+
 .list-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-8);
+}
+
+@container media-heading (max-width: 21rem) {
+  .list-tools {
+    gap: var(--space-4);
+  }
+}
+
+@container media-heading (max-width: 18rem) {
+  h3 .iconify {
+    display: none;
+  }
 }
 </style>

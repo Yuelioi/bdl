@@ -60,6 +60,26 @@
   }
 }
 
+@supports not (color: color-mix(in srgb, #000, #fff)) {
+  .bdl-dialog-overlay {
+    background: rgb(0 0 0 / 35%);
+  }
+
+  .bdl-sheet-overlay {
+    background: rgb(0 0 0 / 40%);
+  }
+
+  :root[data-theme='dark'] :is(.bdl-dialog-overlay, .bdl-sheet-overlay) {
+    background: rgb(0 0 0 / 60%);
+  }
+}
+
+@supports not (translate: 1px) {
+  [role='switch'][aria-checked='true'] > [data-slot='thumb'] {
+    transform: translateX(100%);
+  }
+}
+
 .bdl-field {
   background: var(--color-surface);
   color: var(--color-text);

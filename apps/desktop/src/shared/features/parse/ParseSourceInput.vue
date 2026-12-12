@@ -124,8 +124,8 @@ const paste = (event: ClipboardEvent) => {
   align-items: center;
   column-gap: 1rem;
   min-height: 8rem;
-  padding: 1.5rem clamp(1rem, 4cqi, 2rem);
-  padding-inline-end: clamp(8rem, 25cqi, 13rem);
+  padding: 1.5rem clamp(1rem, 4%, 2rem);
+  padding-inline-end: clamp(8rem, 25%, 13rem);
   border-bottom: 1px solid var(--workspace-edge);
   background: linear-gradient(110deg, var(--detail-surface), var(--color-accent-faint));
 }
@@ -141,8 +141,8 @@ const paste = (event: ClipboardEvent) => {
 .parse-entry-heading::after {
   content: '';
   position: absolute;
-  inset: 0.5rem clamp(0.75rem, 3cqi, 2rem) 0.5rem auto;
-  width: clamp(6rem, 21cqi, 10.5rem);
+  inset: 0.5rem clamp(0.75rem, 3%, 2rem) 0.5rem auto;
+  width: clamp(6rem, 21%, 10.5rem);
   background: url('../../../assets/2233/home.webp') right center / contain no-repeat;
   pointer-events: none;
 }
@@ -169,7 +169,7 @@ const paste = (event: ClipboardEvent) => {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  margin: 0 clamp(1rem, 4cqi, 2rem);
+  margin: 0 clamp(1rem, 4%, 2rem);
   padding-block: 0.875rem;
   border-top: 1px solid var(--workspace-edge);
   color: var(--workspace-muted);
@@ -214,6 +214,7 @@ const paste = (event: ClipboardEvent) => {
 }
 
 .parse-entry-heading h2 {
+  font-size: 1.375rem;
   font-size: clamp(1.375rem, 3.5cqi, 1.75rem);
   font-weight: 650;
   line-height: 1.25;
@@ -227,7 +228,7 @@ const paste = (event: ClipboardEvent) => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  padding: clamp(1rem, 4cqi, 2rem);
+  padding: clamp(1rem, 4%, 2rem);
   gap: 1rem 0.625rem;
 }
 
@@ -285,6 +286,35 @@ const paste = (event: ClipboardEvent) => {
 
   .source-submit {
     padding-inline: 0.75rem;
+  }
+}
+
+@supports not (container-type: inline-size) {
+  @media (width <= 28rem) {
+    .parse-entry-heading {
+      min-height: 6.25rem;
+      padding: 1rem calc(28% + 1.5rem) 1rem 1rem;
+      column-gap: 0.625rem;
+    }
+
+    .parse-entry-heading::after {
+      width: 28%;
+    }
+
+    .entry-symbol {
+      grid-row: 1;
+      width: 2.125rem;
+      height: 2.125rem;
+      font-size: 1.25rem;
+    }
+
+    .parse-entry-heading p {
+      grid-column: 1 / -1;
+    }
+
+    .source-submit {
+      padding-inline: 0.75rem;
+    }
   }
 }
 

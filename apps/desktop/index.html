@@ -5,17 +5,226 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f1f5f2" />
     <script>
-      (() => {
-        const theme = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      (function () {
+        var theme = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
         document.documentElement.dataset.theme = theme
         document.documentElement.classList.toggle('dark', theme === 'dark')
         document.documentElement.style.colorScheme = theme
       })()
     </script>
+    <style>
+      /* The main stylesheet may be unavailable when this panel is needed. */
+      #startup-error:not([hidden]) {
+        --card: #fff;
+        --edge: #e6e5ec;
+        --tint: #f7f7fa;
+        --muted: #656473;
+        --rose: #bf4266;
+        --on-pink: #fff;
+        --blush: #fff1f5;
+        --sky: #eaf1ff;
+        display: flex;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        overflow: auto;
+        background: linear-gradient(145deg, var(--sky), var(--tint) 52%, var(--blush));
+        color: #23232c;
+        font: 14px/1.6 system-ui, sans-serif;
+      }
+      :root.dark #startup-error {
+        --card: #22222e;
+        --edge: #393947;
+        --tint: #191923;
+        --muted: #b6b6c7;
+        --rose: #ff91b4;
+        --on-pink: #321520;
+        --blush: #412638;
+        --sky: #232b42;
+        color: #f4f4fa;
+      }
+      #startup-error:not([hidden]) + #app { display: none; }
+      #startup-error article {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 434px;
+        margin: auto;
+        padding: 16px;
+        padding-top: calc(16px + env(safe-area-inset-top));
+        padding-bottom: calc(16px + env(safe-area-inset-bottom));
+      }
+      #startup-error .startup-card {
+        background: var(--card);
+        border: 1px solid var(--edge);
+        border-radius: 20px;
+        overflow: hidden;
+        box-shadow: 0 12px 36px #2422430d;
+      }
+      #startup-error header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 18px;
+        background: linear-gradient(110deg, var(--blush), var(--sky));
+      }
+      #startup-error header::after {
+        content: '';
+        width: 36%;
+        height: 68px;
+        background: url('/src/assets/2233/home.webp') right center / contain no-repeat;
+      }
+      #startup-error h1 { margin: 0; font-size: 18px; font-weight: 650; }
+      #startup-error p { margin: 14px 18px; color: var(--muted); }
+      #startup-error dl {
+        margin: 0 16px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: var(--tint);
+        font-size: 13px;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      #startup-error dl div { display: flex; padding: 4px 0; }
+      #startup-error dt { flex: none; margin-right: 12px; color: var(--muted); }
+      #startup-error dd { margin: 0 0 0 auto; text-align: right; overflow-wrap: anywhere; }
+      #startup-error #startup-stage { color: var(--rose); font-weight: 600; }
+      #startup-error footer { display: flex; padding: 16px; }
+      #startup-error button {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 48px;
+        padding: 0 6px;
+        flex: 1;
+        border: 1px solid var(--edge);
+        border-radius: 24px;
+        color: inherit;
+        background: var(--card);
+        font: inherit;
+        font-weight: 550;
+        cursor: pointer;
+      }
+      #startup-error button:active { opacity: .75; }
+      #startup-error button:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
+      #startup-error svg { width: 18px; height: 18px; margin-right: 6px; flex: none; }
+      #startup-error #startup-copy { flex: 1.2; margin-right: 10px; }
+      #startup-error #startup-retry { background: #fb7299; color: var(--on-pink); border-color: transparent; }
+    </style>
     <title>BDL</title>
   </head>
   <body>
+    <section id="startup-error" hidden aria-labelledby="startup-title">
+      <article>
+        <div class="startup-card">
+          <header><h1 id="startup-title">BDL 未能启动</h1></header>
+          <p id="startup-hint">请先重新加载。若问题仍在，请复制错误信息反馈。</p>
+          <dl id="startup-details">
+            <div><dt>失败阶段</dt><dd id="startup-stage">加载界面资源</dd></div>
+          </dl>
+          <footer>
+            <button type="button" id="startup-copy">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>
+              </svg>
+              <span aria-live="polite">复制错误信息</span>
+            </button>
+            <button type="button" id="startup-retry">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/>
+              </svg>
+              重新加载
+            </button>
+          </footer>
+        </div>
+      </article>
+    </section>
     <div id="app" class="isolate"></div>
+    <script>
+      // Classic script: the bundle itself may fail to parse. Never record exception
+      // messages, stacks, resource URLs or the full user agent.
+      (function () {
+        var failure = ''
+        function capture(event) {
+          if (event.target && event.target.tagName === 'SCRIPT') failure = '脚本加载失败'
+          var name = event.error && event.error.name
+          if (typeof name === 'string' && /^(Syntax|Type|Reference|Range|URI|Eval)?Error$/.test(name)) {
+            failure = name
+            if (event.lineno) failure += ' (' + event.lineno + ':' + event.colno + ')'
+          }
+        }
+        window.addEventListener('error', capture, true)
+        document.addEventListener('DOMContentLoaded', function () {
+          window.removeEventListener('error', capture, true)
+          var panel = document.getElementById('startup-error')
+          if (!panel) return
+
+          panel.hidden = false
+          document.getElementById('startup-retry').onclick = function () { location.reload() }
+          var android = /Android/i.test(navigator.userAgent)
+          if (android) {
+            document.getElementById('startup-hint').textContent =
+              '请先重新加载。若仍无法启动，请尝试更新 Android 系统 WebView，或复制错误信息反馈给开发者。'
+          }
+
+          var details = document.getElementById('startup-details')
+          var report = ['BDL 启动失败', '失败阶段：' + document.getElementById('startup-stage').textContent]
+          function detail(label, value) {
+            if (!value) return
+            var row = document.createElement('div')
+            var key = document.createElement('dt')
+            var field = document.createElement('dd')
+            key.textContent = label
+            field.textContent = value
+            row.appendChild(key)
+            row.appendChild(field)
+            details.appendChild(row)
+            report.push(label + '：' + value)
+          }
+          detail('错误类型', failure)
+
+          var native = window.__TAURI_INTERNALS__
+          var copy = document.getElementById('startup-copy')
+          var status = copy.querySelector('span')
+          function showEnvironment(info) {
+            copy.disabled = false
+            if (info.app_version) detail('应用版本', 'BDL ' + info.app_version + ' · ' + info.arch)
+            detail('设备型号', info.model)
+            if (android) {
+              if (info.os_version) detail('系统', 'Android ' + info.os_version + ' (API ' + info.android_sdk + ')')
+              var engine = /Chrome\/(\d+)/.exec(navigator.userAgent)
+              detail('WebView', info.webview_version || (engine && engine[1]))
+            } else {
+              detail('系统', info.os)
+            }
+          }
+          function copyFailed() {
+            status.textContent = '复制失败'
+            copy.disabled = false
+          }
+          copy.onclick = function () {
+            if (android && !native) return copyFailed()
+            copy.disabled = true
+            var text = report.join('\n')
+            try {
+              var write = native
+                ? native.invoke(android ? 'mobile_write_clipboard_text' : 'desktop_write_clipboard_text', { text: text })
+                : navigator.clipboard.writeText(text)
+              write.then(function () {
+                status.textContent = '已复制'
+                copy.disabled = false
+              }, copyFailed)
+            } catch (_) { copyFailed() }
+          }
+          if (!native) return showEnvironment({})
+          copy.disabled = true
+          try {
+            native.invoke('startup_environment').then(showEnvironment, function () { showEnvironment({}) })
+          } catch (_) { showEnvironment({}) }
+        })
+      })()
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

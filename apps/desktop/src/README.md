@@ -1,5 +1,8 @@
 # Frontend ownership
 
+- `index.html` owns the startup error panel. It runs without Vue, bundled styles or IPC. The entry module updates the failure stage and removes the panel after a successful synchronous mount. Keep the initial mount independent of asynchronous settings, login and queue calls.
+- Android builds target Chromium 99. To preview the same JS and CSS, set `TAURI_ENV_PLATFORM=android` for `pnpm build`. Vite does not polyfill runtime APIs. Keep essential grid and viewport rules usable without container units, `:has()` or dynamic viewport units. Use `@supports` to separate incompatible values when CSS minification would discard a declaration. Verify the production assets in an older WebView.
+- Only the failure panel calls `startup_environment`. The report includes the stage, recognized error type and position, app version, architecture, system, Android model and WebView version when available. The Android Chromium major can be read from the user agent. Copy only the displayed fields on request using the native clipboard. Never collect exception messages, stacks, URLs or the full user agent.
 - `app/AppShell.vue` and `app/AppShell.css` own the shared title bar, account menu and navigation. `app/pages/` owns the page templates. `app/CompactLayout.css` adapts short windows on both platforms.
 - `desktop/components/` contains settings controls including desktop integrations. `mobile/` owns Android Back, portrait Personal navigation and mobile sheets.
 - `app/AppWorkspace.vue`: selects the platform's lazy page map; only one version mounts.

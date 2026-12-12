@@ -111,7 +111,13 @@ watch(
 }
 
 .page-step .pagination-disc {
-  --page-diameter: min(1.625rem, 94cqi);
+  --page-diameter: min(1.625rem, var(--page-fit, 1.625rem));
+}
+
+@supports (width: 1cqi) {
+  .page-step .pagination-disc {
+    --page-fit: 94cqi;
+  }
 }
 
 .page-step:disabled {

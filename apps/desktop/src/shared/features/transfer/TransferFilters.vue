@@ -19,7 +19,7 @@ const sortItems = computed(() => transferSortOptions.value.map(option => ({
 </script>
 
 <template>
-  <FilterTabs v-model="queueFilter" :tabs="tabs" :header-tools="!hidden" show-counts rounded>
+  <FilterTabs v-model="queueFilter" :tabs="tabs" :header-tab="hidden ? undefined : 'transfer'" show-counts rounded>
     <FilterSearch ref="search" v-model="taskSearch" :label="queue.activeFilter === 'completed' ? '搜索已完成任务' : '搜索任务'" />
     <UDropdownMenu :items="sortItems" :content="{ align: 'end' }">
       <button type="button" class="filter-tool-button" aria-label="排序" title="排序">

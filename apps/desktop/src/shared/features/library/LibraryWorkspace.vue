@@ -88,7 +88,7 @@ defineExpose({ back });
         v-if="!detailFolder && account.profile.logged_in"
         v-model="categoryFilter"
         :tabs="categoryTabs"
-        :header-tools="ui.activeTab === 'library'"
+        header-tab="library"
         rounded
       >
         <MediaListViewSwitch scope="library" />

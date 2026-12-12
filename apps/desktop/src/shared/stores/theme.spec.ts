@@ -46,38 +46,28 @@ describe('theme preference', () => {
   })
 
   it('reacts to operating-system changes while following the system', () => {
-    let listener: ((event: MediaQueryListEvent) => void) | undefined
-    vi.stubGlobal('matchMedia', vi.fn(() => ({
-      matches: true,
-      addEventListener: (_type: string, callback: (event: MediaQueryListEvent) => void) => {
-        listener = callback
-      },
-    })))
+    const query = { matches: true, onchange: null } as MediaQueryList
+    vi.stubGlobal('matchMedia', () => query)
     const theme = useThemeStore()
 
     theme.initialize()
-    listener?.({ matches: false } as MediaQueryListEvent)
+    expect(theme.effectiveTheme).toBe('dark')
+    query.onchange?.({ matches: false } as MediaQueryListEvent)
 
     expect(theme.effectiveTheme).toBe('light')
     expect(document.documentElement.dataset.theme).toBe('light')
   })
 
   it('removes the operating-system listener when disposed', () => {
-    const removeEventListener = vi.fn()
-    const listener = vi.fn()
-    vi.stubGlobal('matchMedia', vi.fn(() => ({
-      matches: false,
-      addEventListener: (_type: string, callback: (event: MediaQueryListEvent) => void) => {
-        listener.mockImplementation(callback)
-      },
-      removeEventListener,
-    })))
+    const query = { matches: false, onchange: null } as MediaQueryList
+    vi.stubGlobal('matchMedia', () => query)
     const theme = useThemeStore()
 
     theme.initialize()
     theme.dispose()
 
-    expect(removeEventListener).toHaveBeenCalledWith('change', expect.any(Function))
+    query.onchange?.({ matches: true } as MediaQueryListEvent)
+    expect(theme.effectiveTheme).toBe('light')
     expect(theme.initialized).toBe(false)
   })
 })

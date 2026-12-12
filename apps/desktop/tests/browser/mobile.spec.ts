@@ -297,11 +297,6 @@ test.describe('populated Android interactions', () => {
     await firstTask.getByRole('button', { name: /^进入 / }).click();
     await expect(page.getByRole('region', { name: '任务详情' })).toBeVisible();
     await page.getByRole('button', { name: '返回传输' }).click();
-    await page.getByRole('button', { name: '排序', exact: true }).click();
-    await page.getByRole('menuitemcheckbox', { name: '名称（升序）' }).click();
-    await page.getByRole('button', { name: '排序', exact: true }).click();
-    await expect(page.getByRole('menuitemcheckbox', { name: '名称（升序）' })).toBeChecked();
-    await page.keyboard.press('Escape');
     // Exercise virtualization with both row sizes, including its final window.
     const tasks = page.getByRole('list', { name: '传输任务' });
     for (const viewport of [
@@ -321,6 +316,9 @@ test.describe('populated Android interactions', () => {
     }
     await nav.getByRole('button', { name: '我的' }).click();
 
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(nav.getByRole('button', { name: '设置', exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: '速度与续传', exact: true }).click();
     await expect(page.getByRole('combobox', { name: '下载总限速', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '返回我的', exact: true }).click();
@@ -336,6 +334,16 @@ test.describe('populated Android interactions', () => {
     await nav.getByRole('button', { name: /传输/ }).click();
     await expect(page.getByRole('list', { name: '传输任务' })).toBeVisible();
 
+    // A cached settings page must not intercept toolbar taps after rotation.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(nav.getByRole('button', { name: '设置', exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(nav.getByRole('button', { name: '我的' })).toBeVisible();
+    await page.getByRole('button', { name: '排序', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: '名称（升序）' }).click();
+    await page.getByRole('button', { name: '排序', exact: true }).click();
+    await expect(page.getByRole('menuitemcheckbox', { name: '名称（升序）' })).toBeChecked();
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 });

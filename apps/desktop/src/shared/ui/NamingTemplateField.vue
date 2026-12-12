@@ -160,7 +160,7 @@ const insertVariable = async (name: string) => {
 
 .naming-variable-menu {
   width: min(27.5rem, calc(100vw - 2rem));
-  max-height: min(26.25rem, calc(100dvh - 6rem));
+  max-height: min(26.25rem, calc(var(--bdl-viewport-height) - 6rem));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: var(--space-8);

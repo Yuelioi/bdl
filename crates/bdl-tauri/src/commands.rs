@@ -1780,6 +1780,34 @@ pub async fn maintenance_cleanup_temp(
         .map_err(Into::into)
 }
 
+#[derive(serde::Serialize)]
+pub struct StartupEnvironment {
+    app_version: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    model: Option<String>,
+    #[serde(flatten)]
+    device: crate::task_execution::DeviceEnvironment,
+}
+
+// The entry page can fail before settings or the rest of the application load.
+#[tauri::command]
+pub async fn startup_environment(state: State<'_, AppState>) -> CommandResult<StartupEnvironment> {
+    let backend = state.task_execution();
+    let mut device = tauri::async_runtime::spawn_blocking(move || backend.device_environment())
+        .await
+        .map_err(|error| BdlError::Platform {
+            message: format!("读取设备信息失败：{error}"),
+        })??;
+    Ok(StartupEnvironment {
+        app_version: crate::version(),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        model: device.model.take(),
+        device,
+    })
+}
+
 #[tauri::command]
 pub async fn diagnostics_environment(
     state: State<'_, AppState>,

@@ -270,14 +270,15 @@
 
 .short-landscape .nav-list {
   gap: 0.1875rem;
+  padding-inline: 0;
 }
 
 .short-landscape .nav-item {
   grid-template-columns: 0.875rem minmax(0, 1fr) auto;
   justify-items: start;
-  gap: 0.3125rem;
+  gap: 0.125rem;
   min-height: 1.875rem;
-  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+  padding: 0.25rem 0.125rem 0.25rem 0.5rem;
   border-radius: 0.5rem;
 }
 
@@ -295,6 +296,7 @@
   --badge-font: 0.5625rem;
 
   position: static;
+  padding-inline: 0.125rem;
 }
 
 .short-landscape .titlebar-actions :deep(.account-button) {
@@ -335,6 +337,14 @@
 .mobile-header:has(.settings-heading) .titlebar-brand,
 .mobile-header:has(.filter-search-box) .titlebar-brand strong {
   display: none;
+}
+
+@supports not selector(:has(*)) {
+  @media (max-width: 22rem) {
+    .mobile-header .titlebar-brand strong {
+      display: none;
+    }
+  }
 }
 
 .bottom-nav {

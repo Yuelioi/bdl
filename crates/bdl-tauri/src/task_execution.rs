@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DeviceEnvironment {
+    // Only the user-triggered startup report includes the model, not general logs.
+    #[serde(skip_serializing)]
+    pub model: Option<String>,
     pub os_version: Option<String>,
     pub android_sdk: Option<u32>,
     pub webview_version: Option<String>,

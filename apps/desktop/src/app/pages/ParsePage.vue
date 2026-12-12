@@ -105,7 +105,7 @@ watch(activeStage, (stage) => {
 }
 
 .mobile-parse-page .parse-panel-entry {
-  padding: clamp(1.5rem, 7dvh, 5rem) 0 0;
+  padding: clamp(1.5rem, var(--bdl-viewport-height) * 0.07, 5rem) 0 0;
 }
 
 .short-landscape .mobile-parse-page .parse-panel-entry {

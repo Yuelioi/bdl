@@ -97,12 +97,13 @@ const parsingDirectory = computed(
     props.source && hasMultipleCollectionSections(props.source) && parse.pacedParsingBySource[props.source.source.id],
 );
 const singleCard = computed(() => isSingleVideo(props.source));
+const hasSummary = computed(() => !singleCard.value && Boolean(props.source || props.folder));
 </script>
 <template>
-  <div class="source-detail-layout" :class="{ 'single-card-layout': singleCard }">
+  <div class="source-detail-layout" :class="{ 'single-card-layout': singleCard, 'has-summary': hasSummary }">
     <slot name="toolbar" />
     <section
-      v-if="!singleCard && (source || folder)"
+      v-if="hasSummary"
       class="detail-card collection-summary workspace-surface"
     >
       <DetailArtwork v-if="type" class="detail-cover" :src="cover" sleeve="corner" :type="type" />
@@ -203,7 +204,7 @@ const singleCard = computed(() => isSingleVideo(props.source));
 .source-detail-layout
   .source-detail-content
   > :deep(:is(.sections-view, .media-results-card, .source-media-list)) {
-  min-height: clamp(7.5rem, 30dvh, 12rem);
+  min-height: clamp(7.5rem, var(--bdl-viewport-height) * 0.3, 12rem);
 }
 
 

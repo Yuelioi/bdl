@@ -5,8 +5,6 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.webkit.WebView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
@@ -42,6 +40,7 @@ class TaskExecutionPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun deviceEnvironment(invoke: Invoke) {
     val result = JSObject()
+    result.put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
     result.put("os_version", Build.VERSION.RELEASE)
     result.put("android_sdk", Build.VERSION.SDK_INT)
     val webViewVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -49,38 +48,6 @@ class TaskExecutionPlugin(private val activity: Activity) : Plugin(activity) {
     } else null
     result.put("webview_version", webViewVersion)
     invoke.resolve(result)
-  }
-
-  override fun load(webView: WebView) {
-    super.load(webView)
-    webView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-      syncSystemInsets(view as WebView)
-    }
-    webView.post {
-      syncSystemInsets(webView)
-    }
-  }
-
-  private fun syncSystemInsets(webView: WebView) {
-    val rootInsets = ViewCompat.getRootWindowInsets(webView) ?: return
-    val insets = rootInsets.getInsets(
-      WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-    )
-    val density = webView.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
-    val top = insets.top / density
-    val right = insets.right / density
-    val bottom = insets.bottom / density
-    val left = insets.left / density
-    val script = """
-      (() => {
-        const root = document.documentElement;
-        root.style.setProperty('--bdl-safe-area-top', '${top}px');
-        root.style.setProperty('--bdl-safe-area-right', '${right}px');
-        root.style.setProperty('--bdl-safe-area-bottom', '${bottom}px');
-        root.style.setProperty('--bdl-safe-area-left', '${left}px');
-      })();
-    """.trimIndent()
-    webView.evaluateJavascript(script, null)
   }
 
   @Command

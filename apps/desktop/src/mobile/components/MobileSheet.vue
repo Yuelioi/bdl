@@ -26,7 +26,7 @@ const railLayout = inject(mobileRailLayoutKey, ref(false));
     :title="title"
     :description="description"
     fullscreen
-    :ui="{ overlay: 'bg-black/40 dark:bg-black/60', content: 'bdl-mobile-sheet', header: 'min-w-0 px-4 pb-2 pt-0', body: 'min-h-0 overflow-y-auto p-3 pt-0 sm:p-3 sm:pt-0' }"
+    :ui="{ overlay: 'bdl-sheet-overlay bg-black/40 dark:bg-black/60', content: 'bdl-mobile-sheet', header: 'min-w-0 px-4 pb-2 pt-0', body: 'min-h-0 overflow-y-auto p-3 pt-0 sm:p-3 sm:pt-0' }"
   >
     <template #title><span class="sheet-grab" aria-hidden="true" @pointerdown="startDrag" @pointerup="endDrag" @pointercancel="startY = null"><i /></span>{{ title }}</template>
     <template #body
@@ -42,15 +42,9 @@ const railLayout = inject(mobileRailLayoutKey, ref(false));
   padding-top: 1.35rem;
   width: 100%;
   max-width: 100%;
-  max-height: 85vh;
+  max-height: calc(var(--bdl-viewport-height) * 0.85);
   border-radius: var(--workspace-radius) var(--workspace-radius) 0 0;
   padding-bottom: var(--bdl-layout-safe-area-bottom);
-}
-
-@supports (height: 100dvh) {
-  .bdl-mobile-sheet {
-    max-height: 85dvh;
-  }
 }
 
 .sheet-grab {

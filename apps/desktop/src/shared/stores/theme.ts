@@ -11,12 +11,7 @@ export const themeOptions = [
 
 import { useSettingsStore } from './settings'
 
-type SystemThemeSubscription = {
-  query: MediaQueryList
-  listener: (event: MediaQueryListEvent) => void
-}
-
-const systemThemeSubscriptions = new WeakMap<object, SystemThemeSubscription>()
+const systemThemeQueries = new WeakMap<object, MediaQueryList>()
 
 export const parseThemePreference = (value: string | null): ThemePreference => {
   return value === 'light' || value === 'dark' || value === 'system' ? value : 'system'
@@ -60,23 +55,20 @@ export const useThemeStore = defineStore('theme', {
       this.apply()
 
       if (systemThemeQuery) {
-        const systemThemeListener = (event: MediaQueryListEvent) => {
+        // Each store owns its own matchMedia result.
+        systemThemeQuery.onchange = (event) => {
           this.systemDark = event.matches
           if (this.preference === 'system') this.apply()
         }
-        systemThemeQuery.addEventListener('change', systemThemeListener)
-        systemThemeSubscriptions.set(this, {
-          query: systemThemeQuery,
-          listener: systemThemeListener,
-        })
+        systemThemeQueries.set(this, systemThemeQuery)
       }
       this.initialized = true
     },
     dispose() {
-      const subscription = systemThemeSubscriptions.get(this)
-      if (subscription) {
-        subscription.query.removeEventListener('change', subscription.listener)
-        systemThemeSubscriptions.delete(this)
+      const query = systemThemeQueries.get(this)
+      if (query) {
+        query.onchange = null
+        systemThemeQueries.delete(this)
       }
       this.initialized = false
     },

@@ -221,8 +221,15 @@ const preventNativeContextMenu = (event: MouseEvent) => {
   event.preventDefault()
 }
 
+const reportPageLoadFailure = () => {
+  ui.pushToast('页面资源加载失败，请重新打开 BDL。', 'danger')
+}
+
 onMounted(() => {
-  void initializeApp()
+  void initializeApp().catch(() => {
+    if (!appUnmounted) ui.pushToast('应用初始化未完成，请重新打开 BDL。', 'danger')
+  })
+  window.addEventListener('vite:preloadError', reportPageLoadFailure)
   window.addEventListener('keydown', handleAppShortcut)
   document.addEventListener('contextmenu', preventNativeContextMenu)
 })
@@ -230,6 +237,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   appUnmounted = true
   unlistenExternalSettings?.()
+  window.removeEventListener('vite:preloadError', reportPageLoadFailure)
   window.removeEventListener('keydown', handleAppShortcut)
   document.removeEventListener('contextmenu', preventNativeContextMenu)
   theme.dispose()

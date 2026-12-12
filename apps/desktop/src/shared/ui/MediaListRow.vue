@@ -162,6 +162,13 @@ function activate(event: MouseEvent) {
   cursor: pointer;
 }
 
+@supports not (width: 1cqi) {
+  .library-card {
+    grid-template-columns: min(clamp(5.75rem, 29%, 10rem), calc((var(--media-row-height) - 1.125rem) * 1.48)) minmax(0, 1fr);
+    gap: 0.65rem;
+  }
+}
+
 .library-card:hover {
   background: transparent;
 }
@@ -341,6 +348,12 @@ function activate(event: MouseEvent) {
   padding: 0.1875rem 2.5rem 0.1875rem 0.25rem;
   border-radius: inherit;
   min-height: 0;
+}
+
+@supports not (width: 1cqi) {
+  .compact-grid .library-card {
+    --compact-cover-width: clamp(4.5rem, 25%, 7rem);
+  }
 }
 
 .compact-grid .library-card :deep(.selection-mark.corner) {

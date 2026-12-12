@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import PhoneHeader from './PhoneHeader.vue';
+import type { AppTab } from '../stores/ui';
 import UiTabs, { type TabItem } from './Tabs.vue';
 
 const model = defineModel<string>({ required: true });
-defineProps<{ tabs: TabItem[]; rounded?: boolean; headerTools?: boolean; showCounts?: boolean }>();
+defineProps<{ tabs: TabItem[]; rounded?: boolean; headerTab?: AppTab; showCounts?: boolean }>();
 </script>
 <template>
   <div class="filter-bar" :class="{ 'workspace-surface workspace-tabs': rounded }">
     <UiTabs v-model="model" :tabs="tabs" embedded class="filter-tabs" :class="{ 'show-counts': showCounts }" />
-    <PhoneHeader v-if="$slots.default" :inline="!headerTools" v-slot="{ inHeader }">
-      <div class="filter-tools" :class="{ 'in-header': inHeader }"><slot /></div>
+    <PhoneHeader v-if="$slots.default" :tab="headerTab" v-slot="{ inHeader, visible }">
+      <div v-show="visible" class="filter-tools" :class="{ 'in-header': inHeader }"><slot /></div>
     </PhoneHeader>
   </div>
 </template>

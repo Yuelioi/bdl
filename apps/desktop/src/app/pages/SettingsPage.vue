@@ -62,11 +62,15 @@ const sectionModel = computed({
   get: () => ui.settingsSection,
   set: (section: DesktopSettingsSection) => {
     ui.settingsSection = section;
-    if (!supportsDesktopPaths) ui.mobileSettingsPath = [firstPage[section]];
+    if (!supportsDesktopPaths) {
+      ui.mobileSettingsPath = [firstPage[section]];
+      ui.mobilePersonalPage = 'settings';
+    }
   },
 });
 watch(phone, (portrait) => {
-  if (portrait && ui.mobilePersonalPage === 'home') {
+  // Rotating the personal home through the rail layout isn't a navigation.
+  if (portrait && ui.mobilePersonalPage === 'home' && (settingsFormChanged.value || settings.saving)) {
     ui.mobilePersonalPage = 'settings';
     ui.mobileSettingsPath = [firstPage[ui.settingsSection]];
   }
@@ -185,8 +189,8 @@ onActivated(focusRequestedSetting);
           <UiButton @click="confirmRestore">恢复默认</UiButton>
         </template>
       </UiDialog>
-      <PhoneHeader v-if="phone">
-        <div class="panel-heading settings-heading">
+      <PhoneHeader v-if="phone" tab="settings" v-slot="{ visible }">
+        <div v-show="visible" class="panel-heading settings-heading">
           <div class="settings-heading-copy">
             <button type="button" class="settings-back" :aria-label="backLabel" :title="backLabel" @click="goBack">
               <UIcon name="i-tabler-arrow-left" aria-hidden="true" />

@@ -4,10 +4,17 @@
 
 :root {
   --bdl-ui-scale: 1;
-  --bdl-layout-safe-area-top: var(--bdl-safe-area-top, env(safe-area-inset-top, 0rem));
-  --bdl-layout-safe-area-bottom: var(--bdl-safe-area-bottom, env(safe-area-inset-bottom, 0rem));
-  --bdl-layout-safe-area-left: var(--bdl-safe-area-left, env(safe-area-inset-left, 0rem));
-  --bdl-layout-safe-area-right: var(--bdl-safe-area-right, env(safe-area-inset-right, 0rem));
+  --bdl-viewport-height: 100vh;
+  --bdl-layout-safe-area-top: env(safe-area-inset-top, 0rem);
+  --bdl-layout-safe-area-bottom: env(safe-area-inset-bottom, 0rem);
+  --bdl-layout-safe-area-left: env(safe-area-inset-left, 0rem);
+  --bdl-layout-safe-area-right: env(safe-area-inset-right, 0rem);
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --bdl-viewport-height: 100dvh;
+  }
 }
 
 html,
@@ -172,16 +179,24 @@ select:focus-visible {
 }
 
 :root {
-  --workspace-edge: light-dark(#e2e4ef, #343441);
-  --workspace-muted: light-dark(#5c637c, #bcbccd);
-  --workspace-shadow: light-dark(rgb(65 68 113 / 6%), rgb(3 5 17 / 22%));
+  --workspace-edge: #e2e4ef;
+  --workspace-muted: #5c637c;
+  --workspace-shadow: rgb(65 68 113 / 6%);
+  --workspace-glow: #e9eefb;
+  --workspace-base: #f5f6fb;
   --workspace-panel: var(--detail-surface);
   --workspace-radius: 1.125rem;
   --workspace-elevation: 0 3px 12px var(--workspace-shadow);
-  --workspace-highlight: linear-gradient(110deg, light-dark(#fff3f7, #34212f), light-dark(#eff3ff, #252534));
+  --workspace-highlight: linear-gradient(110deg, #fff3f7, #eff3ff);
 }
 
 :root[data-theme='dark'] {
+  --workspace-edge: #343441;
+  --workspace-muted: #bcbccd;
+  --workspace-shadow: rgb(3 5 17 / 22%);
+  --workspace-glow: #1c1c29;
+  --workspace-base: #101018;
+  --workspace-highlight: linear-gradient(110deg, #34212f, #252534);
   --workspace-panel: var(--color-panel);
   --canvas-glow: ellipse at 0% 100%, #302331, transparent 30%;
   --workspace-elevation: 0 8px 24px rgb(3 5 17 / 24%), inset 0 1px rgb(210 220 255 / 4%);
@@ -190,8 +205,8 @@ select:focus-visible {
 .workspace-canvas,
 .bdl-mobile-sheet {
   background:
-    radial-gradient(ellipse at 95% 0%, light-dark(#e9eefb, #1c1c29), transparent 64%),
-    radial-gradient(var(--canvas-glow, ellipse at 2% 85%, #fff0f5, transparent 58%)), light-dark(#f5f6fb, #101018);
+    radial-gradient(ellipse at 95% 0%, var(--workspace-glow), transparent 64%),
+    radial-gradient(var(--canvas-glow, ellipse at 2% 85%, #fff0f5, transparent 58%)), var(--workspace-base);
 }
 
 .workspace-canvas > .page-grid {
@@ -277,6 +292,13 @@ button.workspace-nav-item[aria-current='page'] [data-nav-icon] {
   padding: clamp(1rem, 2.25cqi, 1.5rem);
 }
 
+@supports not (width: 1cqi) {
+  .workspace-canvas .detail-card.workspace-surface {
+    gap: 1rem;
+    padding: 1rem;
+  }
+}
+
 .workspace-canvas .detail-card > .detail-cover {
   width: 100%;
   height: auto;
@@ -297,6 +319,24 @@ button.workspace-nav-item[aria-current='page'] [data-nav-icon] {
 
 .workspace-canvas .detail-card.collection-summary > .detail-cover {
   aspect-ratio: 16 / 9;
+}
+
+@supports not (container-type: inline-size) {
+  @media (max-width: 34rem) {
+    .workspace-canvas .detail-card.workspace-surface {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .workspace-canvas .detail-card.collection-summary {
+      grid-template-columns: clamp(5rem, 26%, 7rem) minmax(0, 1fr);
+      gap: var(--space-10);
+      padding: var(--space-8);
+    }
+
+    .workspace-canvas .detail-card > .detail-cover {
+      aspect-ratio: 16 / 9;
+    }
+  }
 }
 
 @container detail-page (width < 34rem) {

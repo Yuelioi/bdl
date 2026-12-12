@@ -215,9 +215,9 @@ function finishSort() {
   >
     <template #tools>
       <UDropdownMenu :items="menu" :content="{ align: 'end' }">
-        <UiButton size="compact" variant="ghost" :disabled="disabled || busy" aria-label="排序" :title="sorts[sort]">
-          <UIcon name="i-tabler-arrows-sort" />{{ sort === 'original' ? '排序' : sorts[sort]
-          }}<UIcon name="i-tabler-chevron-down" />
+        <UiButton size="compact" variant="ghost" class="sort-trigger" :class="{ 'sort-active': sort !== 'original' }" :disabled="disabled || busy" aria-label="排序" :title="sorts[sort]">
+          <UIcon name="i-tabler-arrows-sort" />
+          <span class="sort-label">{{ sort === 'original' ? '排序' : sorts[sort] }}<UIcon name="i-tabler-chevron-down" /></span>
         </UiButton>
       </UDropdownMenu>
       <UiButton
@@ -277,6 +277,29 @@ function finishSort() {
 </template>
 
 <style scoped>
+.sort-label {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+}
+
+@container media-heading (max-width: 21rem) {
+  .ui-button.sort-trigger {
+    padding-inline: 0;
+    width: 2rem;
+    font-size: 1rem;
+  }
+
+  .sort-trigger.sort-active {
+    color: var(--color-accent-strong);
+    background: var(--color-accent-faint);
+  }
+
+  .sort-label {
+    display: none;
+  }
+}
+
 .ui-button.has-selection {
   color: var(--color-accent-strong);
   background: var(--color-accent-faint);

@@ -73,11 +73,10 @@ const modalUi = computed(() => ({
 <style>
 /* The scrollable modal nests content in its overlay, so grid centering needs no CSS translate. */
 .bdl-dialog-overlay {
-  --bdl-dialog-viewport-height: 100vh;
   --bdl-dialog-gap-top: max(1rem, var(--bdl-layout-safe-area-top));
   --bdl-dialog-gap-bottom: max(1rem, var(--bdl-layout-safe-area-bottom));
   --bdl-dialog-available-height: calc(
-    var(--bdl-dialog-viewport-height) - var(--bdl-dialog-gap-top) - var(--bdl-dialog-gap-bottom)
+    var(--bdl-viewport-height) - var(--bdl-dialog-gap-top) - var(--bdl-dialog-gap-bottom)
   );
 
   padding: var(--bdl-dialog-gap-top) max(1rem, var(--bdl-layout-safe-area-right)) var(--bdl-dialog-gap-bottom)
@@ -144,12 +143,6 @@ const modalUi = computed(() => ({
 .bdl-dialog-mobile-overlay .bdl-dialog-content {
   max-width: 100%;
   border-radius: var(--workspace-radius) var(--workspace-radius) 0 0;
-}
-
-@supports (height: 100dvh) {
-  .bdl-dialog-overlay {
-    --bdl-dialog-viewport-height: 100dvh;
-  }
 }
 </style>
 

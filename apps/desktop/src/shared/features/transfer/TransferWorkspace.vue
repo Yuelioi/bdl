@@ -175,7 +175,7 @@ defineExpose({ back });
           :style="{
             left: `${contextMenu.x}px`,
             top: `${contextMenu.y}px`,
-            maxHeight: `calc(100dvh - ${contextMenu.y}px - 8px)`,
+            maxHeight: `calc(var(--bdl-viewport-height) - ${contextMenu.y}px - 8px)`,
           }"
           @pointerdown.stop
         >

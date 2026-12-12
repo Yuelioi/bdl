@@ -12,7 +12,7 @@
   padding: 0.375rem 0.5rem;
 }
 
-.short-landscape .source-detail-layout:has(> .collection-summary) {
+.short-landscape .source-detail-layout.has-summary {
   display: grid;
   grid-template-columns: clamp(7.5rem, 25%, 11rem) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -34,7 +34,7 @@
   aspect-ratio: 16 / 9;
 }
 
-.short-landscape .source-detail-layout:has(> .collection-summary) > .source-detail-content {
+.short-landscape .source-detail-layout.has-summary > .source-detail-content {
   grid-column: 2;
   grid-row: 1 / -1;
 }
@@ -120,7 +120,7 @@ html.bdl-phone .short-landscape .selection-toggle .selection-mark {
 }
 
 .short-landscape .mobile-pagination .page-step .pagination-disc {
-  --page-diameter: min(1.25rem, 94cqi);
+  --page-diameter: min(1.25rem, var(--page-fit, 1.25rem));
 }
 
 /* A short window has room for one footer. Keep the pager and the task
@@ -179,6 +179,12 @@ html.bdl-phone .short-landscape .selection-toggle .selection-mark {
 
   gap: 0.375rem;
   padding: 0.125rem 1.875rem 0.125rem 0.1875rem;
+}
+
+@supports not (width: 1cqi) {
+  .short-landscape .compact-grid .media-list-row .library-card {
+    --compact-cover-width: min(26%, calc(var(--media-row-height) * 1.42));
+  }
 }
 
 .short-landscape .compact-grid .library-card .library-card-copy {

@@ -166,7 +166,7 @@ const showStatus = (view: TransferTaskView) => props.mode !== 'completed' || vie
               <UIcon name="i-tabler-external-link" aria-hidden="true" />
             </button>
           </div>
-          <div class="task-content">
+          <div class="task-content" :class="{ 'has-progress': !list && hasProgress(row.view) }">
             <h3 class="task-file-title">{{ row.view.displayTitle }}</h3>
             <div v-if="compact || list" class="task-meta">
               <span v-if="showStatus(row.view)">{{ row.view.statusLabel }}</span>
@@ -470,11 +470,22 @@ const showStatus = (view: TransferTaskView) => props.mode !== 'completed' || vie
   padding: 0.3125rem 0.5rem 0.3125rem 0.3125rem;
 }
 
+/* Separate the two declarations so CSS minification keeps the percentage tracks. */
+@supports not (width: 1cqi) {
+  .task-table-row {
+    grid-template-columns: clamp(5.5rem, 15%, 8rem) minmax(0, 1fr) auto;
+  }
+
+  .compact-tasks .task-table-row {
+    grid-template-columns: clamp(4.375rem, 26%, 5.5rem) minmax(0, 1fr) auto;
+  }
+}
+
 .compact-tasks .task-content {
   gap: 0.0625rem;
 }
 
-.compact-tasks .task-content:has(.task-progress) {
+.compact-tasks .task-content.has-progress {
   position: relative;
   padding-bottom: 0.25rem;
 }
@@ -498,7 +509,7 @@ const showStatus = (view: TransferTaskView) => props.mode !== 'completed' || vie
   font-size: 0.75rem;
 }
 
-.compact-tasks .task-content:has(.task-progress) .task-file-title {
+.compact-tasks .task-content.has-progress .task-file-title {
   line-height: 1.12;
 }
 

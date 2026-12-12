@@ -62,7 +62,7 @@ const icons: Record<NoticeTone, string> = {
   flex-direction: column;
   align-items: center;
   gap: var(--space-8);
-  max-height: 50dvh;
+  max-height: calc(var(--bdl-viewport-height) * 0.5);
   overflow: auto;
   padding: var(--space-8) var(--space-12) var(--space-16);
 }
@@ -95,12 +95,16 @@ const icons: Record<NoticeTone, string> = {
   padding: 0.25rem 0.3125rem 0.25rem 0.375rem;
   border: 1px solid var(--workspace-edge);
   border-radius: var(--workspace-radius);
-  background: linear-gradient(110deg, var(--detail-surface) 45%, light-dark(#f6f8ff, #292f40));
+  background: linear-gradient(110deg, var(--detail-surface) 45%, var(--toast-tint, #f6f8ff));
   color: var(--color-text-strong);
   box-shadow: 0 3px 12px var(--workspace-shadow), 0 1px 3px var(--workspace-shadow);
   font-size: var(--font-13);
   font-weight: 500;
   line-height: 1.45;
+}
+
+:root[data-theme='dark'] .toast {
+  --toast-tint: #292f40;
 }
 
 .toast-message {

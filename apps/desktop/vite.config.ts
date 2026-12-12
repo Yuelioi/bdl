@@ -151,6 +151,8 @@ const localIconBundle = (): Plugin => ({
 const menuSlots = { content: 'bdl-menu', item: 'bdl-menu-item items-center' };
 
 export default defineConfig({
+  // Vite also uses this target for CSS. Keep desktop browser targets unchanged.
+  build: process.env.TAURI_ENV_PLATFORM === 'android' ? { target: 'chrome99' } : undefined,
   plugins: [
     localIconBundle(),
     vue(),

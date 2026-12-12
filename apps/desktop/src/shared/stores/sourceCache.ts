@@ -12,8 +12,12 @@ export interface SourceSnapshot {
 function sourceKey(input: string): string {
   if (/^BV[\da-zA-Z]{10}$/.test(input)) return 'video:' + input
   if (/^av\d+$/i.test(input)) return 'video:' + input.toLowerCase()
-  if (!URL.canParse(input)) return input
-  const url = new URL(input)
+  let url: URL
+  try {
+    url = new URL(input)
+  } catch {
+    return input
+  }
   if (!/^https?:$/.test(url.protocol) || !/(^|\.)bilibili\.com$/.test(url.hostname)) return input
   const path = url.pathname.replace(/\/$/, '')
   const query = url.searchParams

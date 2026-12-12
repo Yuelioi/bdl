@@ -95,6 +95,12 @@ html.bdl-phone .bdl-dialog-overlay:has(.download-dialog) {
   padding-inline: max(0.5rem, var(--bdl-layout-safe-area-left)) max(0.5rem, var(--bdl-layout-safe-area-right));
 }
 
+@supports not selector(:has(*)) {
+  html.bdl-phone .bdl-dialog-overlay:not(.bdl-dialog-mobile-overlay) {
+    padding-inline: max(0.5rem, var(--bdl-layout-safe-area-left)) max(0.5rem, var(--bdl-layout-safe-area-right));
+  }
+}
+
 html.bdl-phone .source-detail-layout,
 html.bdl-phone .source-detail-content {
   gap: 0.4375rem;
