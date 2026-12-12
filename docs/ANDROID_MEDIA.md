@@ -20,7 +20,7 @@ $env:BDL_ANDROID_MEDIA_DIR = 'D:\coding\bdl\android\media'
 pnpm --dir apps/desktop tauri android build --target aarch64 --apk --ci
 ```
 
-指定 `BDL_ANDROID_MEDIA_DIR` 表示使用已构建的媒体库。入口检查构建脚本、原生源码、库和许可文件的摘要。修改原生源码后需要重新生成，单改 Rust 代码可复用原生库。只在同一项目、同一工具链下复用构建目录。APK 与 AAB 使用同一份 ARM64 动态库。
+指定 `BDL_ANDROID_MEDIA_DIR` 表示使用已构建的媒体库。入口检查构建脚本、原生源码、库和许可文件的摘要，再将动态库和许可复制到媒体模块默认的 `src/main/jniLibs` 和 `src/main/assets/licenses` 目录。三个生成文件由 Git 忽略。修改原生源码后需要重新生成，单改 Rust 代码可复用原生库。只在同一项目、同一工具链下复用构建目录。APK 与 AAB 使用同一份 ARM64 动态库。
 
 ## 输出规则
 

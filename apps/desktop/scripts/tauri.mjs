@@ -70,8 +70,22 @@ const configureAndroidMedia = () => {
   }
   verify(repoRoot, 'scripts/build-android-media.sh')
   for (const name of sources) verify(repoRoot, `${native}/${name}`)
-  verify(out, 'jniLibs/arm64-v8a/libbdl_media.so')
-  for (const project of ['FFmpeg', 'LAME']) verify(out, `assets/licenses/${project}-COPYING.txt`)
+  const artifacts = [
+    'jniLibs/arm64-v8a/libbdl_media.so',
+    'assets/licenses/FFmpeg-COPYING.txt',
+    'assets/licenses/LAME-COPYING.txt',
+  ]
+  for (const name of artifacts) verify(out, name)
+
+  // Use the library module's standard main source set. The Android Gradle
+  // plugin shipped with a fresh Tauri project uses a different source set DSL.
+  const main = path.join(repoRoot, 'crates/bdl-mobile-media/android/src/main')
+  for (const name of artifacts) {
+    const target = path.join(main, name)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(path.join(out, name), target)
+    verify(main, name)
+  }
 
   // Scope size optimization to Android. Desktop binaries keep their existing profile.
   env.CARGO_PROFILE_RELEASE_STRIP = 'symbols'
