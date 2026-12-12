@@ -9,6 +9,14 @@ use bdl_core::{BdlError, BdlResult};
 #[async_trait]
 pub trait MediaMuxBackendImpl: Send + Sync {
     async fn mux(&self, request: &MuxRequest, ffmpeg_path: Option<PathBuf>) -> BdlResult<()>;
+
+    /// Write the trailer and release the seekable output. Returns the final byte count.
+    #[cfg(target_os = "android")]
+    fn mux_to_file(&self, _request: &MuxRequest, _file: std::fs::File) -> BdlResult<u64> {
+        Err(BdlError::Platform {
+            message: "当前媒体后端不支持直接写入文档。".to_owned(),
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -44,6 +52,13 @@ impl MediaMuxBackend {
         {
             Self::desktop()
         }
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn mux_to_file(&self, request: &MuxRequest, file: std::fs::File) -> BdlResult<u64> {
+        self.inner.mux_to_file(request, file).map_err(|error| {
+            error.with_context("[stage=media_process] ffmpeg_backend=android_native output=saf")
+        })
     }
 
     pub async fn mux(&self, request: &MuxRequest, ffmpeg_path: Option<PathBuf>) -> BdlResult<()> {

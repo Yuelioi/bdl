@@ -54,6 +54,9 @@ use bdl_core::diagnostics::classify_failure;
 
 pub type CommandResult<T> = Result<T, CommandError>;
 
+#[cfg(target_os = "android")]
+mod android_mux;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandError {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2583,6 +2586,10 @@ async fn run_download_task_inner(
     );
 
     let latest = state.task_snapshot(&task.id)?;
+    #[cfg(target_os = "android")]
+    if android_mux::try_direct_output(app, state, &latest, &runtime_options, &cancel_token).await? {
+        return Ok(());
+    }
     if latest.media_selection.workflow.is_some() {
         let warnings = crate::workflow_execution::execute(
             &latest,

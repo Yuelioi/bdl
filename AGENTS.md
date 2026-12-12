@@ -1,11 +1,13 @@
 # Repository instructions
-AGENTS version: 1.0.12
+AGENTS version: 1.0.13
 
 Use the installed Flightdeck skill for durable repository work; recover from `flightdeck/deck.md`. Keep `/flightdeck/` in `.gitignore`; these records are local-only. If the workspace is absent in a fresh checkout, do not assume local knowledge or support scripts are available.
 
 For interface redesign and shared component changes, follow [UI design guidelines](docs/UI_DESIGN.md) for typography, control sizes, touch targets, density, and visual verification.
 
 模块职责与持久化约定见 [架构说明](docs/ARCHITECTURE.md)。Windows 工作区自动化验证入口为 `./scripts/check.ps1`，各平台的验证范围见 [支持平台](docs/SUPPORTED_PLATFORMS.md)。
+
+Android ARM64 原生库的构建入口、依赖摘要和文档树写入约束见 [Android 媒体处理](docs/ANDROID_MEDIA.md)。Windows 开发机的构建和缓存目录与用户安装后的产品数据目录分开管理。
 
 ## Windows 构建、缓存与大数据存放
 

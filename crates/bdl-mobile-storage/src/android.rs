@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::Path};
+use std::{collections::HashMap, fs::File, os::fd::BorrowedFd, path::Path};
 
 use bdl_core::naming::DuplicateNamingStrategy;
 use bdl_core::queue::DownloadExportTarget;
@@ -100,7 +100,133 @@ struct DocumentResponse {
     document: Option<DocumentSnapshot>,
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum MuxDocument {
+    Unsupported,
+    Published { result: ExportResult },
+    Writable { fd: i32, lease: String },
+}
+
+/// The JVM keeps the original ParcelFileDescriptor until this lease ends,
+/// including across Activity recreation. Rust owns only a duplicate.
+struct MuxLease<'a, R: Runtime> {
+    handle: &'a PluginHandle<R>,
+    key: &'a str,
+    lease: String,
+    active: bool,
+}
+
+impl<R: Runtime> MuxLease<'_, R> {
+    fn finish(&mut self, commit: bool) -> BdlResult<Option<ExportResult>> {
+        #[derive(Deserialize)]
+        struct Response {
+            result: Option<ExportResult>,
+        }
+        self.active = false;
+        let response = self
+            .handle
+            .run_mobile_plugin::<Response>(
+                "finishMuxDocument",
+                serde_json::json!({"key": self.key, "lease": self.lease, "commit": commit}),
+            )
+            .map_err(|error| platform_error("结束媒体文档写入", error))?;
+        Ok(response.result)
+    }
+}
+
+impl<R: Runtime> Drop for MuxLease<'_, R> {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.finish(false);
+        }
+    }
+}
+
 impl<R: Runtime> MobileStorageBackend for AndroidStorageBackend<R> {
+    fn mux_document(
+        &self,
+        key: &str,
+        target: &DownloadExportTarget,
+        write: &mut dyn FnMut(File) -> BdlResult<()>,
+    ) -> BdlResult<Option<ExportResult>> {
+        let DownloadExportTarget::DocumentTree {
+            tree_uri,
+            relative_path,
+            duplicate_naming_strategy,
+            ..
+        } = target;
+        let document = self
+            .handle
+            .run_mobile_plugin::<MuxDocument>(
+                "beginMuxDocument",
+                serde_json::json!({
+                    "key": key, "treeUri": tree_uri, "relativePath": relative_path,
+                    "duplicateNamingStrategy": duplicate_naming_strategy
+                }),
+            )
+            .map_err(|error| platform_error("准备媒体文档", error))?;
+        let (fd, lease) = match document {
+            MuxDocument::Unsupported => return Ok(None),
+            MuxDocument::Published { result } => return Ok(Some(result)),
+            MuxDocument::Writable { fd, lease } => (fd, lease),
+        };
+        let mut lease = MuxLease {
+            handle: &self.handle,
+            key,
+            lease,
+            active: true,
+        };
+        if fd < 0 {
+            return Err(platform_error("打开媒体文档", "invalid descriptor"));
+        }
+        // SAFETY: beginMuxDocument installed the descriptor in the process-wide
+        // lease table. Only finishMuxDocument with this lease token can close it.
+        let owned = unsafe { BorrowedFd::borrow_raw(fd) }
+            .try_clone_to_owned()
+            .map_err(|error| platform_error("复制媒体文件描述符", error))?;
+        // The Java Os.fcntlInt API needs Android 11. Query the descriptor in
+        // native code on every supported API level, before FFmpeg writes to it.
+        // SAFETY: F_GETFL takes no additional argument and never takes ownership.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 {
+            return Err(platform_error(
+                "读取媒体文件标志",
+                std::io::Error::last_os_error(),
+            ));
+        }
+        if flags & libc::O_ACCMODE != libc::O_RDWR || flags & libc::O_APPEND != 0 {
+            drop(owned);
+            lease.finish(false)?;
+            return Ok(None);
+        }
+        if let Err(error) = write(File::from(owned)) {
+            if let Err(cleanup) = lease.finish(false) {
+                return Err(error.with_context(format!("清理临时文档失败：{cleanup}")));
+            }
+            return Err(error);
+        }
+        let result = lease
+            .finish(true)?
+            .ok_or_else(|| platform_error("提交媒体文档", "missing receipt"))?;
+        Ok(Some(result))
+    }
+
+    fn confirm_mux_document(&self, key: &str, target: &DownloadExportTarget) -> BdlResult<()> {
+        let DownloadExportTarget::DocumentTree {
+            tree_uri,
+            relative_path,
+            document_uri,
+            ..
+        } = target;
+        self.handle.run_mobile_plugin::<serde_json::Value>(
+            "confirmMuxDocument",
+            serde_json::json!({
+                "key": key, "treeUri": tree_uri, "relativePath": relative_path, "documentUri": document_uri
+            }),
+        ).map(|_| ()).map_err(|error| platform_error("核对媒体文档", error))
+    }
+
     fn document_sha256(&self, tree_uri: &str, uri: &str) -> BdlResult<Option<String>> {
         #[derive(Deserialize)]
         struct Response {

@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -46,71 +48,36 @@ const configureAndroidJava = () => {
   process.env.PATH = `${path.join(javaHome, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`
 }
 
-const configureAndroidPackaging = () => {
-  if (process.argv[2] !== 'android') return
+const configureAndroidMedia = () => {
+  if (process.argv[2] !== 'android' || !['build', 'dev'].includes(process.argv[3])) return
 
-  const buildFile = path.join(desktopDir, 'src-tauri', 'gen', 'android', 'app', 'build.gradle.kts')
-  if (!fs.existsSync(buildFile)) return
-
-  const resourceRule = 'resources.excludes.add("META-INF/native-image/**")'
-  const bundledCliResourceRules = [
-    'resources.excludes.add("lib/**/ffmpeg")',
-    'resources.excludes.add("lib/**/ffprobe")',
-  ]
-  const bundledCliRule = 'jniLibs.excludes.add("**/ffmpeg")'
-  let source = fs.readFileSync(buildFile, 'utf8')
-  const requiredRules = [resourceRule, ...bundledCliResourceRules, bundledCliRule]
-  if (requiredRules.every((rule) => source.includes(rule))) return
-
-  if (source.includes(resourceRule)) {
-    const missingRules = requiredRules.slice(1).filter((rule) => !source.includes(rule))
-    if (missingRules.length === 0) return
-    source = source.replace(resourceRule, `${resourceRule}\n        ${missingRules.join('\n        ')}`)
-    fs.writeFileSync(buildFile, source)
-    return
+  const env = process.env
+  const out = path.resolve(env.BDL_ANDROID_MEDIA_DIR ?? path.join(env.CARGO_TARGET_DIR, 'android-media'))
+  if (process.platform === 'linux' && !env.BDL_ANDROID_MEDIA_DIR) {
+    execFileSync('bash', [path.join(repoRoot, 'scripts/build-android-media.sh'), out], { stdio: 'inherit' })
   }
-
-  const anchor = '    buildFeatures {'
-  if (!source.includes(anchor)) {
-    throw new Error(`Unable to configure Android packaging: missing buildFeatures block in ${buildFile}`)
+  env.BDL_ANDROID_MEDIA_DIR = out
+  const manifest = path.join(out, 'media.sha256')
+  if (!fs.existsSync(manifest)) {
+    throw new Error(`Build the Android media library in ${out} first. See docs/ANDROID_MEDIA.md.`)
   }
+  const hashes = new Map(fs.readFileSync(manifest, 'utf8').trim().split(/\r?\n/).map((line) => [line.slice(66), line.slice(0, 64)]))
+  const native = 'crates/bdl-mobile-media/native'
+  const sources = fs.readdirSync(path.join(repoRoot, native)).filter((name) => /\.[ch]$/.test(name))
+  const verify = (root, name) => {
+    const hash = createHash('sha256').update(fs.readFileSync(path.join(root, name))).digest('hex')
+    if (hash !== hashes.get(name)) throw new Error(`Rebuild Android media for changed file ${name}. See docs/ANDROID_MEDIA.md.`)
+  }
+  verify(repoRoot, 'scripts/build-android-media.sh')
+  for (const name of sources) verify(repoRoot, `${native}/${name}`)
+  verify(out, 'jniLibs/arm64-v8a/libbdl_media.so')
+  for (const project of ['FFmpeg', 'LAME']) verify(out, `assets/licenses/${project}-COPYING.txt`)
 
-  const packaging = [
-    '    packaging {',
-    `        ${resourceRule}`,
-    ...bundledCliResourceRules.map((rule) => `        ${rule}`),
-    `        ${bundledCliRule}`,
-    '    }',
-    '',
-  ].join('\n')
-
-  fs.writeFileSync(buildFile, source.replace(anchor, `${packaging}${anchor}`))
-}
-
-const configureAndroidReleaseProguard = () => {
-  if (process.argv[2] !== 'android') return
-
-  const rulesFile = path.join(desktopDir, 'src-tauri', 'gen', 'android', 'app', 'proguard-rules.pro')
-  if (!fs.existsSync(rulesFile)) return
-
-  const marker = '# BDL: JavaCPP Android release warnings'
-  const source = fs.readFileSync(rulesFile, 'utf8')
-  if (source.includes(marker)) return
-
-  const rules = [
-    '',
-    marker,
-    '# JavaCPP ships optional desktop/tooling integrations that are not used by BDL on Android.',
-    '-dontwarn java.lang.management.BufferPoolMXBean',
-    '-dontwarn javax.management.MalformedObjectNameException',
-    '-dontwarn javax.management.ObjectName',
-    '-dontwarn org.osgi.annotation.versioning.ConsumerType',
-    '-dontwarn org.slf4j.Logger',
-    '-dontwarn org.slf4j.LoggerFactory',
-    '',
-  ].join('\n')
-
-  fs.writeFileSync(rulesFile, `${source.trimEnd()}\n${rules}`)
+  // Scope size optimization to Android. Desktop binaries keep their existing profile.
+  env.CARGO_PROFILE_RELEASE_STRIP = 'symbols'
+  env.CARGO_PROFILE_RELEASE_OPT_LEVEL = 's'
+  env.CARGO_PROFILE_RELEASE_LTO = 'thin'
+  env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
 }
 
 const configureAndroidReleaseSigning = () => {
@@ -200,8 +167,7 @@ const syncAndroidActivity = () => {
 }
 
 configureAndroidJava()
-configureAndroidPackaging()
-configureAndroidReleaseProguard()
+configureAndroidMedia()
 configureAndroidReleaseSigning()
 syncAndroidIcons()
 syncAndroidActivity()

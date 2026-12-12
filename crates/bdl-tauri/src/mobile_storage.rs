@@ -104,6 +104,27 @@ impl MobileStorage {
         self.backend.open_exported_file(target)
     }
 
+    /// None means the provider cannot offer a seekable document. Errors after
+    /// writing starts must propagate without trying another output path.
+    #[cfg(target_os = "android")]
+    pub(crate) fn mux_document(
+        &self,
+        key: &str,
+        target: &DownloadExportTarget,
+        write: &mut dyn FnMut(std::fs::File) -> BdlResult<()>,
+    ) -> BdlResult<Option<ExportResult>> {
+        self.backend.mux_document(key, target, write)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn confirm_mux_document(
+        &self,
+        key: &str,
+        target: &DownloadExportTarget,
+    ) -> BdlResult<()> {
+        self.backend.confirm_mux_document(key, target)
+    }
+
     pub fn open_export_directory(&self, target: &DownloadExportTarget) -> BdlResult<()> {
         self.backend.open_export_directory(target)
     }
@@ -131,6 +152,21 @@ impl MobileStorage {
 }
 
 pub trait MobileStorageBackend: Send + Sync {
+    #[cfg(target_os = "android")]
+    fn mux_document(
+        &self,
+        _key: &str,
+        _target: &DownloadExportTarget,
+        _write: &mut dyn FnMut(std::fs::File) -> BdlResult<()>,
+    ) -> BdlResult<Option<ExportResult>> {
+        Err(unsupported_error())
+    }
+
+    #[cfg(target_os = "android")]
+    fn confirm_mux_document(&self, _key: &str, _target: &DownloadExportTarget) -> BdlResult<()> {
+        Err(unsupported_error())
+    }
+
     fn document_sha256(&self, _tree_uri: &str, _uri: &str) -> BdlResult<Option<String>> {
         Err(unsupported_error())
     }

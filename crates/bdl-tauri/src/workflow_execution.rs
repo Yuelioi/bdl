@@ -196,7 +196,13 @@ pub(crate) async fn cleanup(task: &DownloadTask) -> Vec<BdlError> {
             return warnings;
         }
     }
-    // The verified manifest is persisted before removing any input.
+    cleanup_verified_inputs(task).await
+}
+
+/// The caller has verified either the local manifest or the published SAF
+/// document and persisted the receipt before removing any input.
+pub(crate) async fn cleanup_verified_inputs(task: &DownloadTask) -> Vec<BdlError> {
+    let mut warnings = Vec::new();
     let retained = task
         .media_selection
         .artifacts
