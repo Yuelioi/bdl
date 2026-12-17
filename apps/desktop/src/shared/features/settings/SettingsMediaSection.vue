@@ -28,8 +28,8 @@ const { form } = defineProps<{ form: SettingsForm }>();
                 <dd>先选画质或音质，同档位再按编码顺序选择。</dd>
               </div>
               <div>
-                <dt>仅 SDR</dt>
-                <dd>SDR 是普通动态范围，不是清晰度等级，也可以是 4K、8K；不选择 HDR 或杜比视界。</dd>
+                <dt>HDR 和 4K</dt>
+                <dd>HDR 轨道可能是 1080P，也可能是 4K。「最佳可用」默认把 HDR 排在 4K 前面。可在单集的「媒体流详情」查看实际分辨率。</dd>
               </div>
               <div>
                 <dt>调整顺序</dt>

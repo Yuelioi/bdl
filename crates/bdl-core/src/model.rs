@@ -198,6 +198,14 @@ pub struct NormalizedPart {
     pub assets: Vec<DerivedAsset>,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamDetails {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub frame_rate: Option<String>,
+    pub size: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaStream {
     pub id: String,
@@ -205,6 +213,8 @@ pub struct MediaStream {
     pub quality: StreamQuality,
     pub codec: StreamCodec,
     pub bandwidth: Option<u64>,
+    #[serde(default)]
+    pub details: StreamDetails,
     pub urls: Vec<String>,
     pub headers: Vec<HeaderPair>,
     pub acquired_at: DateTime<Utc>,

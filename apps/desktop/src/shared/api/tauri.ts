@@ -35,6 +35,8 @@ import type {
   SelectionCreateTasksResult,
   PreparationJob,
   SelectionSizeEstimate,
+  StreamFormat,
+  StreamKey,
   StartupRecoverySnapshot,
   VideoCodecPreference,
 } from './dto'
@@ -80,6 +82,7 @@ export interface ParseLoadAllRequest {
 }
 
 export interface SelectionCreateTasksRequest {
+  manual_streams?: { part_id: string; video: StreamKey | null; audio: StreamKey | null }
   download_workflow?: DownloadWorkflow
   download_preset_id?: string
   source_id: string
@@ -196,6 +199,9 @@ export const preparationSetPaused = (jobId: string, paused: boolean) =>
 export const preparationCancel = (jobId: string) => invokeCommand<void>('preparation_cancel', { jobId })
 export const preparationConfirm = (jobId: string, policy: DuplicateTaskPolicy) => invokeCommand<void>('preparation_confirm', { jobId, policy })
 export const preparationDismiss = (jobId: string) => invokeCommand<void>('preparation_dismiss', { jobId })
+
+export const inspectMediaStreams = (snapshot: NormalizedSourceTree, partId: string, operationId: string) =>
+  invokeCommand<StreamFormat[]>('inspect_media_streams', { snapshot, partId, operationId })
 
 export const selectionEstimateSize = (request: SelectionEstimateSizeRequest, snapshot: NormalizedSourceTree) =>
   invokeCommand<SelectionSizeEstimate>('selection_estimate_size', { request, snapshot })

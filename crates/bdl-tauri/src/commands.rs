@@ -15,6 +15,7 @@ use bdl_core::model::NormalizedSourceTree;
 use bdl_core::muxer::{MediaMuxer, MediaMuxerConfig};
 use bdl_core::muxer::{MuxError, MuxRequest};
 use bdl_core::naming::DuplicateNamingStrategy;
+use bdl_core::planner::streams::{ManualStreams, StreamFormat, inspect_streams};
 use bdl_core::planner::{
     ArchiveMode, DownloadMediaMode, DownloadOptions, DownloadSizeEstimate, MissingQualityPolicy,
     StreamPreference, estimate_selected_parts_download_size, parse_stream_codec,
@@ -412,6 +413,7 @@ pub struct ParseLoadAllRequest {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SelectionCreateTasksRequest {
+    pub manual_streams: Option<ManualStreams>,
     pub download_workflow: Option<bdl_core::workflow::DownloadWorkflow>,
     pub download_preset_id: Option<String>,
     pub source_id: String,
@@ -862,6 +864,69 @@ pub async fn selection_prepare(
 }
 
 #[tauri::command]
+pub async fn inspect_media_streams(
+    state: State<'_, AppState>,
+    snapshot: NormalizedSourceTree,
+    part_id: String,
+    operation_id: String,
+) -> CommandResult<Vec<StreamFormat>> {
+    let id = PartId(part_id);
+    let changed = || {
+        BdlError::classified(
+            ErrorCode::QueueSelectionChanged,
+            "请重新打开单集的媒体流详情。",
+        )
+    };
+    let mut parts = snapshot
+        .groups
+        .iter()
+        .flat_map(|g| &g.items)
+        .flat_map(|i| &i.parts);
+    if parts.next().is_none_or(|part| part.id != id)
+        || parts.next().is_some()
+        || snapshot.source.has_more
+        || !matches!(
+            snapshot.source.kind,
+            bdl_core::model::SourceKind::Video
+                | bdl_core::model::SourceKind::Bangumi
+                | bdl_core::model::SourceKind::Cheese
+        )
+    {
+        return Err(changed().into());
+    }
+    let context = state.preparation_context(operation_id)?;
+    // Always query both kinds, even when the saved preset is audio-only.
+    let mut options = DownloadOptions::new(PathBuf::new());
+    let prepared = state
+        .prepare_selection_owned(
+            snapshot,
+            std::slice::from_ref(&id),
+            &options,
+            &context,
+            crate::download_resolution::SelectionPreparation::Refresh,
+            None,
+        )
+        .await?;
+    let part = crate::parse_session::find_part(&prepared.tree, &id).ok_or_else(changed)?;
+    let settings = state.settings()?;
+    let preset = settings
+        .download_presets
+        .iter()
+        .find(|p| p.id == settings.selected_download_preset)
+        .ok_or_else(|| {
+            BdlError::classified(
+                ErrorCode::QueuePresetMissing,
+                "下载预设已不存在，请重新选择。",
+            )
+        })?;
+    preset
+        .workflow
+        .with_quality_settings(&settings)
+        .apply(&mut options)?;
+    Ok(inspect_streams(part, &options))
+}
+
+#[tauri::command]
 pub async fn selection_estimate_size(
     state: State<'_, AppState>,
     request: SelectionEstimateSizeRequest,
@@ -942,7 +1007,21 @@ pub(crate) fn download_options_from_request(
         settings.naming_template_version
     };
     bdl_core::naming::validate_naming_version(options.naming_template_version)?;
-    let workflow = if let Some(id) = &request.download_preset_id {
+    let workflow = if let Some(manual) = &request.manual_streams {
+        if request.part_ids.len() != 1
+            || request.part_ids[0] != manual.part_id.0
+            || request.download_preset_id.is_some()
+            || request.download_workflow.is_some()
+        {
+            return Err(BdlError::classified(
+                ErrorCode::QueueSelectionChanged,
+                "请重新打开单集的媒体流详情并选择。",
+            )
+            .into());
+        }
+        options.manual_streams = Some(manual.clone());
+        Some(manual.workflow(request.output_extension.as_deref().unwrap_or("mp4")))
+    } else if let Some(id) = &request.download_preset_id {
         let preset = settings
             .download_presets
             .iter()
@@ -3228,6 +3307,31 @@ mod tests {
         DownloadTaskMediaSelection, QueueLogEntry, QueueLogLevel, ResourceStatus, TaskStatus,
     };
     use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn manual_streams_are_scoped_to_one_part_and_do_not_inherit_the_saved_recipe() {
+        let settings = super::SettingsSnapshot::default().normalized();
+        let mut request: super::SelectionCreateTasksRequest =
+            serde_json::from_value(serde_json::json!({
+                "source_id": "video:fixture", "part_ids": ["part:fixture:1"],
+                "manual_streams": {
+                    "part_id": "part:fixture:1", "video": null,
+                    "audio": {"quality": 30280, "codec": "aac", "bandwidth": 192000}
+                }
+            }))
+            .unwrap();
+        let options = super::download_options_from_request(&request, &settings, None).unwrap();
+        assert_eq!(options.manual_streams, request.manual_streams);
+        assert_eq!(
+            options.media_mode,
+            bdl_core::planner::DownloadMediaMode::AudioOnly
+        );
+        assert_eq!(options.output_extension, "m4s");
+        request.part_ids.push("part:fixture:2".into());
+        assert!(super::download_options_from_request(&request, &settings, None).is_err());
+        request.part_ids.remove(0);
+        assert!(super::download_options_from_request(&request, &settings, None).is_err());
+    }
 
     #[test]
     fn saved_preset_is_authoritative_and_options_own_an_immutable_snapshot() {

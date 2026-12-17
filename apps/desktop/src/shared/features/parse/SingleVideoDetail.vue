@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import type { NormalizedSourceTree } from '../../api/dto';
 import { useQueueStore } from '../../stores/queue';
 import { useSettingsStore } from '../../stores/settings';
@@ -11,6 +11,8 @@ import VideoCollectionButton from './VideoCollectionButton.vue';
 import DetailArtwork from './DetailArtwork.vue';
 import DetailSourceHeading, { type DetailHeading } from './DetailSourceHeading.vue';
 
+const MediaStreamsDialog = defineAsyncComponent(() => import('./MediaStreamsDialog.vue'));
+const showStreams = ref(false);
 const props = defineProps<{ source: NormalizedSourceTree; heading?: DetailHeading; url?: string; disabled?: boolean; mobile?: boolean }>();
 const emit = defineEmits<{ open: [request: VideoRequest] }>();
 const queue = useQueueStore();
@@ -62,8 +64,12 @@ const description = computed(() => {
             <p v-if="!heading && media.published" class="publish-date">发布于 <time :datetime="media.published">{{ media.published }}</time></p>
             <p v-if="description" class="description" :key="media.item.id">{{ description }}</p>
           </div>
-          <div v-if="localFile" class="links">
+          <div class="links">
+            <UiButton variant="ghost" size="compact" :disabled="disabled" @click="showStreams = true">
+              <UIcon name="i-tabler-list-details" class="size-4" aria-hidden="true" />媒体流详情
+            </UiButton>
             <UiButton
+              v-if="localFile"
               variant="secondary"
               size="compact"
               @click="queue.openFile(localFile.id, media.part.cid ?? undefined)"
@@ -82,6 +88,7 @@ const description = computed(() => {
         </div>
       </div>
     </section>
+    <MediaStreamsDialog v-if="showStreams" v-model="showStreams" :source="source" :media="media" />
     <VideoCollectionButton
       card
       :mobile="mobile"
@@ -212,6 +219,13 @@ const description = computed(() => {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-strong);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
 }
 
 .info-notes {

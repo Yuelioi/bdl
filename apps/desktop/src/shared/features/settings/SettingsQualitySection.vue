@@ -120,7 +120,7 @@ const audioCodec = computed({
   },
 });
 const videoOptions = computed(() => [
-  ...videoQualityOptions.filter((option) => ['best', 'sdr'].includes(option.value)),
+  videoQualityOptions[0]!,
   ...rankedOptions(
     videoQualityLevels,
     settings.draft.media_preferences.video.map((rule) => rule.quality),
@@ -133,9 +133,9 @@ const audioOptions = computed(() => [
 const video = computed({
   get: () => settings.draft.quality,
   set: (value: string) => {
-    const wasAutomatic = ['best', 'sdr'].includes(settings.draft.quality);
+    const wasAutomatic = settings.draft.quality === 'best';
     settings.setVideoQuality(value);
-    if (wasAutomatic && !['best', 'sdr'].includes(value)) settings.setMissingQualityPolicy('lower');
+    if (wasAutomatic && value !== 'best') settings.setMissingQualityPolicy('lower');
   },
 });
 const audio = computed({
@@ -147,7 +147,7 @@ const audio = computed({
   },
 });
 const needsMissingPolicy = computed(
-  () => !['best', 'sdr'].includes(settings.draft.quality) || settings.draft.audio_quality !== 'best',
+  () => settings.draft.quality !== 'best' || settings.draft.audio_quality !== 'best',
 );
 const missingPolicy = computed({
   get: () => (settingsMissingQualityPolicy.value === 'lower' ? 'lower' : 'skip'),
@@ -165,10 +165,6 @@ const audioLabel = (quality: string) =>
   audioQualityOptions.find((option) => option.value === quality)?.label ?? quality;
 const videoSummary = computed(() => {
   if (settings.draft.quality === 'best') return '';
-  if (settings.draft.quality === 'sdr')
-    return videoOrdered.value
-      ? '按优先顺序选择 SDR，不选择 HDR 或杜比视界。'
-      : '选择最高可用 SDR，不选择 HDR 或杜比视界。';
   return missingPolicy.value === 'lower'
     ? '优先 ' + videoLabel(settings.draft.quality) + '；没有时自动使用其他可用档位，可能降到 480P 或更低。'
     : '仅下载 ' + videoLabel(settings.draft.quality) + '；没有时不创建任务。';
@@ -188,11 +184,11 @@ const audioSummary = computed(() => {
       <fieldset class="quality-group">
         <legend>视频</legend>
         <div class="quality-choice">
-          <UiSelect v-model="video" label="视频清晰度" :options="videoOptions" :disabled="disabled" />
+          <UiSelect v-model="video" label="视频画质" tall-menu :options="videoOptions" :disabled="disabled" />
           <UiButton
             variant="secondary"
             size="compact"
-            aria-label="清晰度优先顺序"
+            aria-label="画质优先顺序"
             :aria-pressed="videoEditorVisible"
             :disabled="disabled"
             @click="toggleVideoEditor"

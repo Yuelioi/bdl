@@ -20,6 +20,90 @@ use bdl_core::queue::DownloadTaskRefreshInput;
 use bdl_core::queue::{DownloadResourceIntent, DownloadResourceKind, ResourceStatus, TaskStatus};
 
 #[test]
+fn manual_streams_survive_deferred_queue_and_match_only_the_inspected_format() {
+    use bdl_core::planner::streams::{ManualStreams, inspect_streams};
+    use bdl_core::planner::{DeferredDownload, plan_queue_selection};
+
+    let mut tree = fixture_tree(true);
+    let part = fixture_part_mut(&mut tree);
+    let id = part.id.clone();
+    part.streams[1].codec = StreamCodec::Aac;
+    part.streams.push(media_stream(
+        MediaKind::Video,
+        StreamQuality::Quality(80),
+        StreamCodec::Hevc,
+        "https://example.invalid/alternate",
+    ));
+    let mut options = DownloadOptions::new(PathBuf::from("downloads"));
+    let formats = inspect_streams(part, &options);
+    assert!(formats[0].preferred && formats[1].preferred && !formats[2].preferred);
+    let json = serde_json::to_string(&formats).unwrap();
+    assert!(!json.contains("https://") && !json.contains("Referer"));
+    let manual = ManualStreams {
+        part_id: id.clone(),
+        video: Some(formats[2].key.clone()),
+        audio: Some(formats[1].key.clone()),
+    };
+    manual.workflow("mkv").apply(&mut options).unwrap();
+    options.manual_streams = Some(manual);
+    let mut tasks =
+        plan_queue_selection(&tree, &[id], &Default::default(), &options, None, 0).unwrap();
+    let queued = tasks.remove(0).media_selection.deferred.unwrap();
+    let data = serde_json::to_string(&queued).unwrap();
+    let source = queued.source_tree();
+    assert!(source.groups[0].items[0].parts[0].streams.is_empty());
+    for stream in &tree.groups[0].items[0].parts[0].streams {
+        for url in &stream.urls {
+            assert!(!data.contains(url));
+        }
+    }
+    let deferred: DeferredDownload = serde_json::from_str(&data).unwrap();
+    fixture_part_mut(&mut tree).streams.reverse();
+    let task = deferred.plan(&tree).unwrap().unwrap();
+    assert_eq!(task.media_selection.video_codec, "hevc");
+    assert_eq!(task.media_selection.container, "mkv");
+    assert_eq!(task.resources.len(), 2);
+    fixture_part_mut(&mut tree).streams[0].bandwidth = Some(500_000);
+    assert!(deferred.plan(&tree).is_err());
+    fixture_part_mut(&mut tree).streams.remove(0);
+    assert!(deferred.plan(&tree).is_err());
+}
+
+#[test]
+fn manual_single_stream_retains_the_original_and_ignores_other_tracks() {
+    use bdl_core::planner::streams::{ManualStreams, inspect_streams};
+    let mut tree = fixture_tree(true);
+    let part = fixture_part_mut(&mut tree);
+    part.streams[1].codec = StreamCodec::Aac;
+    let id = part.id.clone();
+    let mut options = DownloadOptions::new(PathBuf::from("downloads"));
+    let formats = inspect_streams(part, &options);
+    for video in [true, false] {
+        let manual = ManualStreams {
+            part_id: id.clone(),
+            video: video.then(|| formats[0].key.clone()),
+            audio: (!video).then(|| formats[1].key.clone()),
+        };
+        manual.workflow("mp4").apply(&mut options).unwrap();
+        options.manual_streams = Some(manual);
+        let task = plan_selected_parts(&tree, std::slice::from_ref(&id), &options)
+            .unwrap()
+            .remove(0);
+        assert_eq!(task.resources.len(), 1);
+        assert_eq!(
+            task.resources[0].intent,
+            if video {
+                DownloadResourceIntent::Video
+            } else {
+                DownloadResourceIntent::Audio
+            }
+        );
+        assert_eq!(task.output_path.extension().unwrap(), "m4s");
+        assert!(task.media_selection.artifacts[0].original);
+    }
+}
+
+#[test]
 fn missing_media_refresh_respects_the_recipe_and_audio_only_cache() {
     let mut tree = fixture_tree(true);
     let id = PartId("part:BV1:100".into());
@@ -883,6 +967,7 @@ fn fixture_tree(include_audio: bool) -> NormalizedSourceTree {
         quality: StreamQuality::Quality(80),
         codec: StreamCodec::Avc,
         bandwidth: Some(1_200_000),
+        details: Default::default(),
         urls: vec!["https://example.invalid/video.m4s".to_owned()],
         headers: vec![HeaderPair {
             name: "Referer".to_owned(),
@@ -898,6 +983,7 @@ fn fixture_tree(include_audio: bool) -> NormalizedSourceTree {
             quality: StreamQuality::Quality(30280),
             codec: StreamCodec::Unknown,
             bandwidth: Some(192_000),
+            details: Default::default(),
             urls: vec!["https://example.invalid/audio.m4s".to_owned()],
             headers: vec![HeaderPair {
                 name: "Referer".to_owned(),
@@ -983,6 +1069,7 @@ fn media_stream(
         quality,
         codec,
         bandwidth: Some(1_000_000),
+        details: Default::default(),
         urls: vec![url.to_owned()],
         headers: vec![HeaderPair {
             name: "Referer".to_owned(),

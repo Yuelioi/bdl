@@ -65,7 +65,7 @@ const move = (kind: 'video' | 'audio', index: number, offset: number) => {
               <UIcon name="i-tabler-video" />
             </span>
             <div>
-              <h4>清晰度优先级</h4>
+              <h4>画质优先级</h4>
               <p v-if="hasCombinationCodecs">此配置还限定了每档画质的编码。</p>
             </div>
           </div>

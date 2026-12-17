@@ -4437,6 +4437,7 @@ mod tests {
             quality,
             codec,
             bandwidth: Some(bandwidth),
+            details: Default::default(),
             urls: vec![url.to_owned()],
             headers: vec![HeaderPair {
                 name: "Referer".to_owned(),

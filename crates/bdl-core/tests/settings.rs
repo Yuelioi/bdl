@@ -25,6 +25,40 @@ fn legacy_media_configuration_migrates_once_without_losing_outputs() {
 }
 
 #[test]
+fn saved_qualities_drop_only_sdr_and_keep_track_order_and_codecs() {
+    let mut settings = AppSettings::default().normalized();
+    settings.quality = "sdr".into();
+    settings.media_preferences = serde_json::from_value(serde_json::json!({
+        "video": [
+            {"quality": "120", "codec": "av1"},
+            {"quality": "sdr", "codec": "auto"},
+            {"quality": "125", "codec": "hevc"}
+        ],
+        "audio": ["30280"]
+    }))
+    .unwrap();
+    settings.download_presets[0].workflow.quality = "sdr".into();
+    settings.download_presets[0].workflow.media_preferences = settings.media_preferences.clone();
+    settings.download_presets[1].workflow.quality = "126".into();
+
+    let settings = settings.normalized();
+    settings.validate().unwrap();
+    let prefs = &settings.media_preferences;
+    assert_eq!(settings.quality, "best");
+    assert_eq!(prefs.video.len(), 2);
+    assert_eq!(prefs.video[0].quality, "120");
+    assert_eq!(prefs.video[0].codec, "av1");
+    assert_eq!(prefs.video[1].quality, "125");
+    assert_eq!(prefs.video[1].codec, "hevc");
+    assert_eq!(prefs.audio, ["30280"]);
+    let workflow = &settings.download_presets[0].workflow;
+    assert_eq!(workflow.quality, "best");
+    assert_eq!(&workflow.media_preferences, prefs);
+    assert_eq!(settings.download_presets[1].workflow.quality, "126");
+    assert_eq!(settings.clone().normalized(), settings);
+}
+
+#[test]
 fn recipes_validate_outputs_default_and_names() {
     let mut settings = AppSettings::default().normalized();
     settings.validate().unwrap();

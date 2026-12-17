@@ -248,7 +248,9 @@ describe('media preferences settings', () => {
   it('preserves HDR quality and independently clones ordered preferences', () => {
     const store = useSettingsStore()
     store.setVideoQuality('sdr')
-    expect(store.draft.quality).toBe('sdr')
+    expect(store.draft.quality).toBe('best')
+    store.setVideoQuality('120')
+    expect(store.draft.quality).toBe('120')
     store.setVideoQuality('125')
     expect(store.draft.quality).toBe('125')
     store.setVideoQuality('126')

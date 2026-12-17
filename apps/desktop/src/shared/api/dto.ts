@@ -81,7 +81,29 @@ export interface NormalizedPart {
   assets: DerivedAsset[];
 }
 
+export interface StreamDetails {
+  width: number | null;
+  height: number | null;
+  frame_rate: string | null;
+  size: number | null;
+}
+
+export interface StreamKey {
+  quality: number;
+  codec: StreamCodec;
+  bandwidth: number | null;
+}
+
+export interface StreamFormat {
+  kind: MediaKind;
+  key: StreamKey;
+  details: StreamDetails;
+  preferred: boolean;
+  selectable: boolean;
+}
+
 export interface MediaStream {
+  details?: StreamDetails;
   id: string;
   kind: MediaKind;
   quality: StreamQuality;

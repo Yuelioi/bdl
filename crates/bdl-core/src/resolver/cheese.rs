@@ -64,6 +64,7 @@ pub struct ResolvedCheeseDashStream {
     pub backup_urls: Vec<String>,
     pub bandwidth: Option<u64>,
     pub codecs: String,
+    pub details: crate::model::StreamDetails,
 }
 
 #[async_trait]
@@ -441,6 +442,12 @@ impl From<DashTrack> for ResolvedCheeseDashStream {
             backup_urls: stream.backup_url,
             bandwidth: Some(u64::from(stream.bandwidth)),
             codecs: stream.codecs,
+            details: crate::model::StreamDetails {
+                width: Some(stream.width),
+                height: Some(stream.height),
+                frame_rate: Some(stream.frame_rate),
+                size: Some(stream.size),
+            },
         }
     }
 }
@@ -549,6 +556,7 @@ fn map_stream(
             .unwrap_or(StreamQuality::Best),
         codec: stream_codec(&stream.codecs),
         bandwidth: stream.bandwidth,
+        details: stream.details,
         urls,
         headers: default_stream_headers(),
         acquired_at,

@@ -218,6 +218,17 @@ impl Default for AppSettings {
     }
 }
 
+// Only normalize saved preferences. Queued tasks keep their original selections.
+fn remove_sdr_preference(
+    quality: &mut String,
+    preferences: &mut crate::media_preferences::MediaPreferences,
+) {
+    if quality.trim().eq_ignore_ascii_case("sdr") {
+        *quality = "best".into();
+    }
+    preferences.video.retain(|rule| rule.quality != "sdr");
+}
+
 impl AppSettings {
     /// Apply the JSON fields edited by a client to the current snapshot.
     /// Arrays are complete selections and null explicitly clears an optional value.
@@ -352,6 +363,7 @@ impl AppSettings {
             .global_speed_limit_bytes_per_second
             .filter(|limit| *limit > 0);
 
+        remove_sdr_preference(&mut self.quality, &mut self.media_preferences);
         if self.download_presets.is_empty() {
             self.download_presets = crate::workflow::builtin_presets();
             let legacy = crate::workflow::DownloadWorkflow::from_legacy(&self);
@@ -374,6 +386,8 @@ impl AppSettings {
         }
 
         for preset in &mut self.download_presets {
+            let workflow = &mut preset.workflow;
+            remove_sdr_preference(&mut workflow.quality, &mut workflow.media_preferences);
             if preset.id == "migrated" && preset.name == "原下载配置" {
                 preset.name = "历史配置".into();
             }

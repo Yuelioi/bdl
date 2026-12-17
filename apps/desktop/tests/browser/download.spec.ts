@@ -170,7 +170,7 @@ test('media preferences reorder combinations while download keeps optimal qualit
   await page.goto('/');
   await page.getByRole('button', { name: '设置 偏好与维护' }).click();
   await selectSettingsSection(page, '下载');
-  await page.getByRole('button', { name: '清晰度优先顺序', exact: true }).click();
+  await page.getByRole('button', { name: '画质优先顺序', exact: true }).click();
   await page.getByRole('button', { name: '上移第 3 条视频偏好', exact: true }).click();
   await page.getByRole('button', { name: '上移第 2 条视频偏好', exact: true }).click();
   await page.getByRole('button', { name: '视频编码优先顺序', exact: true }).click();
@@ -185,10 +185,13 @@ test('media preferences reorder combinations while download keeps optimal qualit
   await page.getByRole('button', { name: '上移第 2 条音频编码', exact: true }).click();
   await page.getByRole('button', { name: '下移第 1 条视频偏好', exact: true }).click();
   await page.getByRole('button', { name: '上移第 2 条视频偏好', exact: true }).click();
-  await page.getByRole('combobox', { name: '视频清晰度', exact: true }).click();
+  await page.getByRole('combobox', { name: '视频画质', exact: true }).click();
+  await expect(page.getByRole('option', { name: /SDR/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'HDR', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: '杜比视界', exact: true })).toBeVisible();
   await page.getByRole('option', { name: '4K', exact: true }).click();
   await expect(page.getByRole('combobox', { name: '指定档位不可用时', exact: true })).toBeEnabled();
-  await page.getByRole('combobox', { name: '视频清晰度', exact: true }).click();
+  await page.getByRole('combobox', { name: '视频画质', exact: true }).click();
   await page.getByRole('option', { name: '最佳可用', exact: true }).click();
   await page.getByRole('button', { name: '音质优先顺序', exact: true }).click();
   await page.getByRole('button', { name: '上移第 4 条音频偏好', exact: true }).click();
@@ -213,7 +216,7 @@ test('media preferences reorder combinations while download keeps optimal qualit
   await page.getByRole('button', { name: '开始解析' }).click();
   await page.getByRole('button', { name: '下载视频', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '下载设置' });
-  await expect(dialog.getByRole('combobox', { name: /视频清晰度/ })).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: /视频画质/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: '开始下载' }).click();
   const result = await page.evaluate(() => {
     const target = window as unknown as {
@@ -247,13 +250,13 @@ test('media preferences reorder combinations while download keeps optimal qualit
   await page.reload();
   await page.getByRole('button', { name: '设置 偏好与维护' }).click();
   await selectSettingsSection(page, '下载');
-  await page.getByRole('button', { name: '清晰度优先顺序', exact: true }).click();
+  await page.getByRole('button', { name: '画质优先顺序', exact: true }).click();
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '解析 添加与选择' }).click();
   await page.getByRole('button', { name: '设置 偏好与维护' }).click();
   await selectSettingsSection(page, '下载');
-  await page.getByRole('button', { name: '清晰度优先顺序', exact: true }).click();
+  await page.getByRole('button', { name: '画质优先顺序', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   const completed = await page.evaluate(
     () => JSON.parse(localStorage.getItem('fixture-media-priorities')!).media_preferences.video,
@@ -265,12 +268,12 @@ test('media preferences reorder combinations while download keeps optimal qualit
   ]);
 });
 
-test('missing directory allows parsing and explicit SDR task creation', async ({ page }) => {
+test('missing directory allows parsing and explicit HDR task creation', async ({ page }) => {
   await installTauriMock(page, 'light');
   await page.addInitScript(() => {
     const target = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
-      __BDL_SDR_REQUEST__?: unknown;
+      __BDL_HDR_REQUEST__?: unknown;
     };
     const invoke = target.__TAURI_INTERNALS__.invoke;
     target.__TAURI_INTERNALS__.invoke = async (command, args) => {
@@ -285,11 +288,11 @@ test('missing directory allows parsing and explicit SDR task creation', async ({
       if (command === 'settings_get') {
         return {
           ...(result as object),
-          quality: 'sdr',
+          quality: '125',
           media_preferences: { video: [], audio: ['30280'] },
         };
       }
-      if (command === 'selection_submit_tasks') target.__BDL_SDR_REQUEST__ = args?.request;
+      if (command === 'selection_submit_tasks') target.__BDL_HDR_REQUEST__ = args?.request;
       return result;
     };
   });
@@ -302,11 +305,11 @@ test('missing directory allows parsing and explicit SDR task creation', async ({
   await dialog.getByRole('button', { name: '开始下载' }).click();
   const result = await page.evaluate(() => {
     const target = window as unknown as {
-      __BDL_SDR_REQUEST__: { download_preset_id: string; quality?: string };
+      __BDL_HDR_REQUEST__: { download_preset_id: string; quality?: string };
       __BDL_TEST_INVOKES__: string[];
     };
     return {
-      request: target.__BDL_SDR_REQUEST__,
+      request: target.__BDL_HDR_REQUEST__,
       creates: target.__BDL_TEST_INVOKES__.filter((name) => name === 'environment_create_download_directory').length,
     };
   });

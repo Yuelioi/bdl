@@ -290,6 +290,7 @@ fn dash_stream(id: u64, label: &str, codecs: &str) -> ResolvedCheeseDashStream {
         base_url: format!("https://example.invalid/{label}.m4s"),
         backup_urls: vec![format!("https://backup.example.invalid/{label}.m4s")],
         bandwidth: Some(1_000_000),
+        details: Default::default(),
         codecs: codecs.to_owned(),
     }
 }

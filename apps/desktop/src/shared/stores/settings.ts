@@ -9,7 +9,7 @@ import {
   settingsGet,
   settingsUpdate,
 } from '../api/tauri'
-import { audioQualityOptions, concurrentTaskOptions, retryCountOptions, videoQualityOptions } from '../features/settings/settingsCatalog'
+import { audioQualityOptions, concurrentTaskOptions, retryCountOptions, videoQualityLevels, videoQualityOptions } from '../features/settings/settingsCatalog'
 import { useUiStore } from './ui'
 import type { InlineNotice, NoticeTone } from './feedback'
 import { NOTICE_CLEAR_DELAY } from './feedback'
@@ -838,7 +838,7 @@ const errorMessage = (error: unknown): string => {
 
 export const cloneMediaPreferences = (value?: MediaPreferences): MediaPreferences => ({
   video: (value?.video ?? []).flatMap((rule) => rule.quality === 'best'
-    ? videoQualityOptions.filter((option) => /^\d+$/.test(option.value)).map((option) => ({ quality: option.value, codec: rule.codec }))
+    ? videoQualityLevels.map((option) => ({ quality: option.value, codec: rule.codec }))
     : [{ ...rule }]),
   audio: [...(value?.audio ?? [])],
   video_codecs: [...(value?.video_codecs ?? [])],

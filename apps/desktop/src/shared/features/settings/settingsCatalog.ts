@@ -53,9 +53,7 @@ export const retryCountOptions = options([
   { label: '4', value: '4' },
   { label: '5', value: '5' },
 ]);
-export const videoQualityOptions = options([
-  { label: '最佳可用', value: 'best' },
-  { label: '仅 SDR', value: 'sdr' },
+export const videoQualityLevels = options([
   { label: '8K', value: '127' },
   { label: '杜比视界', value: '126' },
   { label: 'HDR', value: '125' },
@@ -68,7 +66,10 @@ export const videoQualityOptions = options([
   { label: '480P', value: '32' },
   { label: '360P', value: '16' },
 ]);
-export const videoQualityLevels = videoQualityOptions.filter((option) => !['best', 'sdr'].includes(option.value));
+export const videoQualityOptions = options([
+  { label: '最佳可用', value: 'best' },
+  ...videoQualityLevels,
+]);
 export const audioQualityOptions = options([
   { label: '最佳可用', value: 'best' },
   { label: 'Hi-Res 无损', value: '30251' },

@@ -574,6 +574,7 @@ fn fake_api() -> FakeVideoApi {
                 base_url: "https://example.invalid/video.m4s".to_owned(),
                 backup_urls: vec!["https://example.invalid/video-backup.m4s".to_owned()],
                 bandwidth: Some(1_200_000),
+                details: Default::default(),
                 codecs: "avc1.640032".to_owned(),
             }],
             audio: vec![ResolvedDashStream {
@@ -581,6 +582,7 @@ fn fake_api() -> FakeVideoApi {
                 base_url: "https://example.invalid/audio.m4s".to_owned(),
                 backup_urls: Vec::new(),
                 bandwidth: Some(192_000),
+                details: Default::default(),
                 codecs: "mp4a.40.2".to_owned(),
             }],
         },

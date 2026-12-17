@@ -93,6 +93,7 @@ pub struct ResolvedDashStream {
     pub backup_urls: Vec<String>,
     pub bandwidth: Option<u64>,
     pub codecs: String,
+    pub details: crate::model::StreamDetails,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -634,6 +635,12 @@ impl From<DashStream> for ResolvedDashStream {
             backup_urls: stream.backup_url,
             bandwidth: Some(stream.bandwidth),
             codecs: stream.codecs,
+            details: crate::model::StreamDetails {
+                width: stream.width,
+                height: stream.height,
+                frame_rate: stream.frame_rate,
+                size: stream.size,
+            },
         }
     }
 }
@@ -823,6 +830,7 @@ fn map_stream(
             .unwrap_or(StreamQuality::Best),
         codec: stream_codec(&stream.codecs),
         bandwidth: stream.bandwidth,
+        details: stream.details,
         urls,
         headers: default_stream_headers(),
         acquired_at,
@@ -894,9 +902,10 @@ mod tests {
     #[test]
     fn media_preferences_collects_dolby_and_flac_tracks() {
         let track = |id| serde_json::json!({"id": id, "baseUrl": "https://example.invalid/track", "backupUrl": [], "bandwidth": 1000, "mimeType": "audio/mp4", "codecs": "mp4a"});
+        let video = serde_json::json!({"id": 125, "baseUrl": "https://example.invalid/clip", "backupUrl": [], "bandwidth": 2000, "mimeType": "video/mp4", "codecs": "hev1", "width": 1920, "height": 1080, "frameRate": "60000/1001", "size": 123456});
         let payload = bpi_rs::ApiEnvelope::<super::VideoDownloadResponse>::from_slice(
             serde_json::json!({"code": 0, "data": {"dash": {
-                "video": [], "audio": [track(30280)], "duration": 1,
+                "video": [video], "audio": [track(30280)], "duration": 1,
                 "dolby": {"type": 1, "audio": [track(30250)]},
                 "flac": {"audio": track(30251)}
             }}})
@@ -907,6 +916,10 @@ mod tests {
         .into_payload()
         .unwrap();
         let resolved = payload.into_play_url().unwrap();
+        let details = &resolved.video[0].details;
+        assert_eq!((details.width, details.height), (Some(1920), Some(1080)));
+        assert_eq!(details.frame_rate.as_deref(), Some("60000/1001"));
+        assert_eq!(details.size, Some(123456));
         assert_eq!(
             resolved
                 .audio

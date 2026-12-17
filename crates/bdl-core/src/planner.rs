@@ -1,3 +1,5 @@
+pub mod streams;
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -185,6 +187,8 @@ pub struct DownloadOptions {
     #[serde(default = "crate::naming::legacy_naming_version")]
     pub naming_template_version: u8,
     pub duplicate_naming_strategy: DuplicateNamingStrategy,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manual_streams: Option<streams::ManualStreams>,
     pub video_quality: StreamPreference,
     pub audio_quality: StreamPreference,
     pub video_codec: StreamCodec,
@@ -379,6 +383,7 @@ impl DownloadOptions {
             naming_template: DEFAULT_NAMING_TEMPLATE.to_owned(),
             naming_template_version: crate::naming::NAMING_VERSION,
             duplicate_naming_strategy: DuplicateNamingStrategy::default(),
+            manual_streams: None,
             video_quality: StreamPreference::default(),
             audio_quality: StreamPreference::default(),
             video_codec: StreamCodec::Auto,
@@ -957,6 +962,9 @@ fn select_video_stream<'a>(
     part: &'a NormalizedPart,
     options: &DownloadOptions,
 ) -> BdlResult<&'a MediaStream> {
+    if let Some(manual) = &options.manual_streams {
+        return manual.resolve(part, MediaKind::Video);
+    }
     let streams = streams_by_kind(part, MediaKind::Video)
         .into_iter()
         .filter(|stream| {
@@ -1023,6 +1031,9 @@ fn select_audio_stream<'a>(
     options: &DownloadOptions,
 ) -> BdlResult<&'a MediaStream> {
     options.media_preferences.validate()?;
+    if let Some(manual) = &options.manual_streams {
+        return manual.resolve(part, MediaKind::Audio);
+    }
     let codecs = &options.media_preferences.audio_codecs;
     let streams = streams_by_kind(part, MediaKind::Audio);
     let streams = preferred_codec_streams(streams, codecs);

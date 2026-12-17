@@ -17,13 +17,13 @@ for (const theme of ['light', 'dark'] as const) {
     await openPresetSettings(page);
 
     await selectSettingsSection(page, '下载');
-    await page.getByRole('combobox', { name: '视频清晰度', exact: true }).click();
+    await page.getByRole('combobox', { name: '视频画质', exact: true }).click();
     await page.getByRole('option', { name: '1080P', exact: true }).click();
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await selectSettingsSection(page, '预设');
     await page.getByRole('button', { name: '设为默认 下载全部资源', exact: true }).click();
     await selectSettingsSection(page, '下载');
-    await expect(page.getByRole('combobox', { name: '视频清晰度', exact: true })).toContainText('1080P');
+    await expect(page.getByRole('combobox', { name: '视频画质', exact: true })).toContainText('1080P');
     await selectSettingsSection(page, '预设');
     await page.getByRole('button', { name: '设为默认 快速下载', exact: true }).click();
     await openCurrentPresetEditor(page);

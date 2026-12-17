@@ -21,7 +21,7 @@ export function useVideoNavigation() {
     lookupId.value = operation;
     try {
       const findCollection = request.action === 'collection';
-      let tree = await parseCreateSource({ input: url, fetch_streams: !findCollection, expand_video_collection: findCollection }, operation);
+      let tree = await parseCreateSource({ input: url, fetch_streams: false, expand_video_collection: findCollection }, operation);
       if (lookupId.value !== operation) return;
       if (findCollection && tree.source.kind === 'video') {
         ui.pushToast('没有找到所属合集', 'info');
