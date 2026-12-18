@@ -351,10 +351,8 @@ fn basic_mux_args(request: &MuxRequest) -> Result<Vec<OsString>, MuxError> {
 
 fn push_output(args: &mut Vec<OsString>, output_path: &Path) {
     if is_mp4_like(output_path) {
-        // FFmpeg's MOV/MP4 writer requires unofficial compliance (-1) to preserve
-        // AV_PKT_DATA_DOVI_CONF, and older FFmpeg builds (<= 5.0) require experimental
-        // compliance (-2) to mux FLAC (Bilibili Hi-Res) into MP4. `-strict experimental`
-        // satisfies both while MP4 output uses stream copy.
+        // FFmpeg through 5.1 requires experimental compliance (-2) for FLAC in MP4.
+        // This also satisfies the <= unofficial (-1) check for AV_PKT_DATA_DOVI_CONF.
         args.extend([os("-strict"), os("experimental")]);
     }
     args.push(output_path.as_os_str().to_owned());

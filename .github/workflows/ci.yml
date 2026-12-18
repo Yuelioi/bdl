@@ -36,6 +36,7 @@ jobs:
         run: |
           cargo test --locked -p bdl-core muxer::tests --lib
           cargo test --locked -p bdl-core --test muxer
+          cargo test --locked -p bdl-core --test muxer real_flac_in_mp4_mux_succeeds -- --ignored --exact
           cargo test --locked -p bdl-tauri secure_store::tests --lib
       - name: Build Linux packages without release signing keys
         run: pnpm --dir apps/desktop tauri build --bundles appimage,deb --config '{"bundle":{"createUpdaterArtifacts":false}}'

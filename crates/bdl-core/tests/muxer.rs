@@ -527,21 +527,13 @@ async fn media_muxer_real_mkv_json_subtitle_and_cover() {
 }
 
 #[tokio::test]
-#[ignore = "requires local FFmpeg"]
+#[ignore = "requires FFmpeg with libx264 and ffprobe"]
 async fn real_flac_in_mp4_mux_succeeds() {
-    let dir = temp_case_dir("real-flac-mp4").await;
-    let video = dir.join("video.m4s");
-    let audio = dir.join("audio.m4s");
-
-    let mut video_gen = std::process::Command::new("ffmpeg");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        video_gen.creation_flags(0x08000000);
-    }
-    let video_out = video_gen
-        .args([
-            "-y",
+    let dir = tempfile::tempdir().unwrap();
+    let request = mux_request(dir.path().to_owned());
+    run_media_tool(
+        "ffmpeg",
+        &[
             "-f",
             "lavfi",
             "-i",
@@ -552,25 +544,12 @@ async fn real_flac_in_mp4_mux_succeeds() {
             "frag_keyframe+empty_moov",
             "-f",
             "mp4",
-        ])
-        .arg(&video)
-        .output()
-        .unwrap();
-    assert!(
-        video_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&video_out.stderr)
+        ],
+        request.video_path.as_deref().unwrap(),
     );
-
-    let mut audio_gen = std::process::Command::new("ffmpeg");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        audio_gen.creation_flags(0x08000000);
-    }
-    let audio_out = audio_gen
-        .args([
-            "-y",
+    run_media_tool(
+        "ffmpeg",
+        &[
             "-f",
             "lavfi",
             "-i",
@@ -583,23 +562,10 @@ async fn real_flac_in_mp4_mux_succeeds() {
             "frag_keyframe+empty_moov",
             "-f",
             "mp4",
-        ])
-        .arg(&audio)
-        .output()
-        .unwrap();
-    assert!(
-        audio_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&audio_out.stderr)
+        ],
+        request.audio_path.as_deref().unwrap(),
     );
 
-    let request = MuxRequest {
-        video_path: Some(video),
-        audio_path: Some(audio),
-        output_path: dir.join("output.mp4"),
-        cover_path: None,
-        subtitle_paths: Vec::new(),
-    };
     MediaMuxer::new(MediaMuxerConfig::default())
         .unwrap()
         .mux(&request)
@@ -608,6 +574,52 @@ async fn real_flac_in_mp4_mux_succeeds() {
 
     let metadata = tokio::fs::metadata(&request.output_path).await.unwrap();
     assert!(metadata.len() > 0);
+    let probe = run_media_tool(
+        "ffprobe",
+        &[
+            "-v",
+            "error",
+            "-count_frames",
+            "-show_entries",
+            "stream=codec_type,codec_name,nb_read_frames",
+            "-of",
+            "json",
+        ],
+        &request.output_path,
+    );
+    let data: serde_json::Value = serde_json::from_slice(&probe).unwrap();
+    let streams = data["streams"].as_array().unwrap();
+    assert_eq!(streams.len(), 2, "{data}");
+    for (kind, codec) in [("video", "h264"), ("audio", "flac")] {
+        let stream = streams
+            .iter()
+            .find(|stream| stream["codec_type"] == kind)
+            .unwrap_or_else(|| panic!("Missing {kind} stream: {data}"));
+        assert_eq!(stream["codec_name"], codec, "{data}");
+        assert!(
+            stream["nb_read_frames"]
+                .as_str()
+                .and_then(|s| s.parse::<u64>().ok())
+                .is_some_and(|frames| frames > 0),
+            "No decoded {kind} frames: {data}"
+        );
+    }
+}
+
+fn run_media_tool(program: &str, args: &[&str], path: &Path) -> Vec<u8> {
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let output = command.args(args).arg(path).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{program} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
 }
 
 fn mux_request(dir: PathBuf) -> MuxRequest {
