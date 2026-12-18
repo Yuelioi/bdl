@@ -318,9 +318,11 @@ fn basic_mux_args(request: &MuxRequest) -> Result<Vec<OsString>, MuxError> {
 
 fn push_output(args: &mut Vec<OsString>, output_path: &Path) {
     if is_mp4_like(output_path) {
-        // FFmpeg's MOV/MP4 writer requires unofficial compliance to preserve
-        // AV_PKT_DATA_DOVI_CONF. Stream copy alone does not write this record.
-        args.extend([os("-strict"), os("unofficial")]);
+        // FFmpeg's MOV/MP4 writer requires unofficial compliance (-1) to preserve
+        // AV_PKT_DATA_DOVI_CONF, and older FFmpeg builds (<= 5.0) require experimental
+        // compliance (-2) to mux FLAC (Bilibili Hi-Res) into MP4. `-strict experimental`
+        // satisfies both while MP4 output uses stream copy.
+        args.extend([os("-strict"), os("experimental")]);
     }
     args.push(output_path.as_os_str().to_owned());
 }
@@ -490,10 +492,10 @@ mod tests {
     }
 
     #[test]
-    fn media_preferences_mp4_allows_dolby_configuration_in_both_mux_paths() {
+    fn media_preferences_mp4_allows_dolby_and_flac_in_both_mux_paths() {
         use super::{MuxRequest, ffmpeg_args, os};
         for with_subtitles in [false, true] {
-            for extension in ["mp4", "mkv"] {
+            for extension in ["mp4", "m4v", "mov", "mkv"] {
                 let request = MuxRequest {
                     video_path: Some("video.m4s".into()),
                     audio_path: Some("audio.m4s".into()),
@@ -506,10 +508,10 @@ mod tests {
                     },
                 };
                 let args = ffmpeg_args(&request).unwrap();
-                let has_dolby_compliance = args
+                let has_experimental_compliance = args
                     .windows(2)
-                    .any(|pair| pair == [os("-strict"), os("unofficial")]);
-                assert_eq!(has_dolby_compliance, extension == "mp4");
+                    .any(|pair| pair == [os("-strict"), os("experimental")]);
+                assert_eq!(has_experimental_compliance, extension != "mkv");
                 assert_eq!(args.last().unwrap(), request.output_path.as_os_str());
                 assert!(args.contains(&os("copy")));
             }

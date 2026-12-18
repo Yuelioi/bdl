@@ -498,6 +498,90 @@ async fn media_muxer_real_mkv_json_subtitle_and_cover() {
     );
 }
 
+#[tokio::test]
+#[ignore = "requires local FFmpeg"]
+async fn real_flac_in_mp4_mux_succeeds() {
+    let dir = temp_case_dir("real-flac-mp4").await;
+    let video = dir.join("video.m4s");
+    let audio = dir.join("audio.m4s");
+
+    let mut video_gen = std::process::Command::new("ffmpeg");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        video_gen.creation_flags(0x08000000);
+    }
+    let video_out = video_gen
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=160x90:d=1",
+            "-c:v",
+            "libx264",
+            "-movflags",
+            "frag_keyframe+empty_moov",
+            "-f",
+            "mp4",
+        ])
+        .arg(&video)
+        .output()
+        .unwrap();
+    assert!(
+        video_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&video_out.stderr)
+    );
+
+    let mut audio_gen = std::process::Command::new("ffmpeg");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        audio_gen.creation_flags(0x08000000);
+    }
+    let audio_out = audio_gen
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:a",
+            "flac",
+            "-strict",
+            "experimental",
+            "-movflags",
+            "frag_keyframe+empty_moov",
+            "-f",
+            "mp4",
+        ])
+        .arg(&audio)
+        .output()
+        .unwrap();
+    assert!(
+        audio_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&audio_out.stderr)
+    );
+
+    let request = MuxRequest {
+        video_path: Some(video),
+        audio_path: Some(audio),
+        output_path: dir.join("output.mp4"),
+        cover_path: None,
+        subtitle_paths: Vec::new(),
+    };
+    MediaMuxer::new(MediaMuxerConfig::default())
+        .unwrap()
+        .mux(&request)
+        .await
+        .unwrap();
+
+    let metadata = tokio::fs::metadata(&request.output_path).await.unwrap();
+    assert!(metadata.len() > 0);
+}
+
 fn mux_request(dir: PathBuf) -> MuxRequest {
     MuxRequest {
         video_path: Some(dir.join("video.m4s")),
