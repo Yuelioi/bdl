@@ -4,21 +4,29 @@ import { mobilePickExportDirectory } from '../../api/tauri';
 import { isAndroidPlatform, isMobilePlatform } from '../../platform/environment';
 import { useSettingsStore, validateNamingTemplate } from '../../stores/settings';
 import { downloadWorkflowError } from '../../utils/downloadWorkflow';
+import {
+  applyMediaSelectionToPreset,
+  presetMediaSelection,
+  presetMediaSelectionChanged,
+} from '../settings/mediaPreferenceOptions';
 import UiButton from '../../ui/Button.vue';
-import UiCheckbox from '../../ui/Checkbox.vue';
 import UiDialog from '../../ui/Dialog.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
 import DownloadOptionsFields from './DownloadOptionsFields.vue';
-import { defaultRunOptions, type RunDownloadOptions } from './runDownloadOptions';
+import {
+  defaultRunOptions,
+  mediaTaskOptionsForRun,
+  type ConfirmedDownloadOptions,
+  type DownloadEstimateOptions,
+} from './runDownloadOptions';
 
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ description?: string; disabled?: boolean; submitting?: boolean; estimate?: string }>();
-const emit = defineEmits<{ confirm: [options: RunDownloadOptions]; preset: [id: string] }>();
+const emit = defineEmits<{ confirm: [options: ConfirmedDownloadOptions]; estimate: [options: DownloadEstimateOptions] }>();
 const settings = useSettingsStore();
 const mobile = isMobilePlatform();
 const draft = ref(defaultRunOptions(settings.saved));
 const revision = ref(0);
-const remember = ref(false);
 const saving = ref(false);
 const error = ref('');
 const busy = computed(() => saving.value || props.submitting);
@@ -30,12 +38,37 @@ function reset() {
   draft.value = defaultRunOptions(settings.saved);
   revision.value++;
   error.value = '';
-  remember.value = false;
 }
 watch(open, visible => { if (visible) reset(); }, { immediate: true });
-watch([open, preset], ([visible, selected]) => {
-  if (visible && selected) emit('preset', selected.id);
-}, { immediate: true });
+watch(
+  () => draft.value.downloadPresetId,
+  (nextId, prevId) => {
+    if (!open.value || nextId === prevId || saving.value) return;
+    const nextPreset = settings.saved.download_presets.find(p => p.id === nextId);
+    Object.assign(draft.value, presetMediaSelection(nextPreset, settings.saved));
+  },
+);
+watch(
+  [
+    open,
+    () => preset.value?.id,
+    () => draft.value.useGlobalMediaPreferences,
+    () => draft.value.quality,
+    () => draft.value.videoCodec,
+    () => draft.value.audioQuality,
+    () => draft.value.audioCodec,
+    () => draft.value.missingQualityPolicy,
+  ],
+  ([visible, selectedId]) => {
+    if (visible && selectedId && !saving.value) {
+      emit('estimate', {
+        downloadPresetId: selectedId,
+        ...mediaTaskOptionsForRun(draft.value, settings.saved),
+      });
+    }
+  },
+  { immediate: true },
+);
 async function chooseDirectory() {
   try {
     const directory = await mobilePickExportDirectory();
@@ -49,22 +82,32 @@ async function chooseDirectory() {
 }
 async function confirm() {
   if (busy.value || props.disabled || invalid.value || (mobile && !draft.value.documentTreeOutput)) return;
-  const options = { ...draft.value, downloadDir: draft.value.downloadDir.trim() || 'downloads' };
+  const options: ConfirmedDownloadOptions = {
+    ...draft.value,
+    downloadDir: draft.value.downloadDir.trim() || 'downloads',
+    ...mediaTaskOptionsForRun(draft.value, settings.saved),
+  };
   error.value = '';
-  if (remember.value) {
+  const selectedPreset = preset.value;
+  const presetSwitched = options.downloadPresetId !== settings.saved.selected_download_preset;
+  const mediaChanged = Boolean(selectedPreset && presetMediaSelectionChanged(selectedPreset, draft.value));
+  if (selectedPreset && mediaChanged) {
     saving.value = true;
     try {
-      const saved = await settings.saveAppPreferences({
+      await settings.persistDownloadPreset(
+        applyMediaSelectionToPreset(selectedPreset, draft.value),
+        false,
+        presetSwitched,
+      );
+    } finally {
+      saving.value = false;
+    }
+  } else if (presetSwitched) {
+    saving.value = true;
+    try {
+      await settings.saveAppPreferences({
         selected_download_preset: options.downloadPresetId,
-        naming_template: options.namingTemplate,
-        naming_template_version: options.namingVersion,
-        duplicate_naming_strategy: options.duplicateNamingStrategy,
-        ...(mobile ? { document_tree_output: options.documentTreeOutput } : { download_dir: options.downloadDir }),
       });
-      if (!saved) {
-        error.value = '保存失败，请重试或取消勾选「记住本次选择」。';
-        return;
-      }
     } finally {
       saving.value = false;
     }
@@ -83,6 +126,12 @@ async function confirm() {
         :key="revision"
         v-model:download-dir="draft.downloadDir"
         v-model:download-preset-id="draft.downloadPresetId"
+        v-model:use-global-media-preferences="draft.useGlobalMediaPreferences"
+        v-model:quality="draft.quality"
+        v-model:video-codec="draft.videoCodec"
+        v-model:audio-quality="draft.audioQuality"
+        v-model:audio-codec="draft.audioCodec"
+        v-model:missing-quality-policy="draft.missingQualityPolicy"
         v-model:naming-template="draft.namingTemplate"
         v-model:naming-version="draft.namingVersion"
         v-model:duplicate-naming-strategy="draft.duplicateNamingStrategy"
@@ -99,7 +148,6 @@ async function confirm() {
       </div>
     </div>
     <template #footer>
-      <UiCheckbox v-model="remember" class="remember" label="记住本次选择" :disabled="busy" />
       <UiButton variant="secondary" :disabled="busy" @click="open = false">取消</UiButton>
       <UiButton :disabled="busy || disabled || !!invalid || (mobile && !draft.documentTreeOutput)" @click="confirm">
         <UIcon name="i-tabler-download" aria-hidden="true" />开始下载
@@ -123,12 +171,8 @@ async function confirm() {
   gap: var(--space-4);
 }
 
-.remember,
 .estimate {
   margin-inline-end: auto;
-}
-
-.estimate {
   color: var(--workspace-muted);
   font-size: var(--font-12);
 }

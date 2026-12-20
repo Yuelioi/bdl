@@ -921,7 +921,7 @@ pub async fn inspect_media_streams(
         })?;
     preset
         .workflow
-        .with_quality_settings(&settings)
+        .resolve_media_settings(&settings)
         .apply(&mut options)?;
     Ok(inspect_streams(part, &options))
 }
@@ -933,36 +933,7 @@ pub async fn selection_estimate_size(
     snapshot: NormalizedSourceTree,
 ) -> CommandResult<DownloadSizeEstimate> {
     let settings = state.settings()?;
-    let mut options = DownloadOptions::new(PathBuf::from("downloads"));
-    if let Some(id) = &request.download_preset_id {
-        let workflow = &settings
-            .download_presets
-            .iter()
-            .find(|preset| &preset.id == id)
-            .ok_or_else(|| {
-                BdlError::classified(
-                    ErrorCode::QueuePresetMissing,
-                    "下载预设已不存在，请重新选择。",
-                )
-            })?
-            .workflow;
-        workflow
-            .with_quality_settings(&settings)
-            .apply(&mut options)?;
-    } else {
-        apply_media_options(
-            &mut options,
-            MediaOptionOverrides {
-                media_mode: request.media_mode.as_deref(),
-                quality: request.quality.as_deref(),
-                audio_quality: request.audio_quality.as_deref(),
-                codec: request.codec.as_deref(),
-                missing_quality_policy: request.missing_quality_policy.as_deref(),
-                media_preferences: request.media_preferences.as_ref(),
-            },
-            &settings,
-        )?;
-    }
+    let options = estimate_download_options(&request, &settings)?;
     let selected_part_ids = request.part_ids.into_iter().map(PartId).collect::<Vec<_>>();
     let tree = snapshot;
     let part_ids = crate::parse_session::normalize_selected_part_ids(&tree, &selected_part_ids);
@@ -975,6 +946,27 @@ pub async fn selection_estimate_size(
     Ok(estimate_selected_parts_download_size(
         &tree, &part_ids, &options,
     )?)
+}
+
+pub(crate) fn estimate_download_options(
+    request: &SelectionEstimateSizeRequest,
+    settings: &SettingsSnapshot,
+) -> CommandResult<DownloadOptions> {
+    let mut options = DownloadOptions::new(PathBuf::from("downloads"));
+    let overrides = MediaOptionOverrides {
+        media_mode: request.media_mode.as_deref(),
+        quality: request.quality.as_deref(),
+        audio_quality: request.audio_quality.as_deref(),
+        codec: request.codec.as_deref(),
+        missing_quality_policy: request.missing_quality_policy.as_deref(),
+        media_preferences: request.media_preferences.as_ref(),
+    };
+    if let Some(id) = &request.download_preset_id {
+        preset_workflow_with_overrides(settings, id, &overrides)?.apply(&mut options)?;
+    } else {
+        apply_media_options(&mut options, overrides, settings)?;
+    }
+    Ok(options)
 }
 
 pub(crate) fn download_options_from_request(
@@ -1022,17 +1014,18 @@ pub(crate) fn download_options_from_request(
         options.manual_streams = Some(manual.clone());
         Some(manual.workflow(request.output_extension.as_deref().unwrap_or("mp4")))
     } else if let Some(id) = &request.download_preset_id {
-        let preset = settings
-            .download_presets
-            .iter()
-            .find(|preset| &preset.id == id)
-            .ok_or_else(|| {
-                BdlError::classified(
-                    ErrorCode::QueuePresetMissing,
-                    "下载预设已不存在，请重新选择。",
-                )
-            })?;
-        Some(preset.workflow.with_quality_settings(settings))
+        Some(preset_workflow_with_overrides(
+            settings,
+            id,
+            &MediaOptionOverrides {
+                media_mode: None,
+                quality: request.quality.as_deref(),
+                audio_quality: request.audio_quality.as_deref(),
+                codec: request.codec.as_deref(),
+                missing_quality_policy: request.missing_quality_policy.as_deref(),
+                media_preferences: request.media_preferences.as_ref(),
+            },
+        )?)
     } else {
         request.download_workflow.clone()
     };
@@ -1140,6 +1133,47 @@ struct MediaOptionOverrides<'a> {
     codec: Option<&'a str>,
     missing_quality_policy: Option<&'a str>,
     media_preferences: Option<&'a bdl_core::media_preferences::MediaPreferences>,
+}
+
+fn apply_workflow_media_overrides(
+    workflow: &mut bdl_core::workflow::DownloadWorkflow,
+    overrides: &MediaOptionOverrides<'_>,
+) {
+    if let Some(quality) = overrides.quality {
+        workflow.quality = quality.to_owned();
+    }
+    if let Some(audio_quality) = overrides.audio_quality {
+        workflow.audio_quality = audio_quality.to_owned();
+    }
+    if let Some(codec) = overrides.codec {
+        workflow.codec = codec.to_owned();
+    }
+    if let Some(media_preferences) = overrides.media_preferences {
+        workflow.media_preferences = media_preferences.clone();
+    }
+    if let Some(missing_quality_policy) = overrides.missing_quality_policy {
+        workflow.missing_quality_policy = missing_quality_policy.to_owned();
+    }
+}
+
+fn preset_workflow_with_overrides(
+    settings: &SettingsSnapshot,
+    preset_id: &str,
+    overrides: &MediaOptionOverrides<'_>,
+) -> CommandResult<bdl_core::workflow::DownloadWorkflow> {
+    let preset = settings
+        .download_presets
+        .iter()
+        .find(|preset| preset.id == preset_id)
+        .ok_or_else(|| {
+            BdlError::classified(
+                ErrorCode::QueuePresetMissing,
+                "下载预设已不存在，请重新选择。",
+            )
+        })?;
+    let mut workflow = preset.workflow.resolve_media_settings(settings);
+    apply_workflow_media_overrides(&mut workflow, overrides);
+    Ok(workflow)
 }
 
 fn apply_media_options(
@@ -3347,7 +3381,7 @@ mod tests {
         let request: super::SelectionCreateTasksRequest =
             serde_json::from_value(serde_json::json!({
                 "source_id": "test", "part_ids": [], "download_preset_id": "subtitles",
-                "media_mode": "audio_video", "quality": "120", "embed_cover": true,
+                "media_mode": "audio_video", "embed_cover": true,
                 "output_extension": "mkv", "naming_template": "{title}.{ext}", "naming_template_version": 2,
                 "duplicate_naming_strategy": "append_suffix"
             }))
@@ -3391,6 +3425,219 @@ mod tests {
         let page = super::download_options_from_request(&continued, &settings, None).unwrap();
         assert_eq!(page.workflow, options.workflow);
         assert_eq!(page.output_extension, "srt");
+    }
+
+    #[test]
+    fn preset_download_applies_per_request_media_overrides_and_auto_fallback() {
+        let mut settings = super::SettingsSnapshot::default().normalized();
+        settings.quality = "80".into();
+        settings.audio_quality = "30280".into();
+        settings.missing_quality_policy = "skip".into();
+        let override_payload = serde_json::json!({
+            "source_id": "test",
+            "part_ids": [],
+            "download_preset_id": "video",
+            "media_mode": "audio_only",
+            "output_extension": "mkv",
+            "quality": "120",
+            "audio_quality": "30251",
+            "codec": "auto",
+            "media_preferences": {
+                "video": [],
+                "audio": [],
+                "video_codecs": ["hevc", "avc", "av1"],
+                "audio_codecs": ["flac", "aac", "eac3"]
+            },
+            "missing_quality_policy": "lower"
+        });
+        let request: super::SelectionCreateTasksRequest =
+            serde_json::from_value(override_payload.clone()).unwrap();
+        let options = super::download_options_from_request(&request, &settings, None).unwrap();
+        assert_eq!(
+            options.media_mode,
+            bdl_core::planner::DownloadMediaMode::AudioVideo
+        );
+        assert_eq!(options.output_extension, "mp4");
+        assert_eq!(
+            options.video_quality,
+            bdl_core::planner::StreamPreference::Quality(120)
+        );
+        assert_eq!(
+            options.audio_quality,
+            bdl_core::planner::StreamPreference::Quality(30251)
+        );
+        assert_eq!(
+            options.missing_quality_policy,
+            bdl_core::planner::MissingQualityPolicy::Lower
+        );
+        assert_eq!(
+            options.media_preferences.video_codecs,
+            vec![
+                bdl_core::model::StreamCodec::Hevc,
+                bdl_core::model::StreamCodec::Avc,
+                bdl_core::model::StreamCodec::Av1,
+            ]
+        );
+        assert_eq!(
+            options.media_preferences.audio_codecs,
+            vec![
+                bdl_core::model::StreamCodec::Flac,
+                bdl_core::model::StreamCodec::Aac,
+                bdl_core::model::StreamCodec::Eac3,
+            ]
+        );
+        let workflow = options.workflow.as_ref().unwrap();
+        assert_eq!(workflow.quality, "120");
+        assert_eq!(workflow.audio_quality, "30251");
+        assert_eq!(workflow.missing_quality_policy, "lower");
+
+        let estimate_request: super::SelectionEstimateSizeRequest =
+            serde_json::from_value(override_payload).unwrap();
+        let estimate_options =
+            super::estimate_download_options(&estimate_request, &settings).unwrap();
+        assert_eq!(estimate_options.video_quality, options.video_quality);
+        assert_eq!(estimate_options.audio_quality, options.audio_quality);
+        assert_eq!(
+            estimate_options.missing_quality_policy,
+            options.missing_quality_policy
+        );
+        assert_eq!(
+            estimate_options.media_preferences,
+            options.media_preferences
+        );
+
+        let mut invalid_quality = request.clone();
+        invalid_quality.quality = Some("invalid".into());
+        assert!(super::download_options_from_request(&invalid_quality, &settings, None).is_err());
+
+        let mut invalid_policy = request;
+        invalid_policy.missing_quality_policy = Some("invalid".into());
+        assert!(super::download_options_from_request(&invalid_policy, &settings, None).is_err());
+    }
+
+    #[test]
+    fn preset_global_toggle_follows_global_or_preset_media_preferences() {
+        let mut settings = super::SettingsSnapshot::default().normalized();
+        settings.quality = "80".into();
+        settings.audio_quality = "30280".into();
+        settings.missing_quality_policy = "skip".into();
+        settings.media_preferences.video_codecs = vec![bdl_core::model::StreamCodec::Avc];
+
+        // use_global_media_preferences = true inherits global quality and missing_quality_policy (Option A).
+        let global_req: super::SelectionCreateTasksRequest =
+            serde_json::from_value(serde_json::json!({
+                "source_id": "test",
+                "part_ids": [],
+                "download_preset_id": "video"
+            }))
+            .unwrap();
+        let global_opts =
+            super::download_options_from_request(&global_req, &settings, None).unwrap();
+        assert_eq!(
+            global_opts.video_quality,
+            bdl_core::planner::StreamPreference::Quality(80)
+        );
+        assert_eq!(
+            global_opts.audio_quality,
+            bdl_core::planner::StreamPreference::Quality(30280)
+        );
+        assert_eq!(
+            global_opts.missing_quality_policy,
+            bdl_core::planner::MissingQualityPolicy::Skip
+        );
+        assert_eq!(
+            global_opts.media_preferences.video_codecs,
+            vec![bdl_core::model::StreamCodec::Avc]
+        );
+
+        // use_global_media_preferences = false preserves preset media preferences and auto fallback.
+        let preset = settings
+            .download_presets
+            .iter_mut()
+            .find(|p| p.id == "video")
+            .unwrap();
+        preset.workflow.use_global_media_preferences = false;
+        preset.workflow.quality = "120".into();
+        preset.workflow.audio_quality = "30251".into();
+        preset.workflow.codec = "auto".into();
+        preset.workflow.missing_quality_policy = "lower".into();
+        preset.workflow.media_preferences.video_codecs = vec![
+            bdl_core::model::StreamCodec::Hevc,
+            bdl_core::model::StreamCodec::Avc,
+            bdl_core::model::StreamCodec::Av1,
+        ];
+        preset.workflow.media_preferences.audio_codecs = vec![
+            bdl_core::model::StreamCodec::Flac,
+            bdl_core::model::StreamCodec::Aac,
+            bdl_core::model::StreamCodec::Eac3,
+        ];
+
+        let custom_opts =
+            super::download_options_from_request(&global_req, &settings, None).unwrap();
+        assert_eq!(
+            custom_opts.video_quality,
+            bdl_core::planner::StreamPreference::Quality(120)
+        );
+        assert_eq!(
+            custom_opts.audio_quality,
+            bdl_core::planner::StreamPreference::Quality(30251)
+        );
+        assert_eq!(
+            custom_opts.missing_quality_policy,
+            bdl_core::planner::MissingQualityPolicy::Lower
+        );
+        assert_eq!(
+            custom_opts.media_preferences.video_codecs,
+            vec![
+                bdl_core::model::StreamCodec::Hevc,
+                bdl_core::model::StreamCodec::Avc,
+                bdl_core::model::StreamCodec::Av1,
+            ]
+        );
+        assert_eq!(
+            custom_opts.media_preferences.audio_codecs,
+            vec![
+                bdl_core::model::StreamCodec::Flac,
+                bdl_core::model::StreamCodec::Aac,
+                bdl_core::model::StreamCodec::Eac3,
+            ]
+        );
+
+        let est_req: super::SelectionEstimateSizeRequest =
+            serde_json::from_value(serde_json::json!({
+                "source_id": "test",
+                "part_ids": [],
+                "download_preset_id": "video"
+            }))
+            .unwrap();
+        let est_opts = super::estimate_download_options(&est_req, &settings).unwrap();
+        assert_eq!(est_opts.video_quality, custom_opts.video_quality);
+        assert_eq!(est_opts.audio_quality, custom_opts.audio_quality);
+        assert_eq!(
+            est_opts.missing_quality_policy,
+            custom_opts.missing_quality_policy
+        );
+        assert_eq!(est_opts.media_preferences, custom_opts.media_preferences);
+
+        // Custom preset missing_quality_policy = "skip" overrides global "lower".
+        settings.missing_quality_policy = "lower".into();
+        let preset = settings
+            .download_presets
+            .iter_mut()
+            .find(|p| p.id == "video")
+            .unwrap();
+        preset.workflow.missing_quality_policy = "skip".into();
+        let custom_skip_opts =
+            super::download_options_from_request(&global_req, &settings, None).unwrap();
+        assert_eq!(
+            custom_skip_opts.missing_quality_policy,
+            bdl_core::planner::MissingQualityPolicy::Skip
+        );
+        let custom_skip_est = super::estimate_download_options(&est_req, &settings).unwrap();
+        assert_eq!(
+            custom_skip_est.missing_quality_policy,
+            bdl_core::planner::MissingQualityPolicy::Skip
+        );
     }
 
     #[test]

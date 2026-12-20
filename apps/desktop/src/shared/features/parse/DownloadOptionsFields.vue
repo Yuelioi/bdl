@@ -6,11 +6,12 @@ import NamingPresetSelect from '../settings/NamingPresetSelect.vue';
 import DownloadPresetDialog from '../settings/DownloadPresetDialog.vue';
 import { useUiStore } from '../../stores/ui';
 import PresetSelectActions from '../settings/PresetSelectActions.vue';
+import MediaPreferenceCard from '../settings/MediaPreferenceCard.vue';
 import SettingsCard from '../settings/SettingsCard.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
 import { computed, ref } from 'vue';
-import type { SettingsSnapshot } from '../../api/dto';
+import type { AudioCodecPreference, SettingsSnapshot, VideoCodecPreference } from '../../api/dto';
 import { isMobilePlatform } from '../../platform/environment';
 import { useSettingsStore } from '../../stores/settings';
 import UiButton from '../../ui/Button.vue';
@@ -19,6 +20,12 @@ defineProps<{ disabled?: boolean; directoryName?: string | null }>();
 const emit = defineEmits<{ chooseDirectory: []; manage: []; error: [error: unknown] }>();
 const downloadDir = defineModel<string>('downloadDir', { required: true });
 const downloadPresetId = defineModel<string>('downloadPresetId', { required: true });
+const useGlobalMediaPreferences = defineModel<boolean>('useGlobalMediaPreferences', { required: true });
+const quality = defineModel<string>('quality', { required: true });
+const videoCodec = defineModel<VideoCodecPreference>('videoCodec', { required: true });
+const audioQuality = defineModel<string>('audioQuality', { required: true });
+const audioCodec = defineModel<AudioCodecPreference | 'auto'>('audioCodec', { required: true });
+const missingQualityPolicy = defineModel<'lower' | 'skip'>('missingQualityPolicy', { required: true });
 const namingTemplate = defineModel<string>('namingTemplate', { required: true });
 const namingVersion = defineModel<1 | 2>('namingVersion', { required: true });
 const duplicateNamingStrategy = defineModel<SettingsSnapshot['duplicate_naming_strategy']>('duplicateNamingStrategy', {
@@ -35,6 +42,8 @@ const effectiveOutputExtension = computed(() =>
   selectedPreset.value ? workflowExtension(selectedPreset.value.workflow) : 'mp4',
 );
 const outputPreview = computed(() => (selectedPreset.value ? workflowOutputs(selectedPreset.value.workflow) : []));
+const includesVideo = computed(() => selectedPreset.value?.workflow.video.enabled ?? true);
+const includesAudio = computed(() => selectedPreset.value?.workflow.audio.enabled ?? true);
 const downloadPresetOpen = ref(false);
 const downloadPresetMode = ref<'create' | 'edit' | 'copy'>('create');
 const openDownloadPreset = (mode: 'create' | 'edit' | 'copy' = 'create') => {
@@ -88,6 +97,17 @@ const chooseDownloadDir = async () => {
         </ul>
       </div>
     </SettingsCard>
+    <MediaPreferenceCard
+      v-model:use-global="useGlobalMediaPreferences"
+      v-model:quality="quality"
+      v-model:video-codec="videoCodec"
+      v-model:audio-quality="audioQuality"
+      v-model:audio-codec="audioCodec"
+      v-model:missing-quality-policy="missingQualityPolicy"
+      :includes-video="includesVideo"
+      :includes-audio="includesAudio"
+      :disabled="disabled"
+    />
     <SettingsCard title="保存与命名" icon="i-tabler-folder-open" framed>
       <div v-if="!mobile" class="options-preset-row">
         <UiTextField v-model="downloadDir" label="保存目录" placeholder="留空时使用 downloads" :disabled="disabled" />

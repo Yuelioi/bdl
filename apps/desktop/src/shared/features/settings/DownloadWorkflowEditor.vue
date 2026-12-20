@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import SettingsCard from './SettingsCard.vue';
+import MediaPreferenceCard from './MediaPreferenceCard.vue';
 import NfoOptionsEditor from './NfoOptionsEditor.vue';
 import { createNfoOptions } from '../../utils/nfo';
 import { computed, ref, watch } from 'vue';
 import type { DownloadWorkflow, WorkflowAssetOutput } from '../../api/dto';
+import { useSettingsStore } from '../../stores/settings';
+import { applyMediaSelectionToWorkflow, presetMediaSelection } from './mediaPreferenceOptions';
 import UiCheckbox from '../../ui/Checkbox.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
@@ -13,6 +16,34 @@ import { isAndroidPlatform } from '../../platform/environment';
 
 const flow = defineModel<DownloadWorkflow>({ required: true });
 const { disabled = false } = defineProps<{ disabled?: boolean }>();
+const settings = useSettingsStore();
+const mediaSelection = ref(presetMediaSelection({ workflow: flow.value }, settings.saved));
+const useGlobalMedia = computed({
+  get: () => flow.value.use_global_media_preferences ?? true,
+  set: (value: boolean) => {
+    mediaSelection.value.useGlobalMediaPreferences = value;
+    flow.value = applyMediaSelectionToWorkflow(flow.value, {
+      ...mediaSelection.value,
+      useGlobalMediaPreferences: value,
+    });
+  },
+});
+watch(
+  () => [
+    mediaSelection.value.quality,
+    mediaSelection.value.videoCodec,
+    mediaSelection.value.audioQuality,
+    mediaSelection.value.audioCodec,
+    mediaSelection.value.missingQualityPolicy,
+  ],
+  () => {
+    if (useGlobalMedia.value) return;
+    flow.value = applyMediaSelectionToWorkflow(flow.value, {
+      ...mediaSelection.value,
+      useGlobalMediaPreferences: false,
+    });
+  },
+);
 const nfoOptions = computed({
   get: () => flow.value.nfo_options ?? createNfoOptions(),
   set: (value) => {
@@ -123,6 +154,17 @@ const subtitleFormat = computed({
         <UiCheckbox v-model="flow.nfo" label="生成 NFO" :disabled="disabled" />
       </div>
     </SettingsCard>
+    <MediaPreferenceCard
+      v-model:use-global="useGlobalMedia"
+      v-model:quality="mediaSelection.quality"
+      v-model:video-codec="mediaSelection.videoCodec"
+      v-model:audio-quality="mediaSelection.audioQuality"
+      v-model:audio-codec="mediaSelection.audioCodec"
+      v-model:missing-quality-policy="mediaSelection.missingQualityPolicy"
+      :includes-video="video"
+      :includes-audio="audio"
+      :disabled="disabled"
+    />
     <SettingsCard class="workflow-output-options" aria-label="转换与封装" framed>
       <UiTabs v-model="tab" :tabs="tabs" embedded />
       <div class="workflow-tab-content">

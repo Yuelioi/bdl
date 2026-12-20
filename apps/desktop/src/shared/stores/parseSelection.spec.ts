@@ -157,6 +157,93 @@ describe('selection and download requests', () => {
     expect(api.selectionPrepare).toHaveBeenCalledTimes(1)
   })
 
+  it('forwards per-download media overrides and auto fallback alongside downloadPresetId', async () => {
+    const parse = useParseStore()
+    const settings = useSettingsStore()
+    settings.loaded = true
+    settings.saved.missing_quality_policy = 'skip'
+    const tree = sourceTree('source:preset-media', '预设覆盖')
+    parse.upsertSource(tree)
+    const prepared = structuredClone(tree)
+    prepared.groups[0]!.items[0]!.parts[0]!.cid = 456
+    prepared.groups[0]!.items[0]!.parts[0]!.streams.push({
+      id: 'audio', kind: 'audio', quality: { kind: 'best' }, codec: 'aac',
+      bandwidth: 128000, urls: [], headers: [], acquired_at: new Date().toISOString(),
+    })
+    api.selectionPrepare.mockResolvedValueOnce(prepared)
+    api.selectionEstimateSize.mockResolvedValue({
+      estimated_bytes: 98_765_432,
+      estimated_parts: 1,
+      unknown_streams: 0,
+    })
+    api.selectionCreateTasks.mockResolvedValue({
+      created: [],
+      duplicates: [],
+      skipped_existing: 0,
+      requires_confirmation: false,
+    })
+
+    const overrides = {
+      downloadPresetId: 'video',
+      quality: '120',
+      audioQuality: '30251',
+      codec: 'auto' as const,
+      mediaPreferences: {
+        video: [],
+        audio: [],
+        video_codecs: ['hevc', 'avc', 'av1'] as ('hevc' | 'avc' | 'av1')[],
+        audio_codecs: ['flac', 'aac', 'eac3'] as ('flac' | 'aac' | 'eac3')[],
+      },
+      missingQualityPolicy: 'lower' as const,
+    }
+
+    await parse.estimateDownloadSizeForSources(['source:preset-media'], overrides)
+    expect(api.selectionEstimateSize.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        download_preset_id: 'video',
+        quality: '120',
+        audio_quality: '30251',
+        codec: 'auto',
+        missing_quality_policy: 'lower',
+        media_preferences: {
+          video: [],
+          audio: [],
+          video_codecs: ['hevc', 'avc', 'av1'],
+          audio_codecs: ['flac', 'aac', 'eac3'],
+        },
+      }),
+    )
+
+    await parse.createTasksForSelection('source:preset-media', overrides)
+    expect(api.selectionCreateTasks.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        download_preset_id: 'video',
+        quality: '120',
+        audio_quality: '30251',
+        codec: 'auto',
+        missing_quality_policy: 'lower',
+        media_preferences: {
+          video: [],
+          audio: [],
+          video_codecs: ['hevc', 'avc', 'av1'],
+          audio_codecs: ['flac', 'aac', 'eac3'],
+        },
+      }),
+    )
+
+    // Option A: global mode preserves global missing_quality_policy ('skip').
+    await parse.createTasksForSelection('source:preset-media', {
+      ...overrides,
+      missingQualityPolicy: 'skip',
+    })
+    expect(api.selectionCreateTasks.mock.calls[1]?.[0]).toEqual(
+      expect.objectContaining({
+        download_preset_id: 'video',
+        missing_quality_policy: 'skip',
+      }),
+    )
+  })
+
   it('reports existing final outputs skipped during task creation', async () => {
     const parse = useParseStore()
     const settings = useSettingsStore()

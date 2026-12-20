@@ -60,6 +60,78 @@ describe('background parse and download', () => {
     expect(parse.backgroundJob).toMatchObject({ status: 'completed', processed: 3 })
   })
 
+  it('applies per-download media preference overrides and auto fallback into background workflow', async () => {
+    const parse = useParseStore()
+    const saved = useSettingsStore().saved
+    saved.quality = '80'
+    saved.audio_quality = '30280'
+    saved.missing_quality_policy = 'skip'
+    const tree = sourceTree('collection:override', '合集')
+    tree.source.kind = 'collection'
+    parse.upsertSource(tree)
+    await parse.startBackgroundDownload(tree.source.id, false, {
+      downloadPresetId: 'video',
+      quality: '120',
+      audioQuality: '30251',
+      codec: 'auto',
+      mediaPreferences: {
+        video: [],
+        audio: [],
+        video_codecs: ['hevc', 'avc', 'av1'],
+        audio_codecs: ['flac', 'aac', 'eac3'],
+      },
+      missingQualityPolicy: 'lower',
+    })
+    const workflow = api.selectionEnqueueBatch.mock.calls[0]?.[0].download_workflow
+    expect(workflow).toMatchObject({
+      quality: '120',
+      audio_quality: '30251',
+      codec: 'auto',
+      missing_quality_policy: 'lower',
+      media_preferences: {
+        video: [],
+        audio: [],
+        video_codecs: ['hevc', 'avc', 'av1'],
+        audio_codecs: ['flac', 'aac', 'eac3'],
+      },
+    })
+  })
+
+  it('preserves a preset custom media preferences when use_global_media_preferences is false', async () => {
+    const parse = useParseStore()
+    const saved = useSettingsStore().saved
+    saved.quality = '80'
+    saved.missing_quality_policy = 'skip'
+    const preset = saved.download_presets.find(p => p.id === 'video')!
+    preset.workflow.use_global_media_preferences = false
+    preset.workflow.quality = '120'
+    preset.workflow.audio_quality = '30251'
+    preset.workflow.codec = 'auto'
+    preset.workflow.missing_quality_policy = 'lower'
+    preset.workflow.media_preferences = {
+      video: [],
+      audio: [],
+      video_codecs: ['hevc', 'avc', 'av1'],
+      audio_codecs: ['flac', 'aac', 'eac3'],
+    }
+    const tree = sourceTree('collection:custom-preset', '自定义预设合集')
+    tree.source.kind = 'collection'
+    parse.upsertSource(tree)
+    await parse.startBackgroundDownload(tree.source.id, false, { downloadPresetId: 'video' })
+    expect(api.selectionEnqueueBatch.mock.calls[0]?.[0].download_workflow).toMatchObject({
+      use_global_media_preferences: false,
+      quality: '120',
+      audio_quality: '30251',
+      missing_quality_policy: 'lower',
+      media_preferences: {
+        video: [],
+        audio: [],
+        video_codecs: ['hevc', 'avc', 'av1'],
+        audio_codecs: ['flac', 'aac', 'eac3'],
+      },
+    })
+  })
+
   it.each([
     ['uploader', 30, true],
     ['uploader', 30, false],

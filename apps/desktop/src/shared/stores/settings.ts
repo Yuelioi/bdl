@@ -300,9 +300,14 @@ export const useSettingsStore = defineStore('settings', {
         const selected = applyOnSave ? preset.id : this.saved.selected_download_preset
         if (downloadPresetsError(items, selected)) return false
         try {
-          await this.writeSettings({ download_presets: items, ...(applyOnSave ? { selected_download_preset: selected } : {}) })
-          this.draft.download_presets = cloneDownloadPresets(creating ? [...this.draft.download_presets, preset] : this.draft.download_presets.map((item) => item.id === preset.id ? preset : item))
-          if (applyOnSave) this.draft.selected_download_preset = preset.id
+          await this.writeSettings({ download_presets: cloneDownloadPresets(items), ...(applyOnSave ? { selected_download_preset: selected } : {}) })
+          const persisted = this.saved.download_presets.find((item) => item.id === preset.id) ?? preset
+          this.draft.download_presets = cloneDownloadPresets(
+            creating
+              ? [...this.draft.download_presets, persisted]
+              : this.draft.download_presets.map((item) => (item.id === preset.id ? persisted : item)),
+          )
+          if (applyOnSave) this.draft.selected_download_preset = this.saved.selected_download_preset
           return true
         } catch (error) {
           useUiStore().pushToast(`预设保存失败：${errorMessage(error)}`, 'warning')
@@ -317,7 +322,7 @@ export const useSettingsStore = defineStore('settings', {
         const items = this.saved.download_presets.filter((item) => item.id !== id)
         const selected = this.saved.selected_download_preset === id ? items[0].id : this.saved.selected_download_preset
         try {
-          await this.writeSettings({ download_presets: items, ...(this.saved.selected_download_preset === id ? { selected_download_preset: selected } : {}) })
+          await this.writeSettings({ download_presets: cloneDownloadPresets(items), ...(this.saved.selected_download_preset === id ? { selected_download_preset: selected } : {}) })
           this.draft.download_presets = this.draft.download_presets.filter((item) => item.id !== id)
           if (this.draft.selected_download_preset === id) this.draft.selected_download_preset = selected
           return true
@@ -342,7 +347,8 @@ export const useSettingsStore = defineStore('settings', {
         const selection = { naming_template: preset.template, naming_template_version: preset.template_version ?? 2 }
         try {
           await this.writeSettings({ naming_presets: items, ...(wasSelected(this.saved) ? selection : {}) })
-          this.draft.naming_presets = creating ? [...this.draft.naming_presets, { ...preset }] : this.draft.naming_presets.map((item) => item.id === preset.id ? { ...preset } : item)
+          const persisted = this.saved.naming_presets.find((item) => item.id === preset.id) ?? preset
+          this.draft.naming_presets = creating ? [...this.draft.naming_presets, { ...persisted }] : this.draft.naming_presets.map((item) => item.id === preset.id ? { ...persisted } : item)
           if (wasSelected(this.draft)) Object.assign(this.draft, selection)
           return true
         } catch (error) {
@@ -699,7 +705,7 @@ export const useSettingsStore = defineStore('settings', {
       // Rebase every other field so an external write cannot later look like a local edit.
       const draftEdits = changedSettings(this.saved, this.draft)
       for (const key of Object.keys(fields)) draftEdits[key] = Reflect.get(this.draft, key)
-      this.saved = normalizeSettings(updated)
+      this.saved = cloneSettings(normalizeSettings(updated))
       this.draft = fillMissingDefaults(this.saved, draftEdits)
       return this.saved
     },

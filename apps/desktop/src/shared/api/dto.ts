@@ -439,6 +439,7 @@ export interface DownloadWorkflow {
   codec: VideoCodecPreference;
   media_preferences: MediaPreferences;
   missing_quality_policy: MissingQualityPolicy;
+  use_global_media_preferences?: boolean;
 }
 export interface DownloadPreset {
   id: string;

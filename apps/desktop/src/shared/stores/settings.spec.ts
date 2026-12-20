@@ -2,7 +2,7 @@ import { fillMissingDefaults } from '../utils/settingsDefaults'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { DownloadDirectoryHealth, EnvironmentHealthSnapshot } from '../api/dto'
+import type { DownloadDirectoryHealth, DownloadPreset, EnvironmentHealthSnapshot } from '../api/dto'
 import { environmentCreateDownloadDirectory, environmentHealth, settingsGet, settingsUpdate } from '../api/tauri'
 import {
   cloneMediaPreferences,
@@ -416,5 +416,69 @@ describe('native app preferences', () => {
     expect(store.saved.usage_notice_acknowledged).toBe(false)
     mockedSettingsUpdate.mockImplementation(async (changes) => fillMissingDefaults(useSettingsStore().saved, changes))
     expect(await store.saveAppPreferences({ usage_notice_acknowledged: true })).toBe(true)
+  })
+  it('syncs download preset saves from backend-normalized snapshots without marking settings dirty', async () => {
+    const store = useSettingsStore()
+    store.loaded = true
+    const normalizeFromRust = (changes: Record<string, unknown>) => {
+      const merged = fillMissingDefaults(store.saved, changes)
+      merged.download_presets = (merged.download_presets as DownloadPreset[]).map((preset) => ({
+        ...preset,
+        workflow: {
+          ...preset.workflow,
+          media_preferences: {
+            video: preset.workflow.media_preferences.video,
+            audio: preset.workflow.media_preferences.audio,
+            video_codecs: preset.workflow.media_preferences.video_codecs ?? [],
+            audio_codecs: preset.workflow.media_preferences.audio_codecs ?? [],
+          },
+        },
+      }))
+      return merged
+    }
+    mockedSettingsUpdate.mockImplementation(async (changes) => normalizeFromRust(changes))
+
+    const existing = store.saved.download_presets[0]!
+    const edited: DownloadPreset = {
+      ...existing,
+      workflow: {
+        ...existing.workflow,
+        use_global_media_preferences: false,
+        quality: '120',
+        media_preferences: { video: [], audio: [], video_codecs: ['hevc', 'avc', 'av1'] },
+      },
+    }
+    expect(await store.persistDownloadPreset(edited, false, false)).toBe(true)
+    expect(store.changed).toBe(false)
+    expect(store.draft.download_presets).toEqual(store.saved.download_presets)
+
+    const backToGlobal: DownloadPreset = {
+      ...edited,
+      workflow: {
+        ...edited.workflow,
+        use_global_media_preferences: true,
+        quality: 'best',
+        media_preferences: { video: [], audio: [] },
+      },
+    }
+    expect(await store.persistDownloadPreset(backToGlobal, false, false)).toBe(true)
+    expect(store.changed).toBe(false)
+
+    const created: DownloadPreset = {
+      id: 'custom-created',
+      name: '新建预设',
+      workflow: {
+        ...existing.workflow,
+        media_preferences: { video: [], audio: [] },
+      },
+    }
+    expect(await store.persistDownloadPreset(created, true, false)).toBe(true)
+    expect(store.changed).toBe(false)
+
+    store.draft.download_dir = 'D:/Unsaved'
+    expect(store.changed).toBe(true)
+    expect(await store.persistDownloadPreset(edited, false, false)).toBe(true)
+    expect(store.draft.download_dir).toBe('D:/Unsaved')
+    expect(store.draft.download_presets).toEqual(store.saved.download_presets)
   })
 })

@@ -67,6 +67,7 @@ pub struct DownloadWorkflow {
     pub codec: String,
     pub media_preferences: crate::media_preferences::MediaPreferences,
     pub missing_quality_policy: String,
+    pub use_global_media_preferences: bool,
 }
 
 impl Default for DownloadWorkflow {
@@ -98,6 +99,7 @@ impl Default for DownloadWorkflow {
             codec: "auto".into(),
             media_preferences: Default::default(),
             missing_quality_policy: "lower".into(),
+            use_global_media_preferences: true,
         }
     }
 }
@@ -189,6 +191,14 @@ impl DownloadWorkflow {
             media_preferences: settings.media_preferences.clone(),
             missing_quality_policy: settings.missing_quality_policy.clone(),
             ..self.clone()
+        }
+    }
+
+    pub fn resolve_media_settings(&self, settings: &crate::settings::AppSettings) -> Self {
+        if self.use_global_media_preferences {
+            self.with_quality_settings(settings)
+        } else {
+            self.clone()
         }
     }
 
@@ -329,6 +339,7 @@ impl DownloadWorkflow {
             codec: settings.codec.clone(),
             media_preferences: settings.media_preferences.clone(),
             missing_quality_policy: settings.missing_quality_policy.clone(),
+            use_global_media_preferences: true,
         }
     }
 }

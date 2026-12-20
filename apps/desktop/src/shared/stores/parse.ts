@@ -156,6 +156,8 @@ const mediaPreferencesForTaskRequest = (
   const preferences: SettingsSnapshot['media_preferences'] = {
     video: source.video.map((rule) => ({ ...rule })),
     audio: [...source.audio],
+    ...(source.video_codecs?.length ? { video_codecs: [...source.video_codecs] } : {}),
+    ...(source.audio_codecs?.length ? { audio_codecs: [...source.audio_codecs] } : {}),
   }
   if (
     (options.quality !== undefined && options.quality !== 'best') ||
@@ -1209,7 +1211,16 @@ export const taskRequest = (
     naming_template: options.namingTemplate ?? saved.naming_template,
     duplicate_naming_strategy: options.duplicateNamingStrategy ?? saved.duplicate_naming_strategy,
     ...(options.downloadPresetId
-      ? { download_preset_id: options.downloadPresetId }
+      ? {
+          download_preset_id: options.downloadPresetId,
+          ...(options.quality !== undefined ? { quality: options.quality } : {}),
+          ...(options.audioQuality !== undefined ? { audio_quality: options.audioQuality } : {}),
+          ...(options.codec !== undefined ? { codec: options.codec } : {}),
+          ...(options.mediaPreferences !== undefined ? { media_preferences: mediaPreferences } : {}),
+          ...(options.missingQualityPolicy !== undefined
+            ? { missing_quality_policy: options.missingQualityPolicy }
+            : {}),
+        }
       : {
           archive_mode: options.archiveMode ?? saved.archive_mode,
           output_extension: options.outputExtension ?? (audioOnly ? saved.audio_output_format : saved.output_extension),
@@ -1237,15 +1248,30 @@ function backgroundRequest(sourceId: string, options: CreateTaskOptions, saved: 
   if (request.download_preset_id) {
     const preset = saved.download_presets.find(item => item.id === request.download_preset_id)
     if (!preset) throw new Error('下载预设已不存在，请重新选择。')
+    const baseMedia = preset.workflow.use_global_media_preferences === false
+      ? preset.workflow
+      : {
+          ...preset.workflow,
+          quality: saved.quality,
+          audio_quality: saved.audio_quality,
+          codec: saved.codec,
+          media_preferences: saved.media_preferences,
+          missing_quality_policy: saved.missing_quality_policy,
+        }
     request.download_workflow = {
-      ...preset.workflow,
-      quality: saved.quality,
-      audio_quality: saved.audio_quality,
-      codec: saved.codec,
-      media_preferences: saved.media_preferences,
-      missing_quality_policy: saved.missing_quality_policy,
+      ...baseMedia,
+      quality: request.quality ?? baseMedia.quality,
+      audio_quality: request.audio_quality ?? baseMedia.audio_quality,
+      codec: request.codec ?? baseMedia.codec,
+      media_preferences: request.media_preferences ?? baseMedia.media_preferences,
+      missing_quality_policy: request.missing_quality_policy ?? baseMedia.missing_quality_policy,
     }
     delete request.download_preset_id
+    delete request.quality
+    delete request.audio_quality
+    delete request.codec
+    delete request.media_preferences
+    delete request.missing_quality_policy
   }
   // Detach nested settings from Pinia once for all pages, including retries.
   return JSON.parse(JSON.stringify(request)) as SelectionCreateTasksRequest

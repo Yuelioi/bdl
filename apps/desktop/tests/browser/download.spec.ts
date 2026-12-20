@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { DownloadPreset } from '../../src/shared/api/dto';
-import { installTauriMock, confirmDownload, selectSettingsSection } from './fixtures';
+import { installTauriMock, confirmDownload, selectSettingsSection, selectVideos, observeCommands } from './fixtures';
 
 test('confirmed defaults download and reuse startup environment health', async ({ page }) => {
   await installTauriMock(page, 'light');
@@ -216,11 +216,20 @@ test('media preferences reorder combinations while download keeps optimal qualit
   await page.getByRole('button', { name: '开始解析' }).click();
   await page.getByRole('button', { name: '下载视频', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '下载设置' });
-  await expect(dialog.getByRole('combobox', { name: /视频画质/ })).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toContainText('最佳可用');
+  await expect(dialog.getByRole('combobox', { name: '视频编码', exact: true })).toContainText('HEVC / H.265');
+  await expect(dialog.getByRole('combobox', { name: '音频质量', exact: true })).toContainText('最佳可用');
+  await expect(dialog.getByRole('combobox', { name: '音频编码', exact: true })).toContainText('FLAC');
   await dialog.getByRole('button', { name: '开始下载' }).click();
   const result = await page.evaluate(() => {
     const target = window as unknown as {
-      __BDL_MEDIA_REQUEST__: { download_preset_id: string };
+      __BDL_MEDIA_REQUEST__: {
+        download_preset_id: string;
+        quality?: string;
+        audio_quality?: string;
+        missing_quality_policy?: string;
+        media_preferences?: unknown;
+      };
       __BDL_MEDIA_SETTINGS__: { download_presets: { id: string; workflow: { media_preferences: unknown } }[] };
     };
     return {
@@ -229,7 +238,13 @@ test('media preferences reorder combinations while download keeps optimal qualit
         .media_preferences,
     };
   });
-  expect(result.request.download_preset_id).toBe('video');
+  expect(result.request).toMatchObject({
+    download_preset_id: 'video',
+    quality: 'best',
+    audio_quality: 'best',
+    missing_quality_policy: 'lower',
+    media_preferences: result.preferences,
+  });
   expect(result.preferences).toEqual({
     video: ['125', '127', '126', '120', '116', '112', '80', '74', '64', '32', '16'].map((quality) => ({
       quality,
@@ -305,7 +320,7 @@ test('missing directory allows parsing and explicit HDR task creation', async ({
   await dialog.getByRole('button', { name: '开始下载' }).click();
   const result = await page.evaluate(() => {
     const target = window as unknown as {
-      __BDL_HDR_REQUEST__: { download_preset_id: string; quality?: string };
+      __BDL_HDR_REQUEST__: { download_preset_id: string; quality?: string; missing_quality_policy?: string };
       __BDL_TEST_INVOKES__: string[];
     };
     return {
@@ -314,7 +329,8 @@ test('missing directory allows parsing and explicit HDR task creation', async ({
     };
   });
   expect(result.request.download_preset_id).toBe('video');
-  expect(result.request.quality).toBeUndefined();
+  expect(result.request.quality).toBe('125');
+  expect(result.request.missing_quality_policy).toBe('lower');
   expect(result.creates).toBe(0);
 });
 
@@ -460,5 +476,200 @@ test('download archive settings inherit defaults and override processing per tas
   });
   expect(result.request).toMatchObject({ download_preset_id: 'video' });
   expect(result.request.embed_subtitles).toBeUndefined();
-  expect(result.saves).toBe(0);
+  expect(result.saves).toBe(1);
+});
+
+test('download dialog toggles global media preferences, locks controls, and syncs two-way with presets', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await installTauriMock(page, 'light');
+  await page.addInitScript(() => {
+    const target = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    const invoke = target.__TAURI_INTERNALS__.invoke;
+    let injected = false;
+    target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await invoke(command, args);
+      if (command === 'settings_get' && !injected) {
+        injected = true;
+        const snapshot = result as { download_presets: DownloadPreset[] };
+        const base = structuredClone(snapshot.download_presets[0]!.workflow);
+        const audioOnly = structuredClone(base);
+        audioOnly.video.enabled = false;
+        audioOnly.merge_media = false;
+        audioOnly.audio.save = true;
+        audioOnly.audio.format = 'mp3';
+        const subsOnly = structuredClone(base);
+        subsOnly.video.enabled = false;
+        subsOnly.audio.enabled = false;
+        subsOnly.merge_media = false;
+        subsOnly.subtitles.enabled = true;
+        return {
+          ...snapshot,
+          download_presets: [
+            ...snapshot.download_presets,
+            { id: 'audio_only', name: '仅音频测试', workflow: audioOnly },
+            { id: 'subs_only', name: '仅字幕测试', workflow: subsOnly },
+          ],
+          missing_quality_policy: 'skip',
+          media_preferences: {
+            video: [],
+            audio: [],
+            video_codecs: ['avc', 'hevc', 'av1'],
+            audio_codecs: [],
+          },
+        };
+      }
+      return result;
+    };
+  });
+
+  await page.goto('/');
+  const calls = await observeCommands(page, ['selection_estimate_size', 'selection_submit_tasks', 'settings_update']);
+
+  // Single video download: switch defaults to ON, controls are disabled, Option A preserves global 'skip'
+  await page.getByLabel('链接或 BV / AV').fill('BV1xx411c7mD');
+  await page.getByRole('button', { name: '开始解析' }).click();
+  await page.getByRole('button', { name: '下载视频', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '下载设置' });
+  const globalSwitch = dialog.getByRole('switch', { name: '使用全局影音偏好设置', exact: true });
+  await expect(globalSwitch).toBeChecked();
+  await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: '视频编码', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: '音频质量', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: '音频编码', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: '指定档位不可用时', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toContainText('最佳可用');
+  await expect(dialog.getByRole('combobox', { name: '视频编码', exact: true })).toContainText('AVC / H.264');
+  await expect(dialog.getByRole('combobox', { name: '音频质量', exact: true })).toContainText('最佳可用');
+  await expect(dialog.getByRole('combobox', { name: '音频编码', exact: true })).toContainText('自动');
+  await expect(dialog.getByText('所选档位不可用时将自动切换至其他可用档位。')).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: '开始下载', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect((await calls('selection_submit_tasks')).at(-1)?.request).toMatchObject({
+    download_preset_id: 'video',
+    missing_quality_policy: 'skip',
+  });
+  expect(await calls('settings_update')).toHaveLength(0);
+
+  // Cancel discards unconfirmed switch/custom edits
+  await page.getByRole('button', { name: '下载视频', exact: true }).click();
+  await globalSwitch.click();
+  await expect(globalSwitch).not.toBeChecked();
+  await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toBeEnabled();
+  await dialog.getByRole('combobox', { name: '视频画质', exact: true }).click();
+  await page.getByRole('option', { name: '4K', exact: true }).click();
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await calls('settings_update')).toHaveLength(0);
+
+  // Reopen: still global ON; switch to mkv, disable global, pick custom 4K/HEVC/Hi-Res/FLAC, confirm syncs to preset
+  await page.getByRole('button', { name: '下载视频', exact: true }).click();
+  await expect(globalSwitch).toBeChecked();
+
+  await dialog.getByRole('combobox', { name: /^下载预设/ }).click();
+  await page.getByRole('option', { name: '仅音频测试', exact: true }).click();
+  await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toHaveCount(0);
+  await expect(globalSwitch).toBeChecked();
+  await dialog.getByRole('combobox', { name: /^下载预设/ }).click();
+  await page.getByRole('option', { name: '仅字幕测试', exact: true }).click();
+  await expect(globalSwitch).toHaveCount(0);
+  await dialog.getByRole('combobox', { name: /^下载预设/ }).click();
+  await page.getByRole('option', { name: '封装 MKV（视频+字幕）', exact: true }).click();
+  await expect(globalSwitch).toBeChecked();
+
+  await globalSwitch.click();
+  await expect(globalSwitch).not.toBeChecked();
+  await dialog.getByRole('combobox', { name: '视频画质', exact: true }).click();
+  await page.getByRole('option', { name: '4K', exact: true }).click();
+  await dialog.getByRole('combobox', { name: '视频编码', exact: true }).click();
+  await page.getByRole('option', { name: 'HEVC / H.265', exact: true }).click();
+  await dialog.getByRole('combobox', { name: '音频质量', exact: true }).click();
+  await page.getByRole('option', { name: 'Hi-Res 无损', exact: true }).click();
+  await dialog.getByRole('combobox', { name: '音频编码', exact: true }).click();
+  await page.getByRole('option', { name: 'FLAC', exact: true }).click();
+  const missingPolicy = dialog.getByRole('combobox', { name: '指定档位不可用时', exact: true });
+  await expect(missingPolicy).toContainText('允许自动换档');
+  await expect(dialog.getByText('所选档位不可用时将自动切换至其他可用档位。')).toBeVisible();
+  await missingPolicy.click();
+  await page.getByRole('option', { name: '不换档', exact: true }).click();
+  await expect(dialog.getByText('所选档位不可用时不创建任务。')).toBeVisible();
+  await missingPolicy.click();
+  await page.getByRole('option', { name: '允许自动换档', exact: true }).click();
+  await expect(dialog.getByText('所选档位不可用时将自动切换至其他可用档位。')).toBeVisible();
+
+  await expect
+    .poll(async () => (await calls('selection_estimate_size')).at(-1)?.request)
+    .toMatchObject({
+      download_preset_id: 'mkv',
+      quality: '120',
+      audio_quality: '30251',
+      missing_quality_policy: 'lower',
+      media_preferences: {
+        video: [],
+        audio: [],
+        video_codecs: ['hevc', 'avc', 'av1'],
+        audio_codecs: ['flac', 'aac', 'eac3'],
+      },
+    });
+
+  await dialog.getByRole('button', { name: '开始下载', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  expect((await calls('selection_submit_tasks')).at(-1)?.request).toMatchObject({
+    download_preset_id: 'mkv',
+    quality: '120',
+    audio_quality: '30251',
+    codec: 'auto',
+    missing_quality_policy: 'lower',
+    media_preferences: {
+      video: [],
+      audio: [],
+      video_codecs: ['hevc', 'avc', 'av1'],
+      audio_codecs: ['flac', 'aac', 'eac3'],
+    },
+  });
+  const update = (await calls('settings_update')).at(-1) as {
+    settings: { selected_download_preset: string; download_presets: DownloadPreset[] };
+  };
+  expect(update.settings.selected_download_preset).toBe('mkv');
+  expect(update.settings.download_presets.find((p) => p.id === 'mkv')?.workflow).toMatchObject({
+    use_global_media_preferences: false,
+    quality: '120',
+    audio_quality: '30251',
+    codec: 'auto',
+    missing_quality_policy: 'lower',
+    media_preferences: {
+      video: [],
+      audio: [],
+      video_codecs: ['hevc', 'avc', 'av1'],
+      audio_codecs: ['flac', 'aac', 'eac3'],
+    },
+  });
+
+  // Multi-select collection download: mkv preset synced with custom switch OFF and 4K/HEVC/Hi-Res/FLAC
+  await page.getByRole('button', { name: '清除结果', exact: true }).click();
+  await page.getByLabel('链接或 BV / AV').fill('https://space.bilibili.com/179632001/lists/8805852?type=season');
+  await page.getByRole('button', { name: '开始解析' }).click();
+  await selectVideos(page, '全部选择');
+  await page.getByRole('button', { name: '下载所选 (5)', exact: true }).click();
+  await expect(dialog.getByRole('combobox', { name: /^下载预设/ })).toContainText('封装 MKV（视频+字幕）');
+  await expect(globalSwitch).not.toBeChecked();
+  await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toContainText('4K');
+  await expect(dialog.getByRole('combobox', { name: '视频编码', exact: true })).toContainText('HEVC / H.265');
+  await expect(dialog.getByRole('combobox', { name: '音频质量', exact: true })).toContainText('Hi-Res 无损');
+  await expect(dialog.getByRole('combobox', { name: '音频编码', exact: true })).toContainText('FLAC');
+  await expect(dialog.getByRole('combobox', { name: '指定档位不可用时', exact: true })).toContainText('允许自动换档');
+
+  await dialog.getByRole('button', { name: '开始下载', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect((await calls('selection_submit_tasks')).at(-1)?.request).toMatchObject({
+    download_preset_id: 'mkv',
+    quality: '120',
+    audio_quality: '30251',
+    missing_quality_policy: 'lower',
+  });
+  expect(await calls('settings_update')).toHaveLength(1);
 });

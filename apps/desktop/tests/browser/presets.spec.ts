@@ -29,6 +29,20 @@ for (const theme of ['light', 'dark'] as const) {
     await openCurrentPresetEditor(page);
     const editor = page.getByRole('dialog', { name: '编辑预设', exact: true });
 
+    const globalSwitch = editor.getByRole('switch', { name: '使用全局影音偏好设置', exact: true });
+    await expect(globalSwitch).toBeChecked();
+    await expect(editor.getByRole('combobox', { name: '视频画质', exact: true })).toBeDisabled();
+    await globalSwitch.click();
+    await expect(editor.getByRole('combobox', { name: '视频画质', exact: true })).toBeEnabled();
+    await editor.getByRole('combobox', { name: '视频画质', exact: true }).click();
+    await page.getByRole('option', { name: '4K', exact: true }).click();
+    await editor.getByRole('combobox', { name: '视频编码', exact: true }).click();
+    await page.getByRole('option', { name: 'HEVC / H.265', exact: true }).click();
+    const missingPolicy = editor.getByRole('combobox', { name: '指定档位不可用时', exact: true });
+    await expect(missingPolicy).toContainText('允许自动换档');
+    await missingPolicy.click();
+    await page.getByRole('option', { name: '不换档', exact: true }).click();
+
     const cover = editor.getByRole('checkbox', { name: '下载封面', exact: true });
     await cover.focus();
     await page.keyboard.press('Space');
@@ -49,13 +63,36 @@ for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 900, height: 700 });
     await editor.getByRole('button', { name: '保存预设', exact: true }).click();
     await expect(editor).not.toBeVisible();
+    await expect(page.getByText('有未保存的修改')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '恢复默认', exact: true })).toHaveCount(0);
 
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fixture-download-settings') || '{}'));
     expect(saved.download_presets.find((p: { id: string }) => p.id === 'video').workflow).toMatchObject({
       container: 'mkv',
       cover: { enabled: true, save: true, embed: false },
       subtitles: { enabled: true, save: true, embed: true },
+      use_global_media_preferences: false,
+      quality: '120',
+      missing_quality_policy: 'skip',
+      media_preferences: {
+        video: [],
+        audio: [],
+        video_codecs: ['hevc', 'avc', 'av1'],
+      },
     });
+    await expect(page.getByRole('listitem', { name: '快速下载', exact: true })).toContainText('4K HEVC / H.265');
+    await expect(page.getByRole('listitem', { name: '快速下载', exact: true })).toContainText('不换档');
+
+    // Navigate back to Parse and confirm DownloadDialog inherits the edited preset settings.
+    await page.getByRole('button', { name: /解析/ }).first().click();
+    await page.getByLabel('链接或 BV / AV').fill('BV1xx411c7mD');
+    await page.getByRole('button', { name: '开始解析' }).click();
+    await page.getByRole('button', { name: '下载视频', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '下载设置' });
+    await expect(dialog.getByRole('switch', { name: '使用全局影音偏好设置', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('combobox', { name: '视频画质', exact: true })).toContainText('4K');
+    await expect(dialog.getByRole('combobox', { name: '视频编码', exact: true })).toContainText('HEVC / H.265');
+    await expect(dialog.getByRole('combobox', { name: '指定档位不可用时', exact: true })).toContainText('不换档');
   });
 
   test(`settings cleanup ${theme} one-time download options`, async ({ page }) => {
@@ -78,7 +115,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: '下载视频', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '下载设置' });
 
-    await expect(dialog.getByRole('checkbox', { name: '记住本次选择' })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: '记住本次选择' })).toHaveCount(0);
     await dialog.getByRole('combobox', { name: /^下载预设/ }).click();
     await page.getByRole('option', { name: '封装 MKV（视频+字幕）', exact: true }).click();
     await expect(dialog.getByLabel('本次输出预览')).toContainText('内含字幕');
@@ -234,7 +271,6 @@ for (const [format, width, theme, danmakuFormat] of [
     await expect(preset).toContainText('我的音频与字幕');
     await preset.click();
     await page.getByRole('option', { name: '快速下载', exact: true }).click();
-    await dialog.getByRole('checkbox', { name: '记住本次选择' }).check();
     await confirmDownload(page);
     await expect(dialog).toBeHidden();
     await page.reload();

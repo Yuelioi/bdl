@@ -1,4 +1,4 @@
-import type { RunDownloadOptions } from '../parse/runDownloadOptions';
+import type { ConfirmedDownloadOptions } from '../parse/runDownloadOptions';
 import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue';
 import type { LibraryBrowseItem, LibraryContentSource, LibraryCategory, NormalizedSourceTree } from '../../api/dto';
 import { useVideoNavigation } from '../parse/useVideoNavigation';
@@ -61,7 +61,7 @@ export function useLibraryPage(shortLabels: () => boolean) {
   };
   const downloadSelectedVideos = (all = false) =>
     downloadVideos(all ? listVideos.value : [...selectedVideos.value.values()]);
-  const downloadWithSettings = async (options: RunDownloadOptions) => {
+  const downloadWithSettings = async (options: ConfirmedDownloadOptions) => {
     const items = pendingVideos.value;
     if (!optionsOpen.value || submitting.value || !items.length) return;
     optionsOpen.value = false;

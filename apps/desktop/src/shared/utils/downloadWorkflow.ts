@@ -4,6 +4,13 @@ import type { DownloadPreset, DownloadWorkflow } from '../api/dto'
 export const cloneWorkflow = (value: DownloadWorkflow): DownloadWorkflow => {
   const result = JSON.parse(JSON.stringify(value)) as DownloadWorkflow
   result.nfo_options = normalizeNfoOptions(result.nfo_options)
+  result.media_preferences = {
+    video: (result.media_preferences?.video ?? []).map((rule) => ({ ...rule })),
+    audio: [...(result.media_preferences?.audio ?? [])],
+    video_codecs: [...(result.media_preferences?.video_codecs ?? [])],
+    audio_codecs: [...(result.media_preferences?.audio_codecs ?? [])],
+  }
+  result.use_global_media_preferences = value.use_global_media_preferences ?? true
   return result
 }
 export const cloneDownloadPresets = (presets: DownloadPreset[]): DownloadPreset[] => presets.map((preset) => ({ ...preset, workflow: cloneWorkflow(preset.workflow) }))
@@ -14,7 +21,7 @@ export const createWorkflow = (): DownloadWorkflow => ({
   subtitles: { enabled: false, save: true, embed: false, format: 'srt', retain_original: false },
   danmaku: { enabled: false, save: true, embed: false, format: 'xml', retain_original: false },
   nfo: false, nfo_options: createNfoOptions(), merge_media: true, container: 'mp4', quality: 'best', audio_quality: 'best', codec: 'auto',
-  media_preferences: { video: [], audio: [] }, missing_quality_policy: 'lower',
+  media_preferences: { video: [], audio: [], video_codecs: [], audio_codecs: [] }, missing_quality_policy: 'lower', use_global_media_preferences: true,
 })
 
 export const builtinDownloadPresets = (): DownloadPreset[] => {

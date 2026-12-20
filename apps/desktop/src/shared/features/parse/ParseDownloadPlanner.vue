@@ -6,7 +6,7 @@ import ErrorDetails from '../../ui/ErrorDetails.vue';
 import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
 
 import DownloadDialog from './DownloadDialog.vue';
-import type { RunDownloadOptions } from './runDownloadOptions';
+import type { ConfirmedDownloadOptions, DownloadEstimateOptions } from './runDownloadOptions';
 import { collectPartIds, useParseStore, type CreateTaskOptions } from '../../stores/parse';
 import { useSettingsStore } from '../../stores/settings';
 import type { InlineNotice } from '../../stores/feedback';
@@ -128,14 +128,14 @@ const sizeEstimateLabel = computed(() => {
   const unknown = sizeEstimate.value.unknown_streams > 0 ? ' + 部分未知' : '';
   return `约 ${formatEstimatedBytes(sizeEstimate.value.estimated_bytes)}${unknown}`;
 });
-const refreshSizeEstimate = async (presetId: string) => {
+const refreshSizeEstimate = async (estimateOptions: DownloadEstimateOptions) => {
   if (!downloadDialogOpen.value || allInBackground.value || !dialogSourceIds.value.length) return;
   const revision = ++sizeEstimateRevision;
   sizeEstimateLoading.value = true;
   sizeEstimateError.value = '';
   try {
     const estimate = await parse.estimateDownloadSizeForSources(dialogSourceIds.value, {
-      downloadPresetId: presetId,
+      ...estimateOptions,
       partIdsBySource: allSourceId.value ? { [allSourceId.value]: allPartIds.value } : singlePartIdsBySource.value,
     });
     if (revision === sizeEstimateRevision) sizeEstimate.value = estimate;
@@ -155,7 +155,7 @@ watch(downloadDialogOpen, (open) => {
   allTarget.value = null;
 });
 
-const submitTasks = async (draft: RunDownloadOptions) => {
+const submitTasks = async (draft: ConfirmedDownloadOptions) => {
   const revision = viewRevision.value;
   downloadNotice.value = null;
   const sourceIds = [...dialogSourceIds.value];
@@ -224,7 +224,7 @@ const submitTasks = async (draft: RunDownloadOptions) => {
   downloadDialogOpen.value = false;
 };
 
-const createTasks = async (draft: RunDownloadOptions) => {
+const createTasks = async (draft: ConfirmedDownloadOptions) => {
   if (submitting.value) return;
   submitting.value = true;
   try {
@@ -304,7 +304,7 @@ const openDownload = async (all = false) => {
     :estimate="!allInBackground && dialogSourceIds.length ? sizeEstimateLabel : undefined"
     :disabled="(!allSourceId && activeLoading) || !dialogSourceIds.length || backgroundUnavailable"
     :submitting="submitting"
-    @preset="refreshSizeEstimate"
+    @estimate="refreshSizeEstimate"
     @confirm="createTasks"
   >
       <UiInlineNotice v-if="downloadNotice" :tone="downloadNotice.tone" :detail="downloadNotice.detail" @open-settings="downloadDialogOpen = false">{{

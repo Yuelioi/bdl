@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import type { NamingPreset } from '../../api/dto';
 import { builtinNamingPresets, defaultNamingTemplate, previewTemplate, sameNamingTemplate, useSettingsStore } from '../../stores/settings';
 import { workflowOutputs } from '../../utils/downloadWorkflow';
+import { workflowMediaSummary } from './mediaPreferenceOptions';
 import UiButton from '../../ui/Button.vue';
 import UiIconButton from '../../ui/IconButton.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
@@ -45,7 +46,7 @@ const rows = computed(() => {
           id: p.id,
           name: p.name,
           number: undefined,
-          summary: workflowOutputs(p.workflow).join(' · '),
+          summary: [...workflowOutputs(p.workflow), workflowMediaSummary(p.workflow)].filter(Boolean).join(' · '),
           builtin: false,
           active: p.id === settings.saved.selected_download_preset,
         }))

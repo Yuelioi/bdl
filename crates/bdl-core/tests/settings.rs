@@ -416,3 +416,34 @@ fn quality_is_separate_from_content_presets_and_history_name_is_migrated() {
     assert_eq!(new.download_presets.last().unwrap().name, "历史配置");
     assert_eq!(new.clone().normalized(), new);
 }
+
+#[test]
+fn workflow_use_global_media_preferences_defaults_true_and_resolves_per_mode() {
+    let legacy: bdl_core::workflow::DownloadWorkflow = serde_json::from_value(serde_json::json!({
+        "container": "mp4",
+        "quality": "120",
+        "audio_quality": "30251",
+        "missing_quality_policy": "lower"
+    }))
+    .unwrap();
+    assert!(legacy.use_global_media_preferences);
+
+    let mut settings = AppSettings::default().normalized();
+    settings.quality = "80".into();
+    settings.audio_quality = "30280".into();
+    settings.codec = "avc".into();
+    settings.missing_quality_policy = "skip".into();
+
+    let from_global = legacy.resolve_media_settings(&settings);
+    assert_eq!(from_global.quality, "80");
+    assert_eq!(from_global.audio_quality, "30280");
+    assert_eq!(from_global.codec, "avc");
+    assert_eq!(from_global.missing_quality_policy, "skip");
+
+    let mut custom = legacy;
+    custom.use_global_media_preferences = false;
+    let resolved_custom = custom.resolve_media_settings(&settings);
+    assert_eq!(resolved_custom.quality, "120");
+    assert_eq!(resolved_custom.audio_quality, "30251");
+    assert_eq!(resolved_custom.missing_quality_policy, "lower");
+}
