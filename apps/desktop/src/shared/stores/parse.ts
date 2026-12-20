@@ -11,6 +11,7 @@ import { classifyFailure } from '../utils/failureDiagnostic'
 import type {
   DocumentTreeDirectory,
   DownloadMediaMode,
+  DownloadWorkflow,
   DuplicateTaskPolicy,
   NormalizedItem,
   NormalizedPart,
@@ -41,6 +42,7 @@ import { NOTICE_CLEAR_DELAY } from './feedback'
 import { buildBatchSelectionBySource, selectedBatchSourceIds, toggleBatchEntrySelection } from './parseBatch'
 import { hasMultipleCollectionSections } from '../features/parse/collectionSections'
 import { selectsWholePosts, selectableParts } from '../features/parse/parseResultTree'
+import { defaultDownloadDraft, downloadDraft } from '../utils/downloadWorkflow'
 import { isSingleVideo } from '../utils/sourceMedia'
 
 const pendingEstimateTracks = new WeakMap<NormalizedSourceTree, Promise<NormalizedSourceTree>>()
@@ -115,6 +117,7 @@ export interface ParseBatchEntry {
 }
 
 export interface CreateTaskOptions {
+  downloadWorkflow?: DownloadWorkflow
   downloadPresetId?: string
   partIdsBySource?: Record<string, string[]>
   silent?: boolean
@@ -662,7 +665,7 @@ export const useParseStore = defineStore('parse', {
         await settings.ensureLoaded()
         if (!job.request) {
           const saved = settings.saved
-          const options = confirmedOptions ?? { downloadPresetId: saved.selected_download_preset, duplicatePolicy: 'skip' }
+          const options = confirmedOptions ?? { downloadWorkflow: defaultDownloadDraft(saved).workflow, duplicatePolicy: 'skip' }
           job.request = markRaw(backgroundRequest(sourceId, options, saved))
         }
         const request = job.request
@@ -996,15 +999,17 @@ export const useParseStore = defineStore('parse', {
           !tree.groups[0]?.items[0]?.parts[0]?.streams.length
         const snapshot = needsTracks ? await this.singleVideoEstimateSnapshot(tree, partIds) : cloneTree(tree)
         const estimate = await selectionEstimateSize({
-          download_preset_id: options.downloadPresetId,
           source_id: sourceId,
           part_ids: partIds,
-          missing_quality_policy: options.missingQualityPolicy ?? settings.saved.missing_quality_policy,
-          media_mode: options.mediaMode ?? settings.saved.media_mode,
-          quality: options.quality ?? settings.saved.quality,
-          audio_quality: options.audioQuality ?? settings.saved.audio_quality,
-          codec: options.codec ?? settings.saved.codec,
-          media_preferences: mediaPreferences,
+          ...(options.downloadWorkflow ? { download_workflow: options.downloadWorkflow } : {
+            download_preset_id: options.downloadPresetId,
+            missing_quality_policy: options.missingQualityPolicy ?? settings.saved.missing_quality_policy,
+            media_mode: options.mediaMode ?? settings.saved.media_mode,
+            quality: options.quality ?? settings.saved.quality,
+            audio_quality: options.audioQuality ?? settings.saved.audio_quality,
+            codec: options.codec ?? settings.saved.codec,
+            media_preferences: mediaPreferences,
+          }),
         }, snapshot)
         aggregate.estimated_bytes += estimate.estimated_bytes
         aggregate.estimated_parts += estimate.estimated_parts
@@ -1208,7 +1213,9 @@ export const taskRequest = (
     naming_template_version: options.namingVersion ?? saved.naming_template_version ?? 2,
     naming_template: options.namingTemplate ?? saved.naming_template,
     duplicate_naming_strategy: options.duplicateNamingStrategy ?? saved.duplicate_naming_strategy,
-    ...(options.downloadPresetId
+    ...(options.downloadWorkflow
+      ? { download_workflow: options.downloadWorkflow }
+      : options.downloadPresetId
       ? { download_preset_id: options.downloadPresetId }
       : {
           archive_mode: options.archiveMode ?? saved.archive_mode,
@@ -1237,14 +1244,7 @@ function backgroundRequest(sourceId: string, options: CreateTaskOptions, saved: 
   if (request.download_preset_id) {
     const preset = saved.download_presets.find(item => item.id === request.download_preset_id)
     if (!preset) throw new Error('下载预设已不存在，请重新选择。')
-    request.download_workflow = {
-      ...preset.workflow,
-      quality: saved.quality,
-      audio_quality: saved.audio_quality,
-      codec: saved.codec,
-      media_preferences: saved.media_preferences,
-      missing_quality_policy: saved.missing_quality_policy,
-    }
+    request.download_workflow = downloadDraft(saved, preset).workflow
     delete request.download_preset_id
   }
   // Detach nested settings from Pinia once for all pages, including retries.

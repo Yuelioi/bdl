@@ -441,6 +441,7 @@ export interface DownloadWorkflow {
   missing_quality_policy: MissingQualityPolicy;
 }
 export interface DownloadPreset {
+  custom_media?: boolean;
   id: string;
   name: string;
   workflow: DownloadWorkflow;

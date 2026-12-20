@@ -1,9 +1,11 @@
 import { createNfoOptions, normalizeNfoOptions, nfoOptionsError } from './nfo'
-import type { DownloadPreset, DownloadWorkflow } from '../api/dto'
+import type { DownloadPreset, DownloadWorkflow, SettingsSnapshot } from '../api/dto'
 
 export const cloneWorkflow = (value: DownloadWorkflow): DownloadWorkflow => {
   const result = JSON.parse(JSON.stringify(value)) as DownloadWorkflow
   result.nfo_options = normalizeNfoOptions(result.nfo_options)
+  result.media_preferences.video_codecs ??= []
+  result.media_preferences.audio_codecs ??= []
   return result
 }
 export const cloneDownloadPresets = (presets: DownloadPreset[]): DownloadPreset[] => presets.map((preset) => ({ ...preset, workflow: cloneWorkflow(preset.workflow) }))
@@ -14,8 +16,29 @@ export const createWorkflow = (): DownloadWorkflow => ({
   subtitles: { enabled: false, save: true, embed: false, format: 'srt', retain_original: false },
   danmaku: { enabled: false, save: true, embed: false, format: 'xml', retain_original: false },
   nfo: false, nfo_options: createNfoOptions(), merge_media: true, container: 'mp4', quality: 'best', audio_quality: 'best', codec: 'auto',
-  media_preferences: { video: [], audio: [] }, missing_quality_policy: 'lower',
+  media_preferences: { video: [], audio: [], video_codecs: [], audio_codecs: [] }, missing_quality_policy: 'lower',
 })
+
+export function globalMedia(saved: SettingsSnapshot) {
+  return {
+    quality: saved.quality,
+    audio_quality: saved.audio_quality,
+    codec: saved.codec,
+    media_preferences: JSON.parse(JSON.stringify(saved.media_preferences)) as SettingsSnapshot['media_preferences'],
+    missing_quality_policy: saved.missing_quality_policy,
+  }
+}
+
+// An empty id means the draft has no saved source. Resolve media before editing or queueing.
+export function downloadDraft(saved: SettingsSnapshot, preset?: DownloadPreset): DownloadPreset {
+  const workflow = preset ? cloneWorkflow(preset.workflow) : createWorkflow()
+  if (!preset?.custom_media) Object.assign(workflow, globalMedia(saved))
+  return { id: preset?.id ?? '', name: preset?.name ?? '', workflow, custom_media: Boolean(preset?.custom_media) }
+}
+
+export function defaultDownloadDraft(saved: SettingsSnapshot) {
+  return downloadDraft(saved, saved.download_presets.find(p => p.id === saved.selected_download_preset))
+}
 
 export const builtinDownloadPresets = (): DownloadPreset[] => {
   const base = createWorkflow()
@@ -54,7 +77,7 @@ export function downloadWorkflowError(flow: DownloadWorkflow, android: boolean):
 }
 
 export const downloadPresetsError = (presets: DownloadPreset[], selected: string): string | null => {
-  if (!presets.length || presets.length > 32) return '下载预设需保留 1～32 个'
+  if (presets.length > 32) return '最多保存 32 个下载预设'
   const names = new Set<string>()
   const ids = new Set<string>()
   for (const preset of presets) {
@@ -64,7 +87,7 @@ export const downloadPresetsError = (presets: DownloadPreset[], selected: string
     const error = workflowError(preset.workflow)
     if (error) return `${preset.name}：${error}`
   }
-  return ids.has(selected) ? null : '请选择默认下载预设'
+  return !selected || ids.has(selected) ? null : '请选择默认下载预设'
 }
 
 export const workflowOutputs = (flow: DownloadWorkflow): string[] => {

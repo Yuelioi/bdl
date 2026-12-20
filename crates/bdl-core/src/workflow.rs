@@ -107,6 +107,19 @@ pub struct DownloadPreset {
     pub id: String,
     pub name: String,
     pub workflow: DownloadWorkflow,
+    /// Store the source of media choices only on the preset. Task workflows are fully resolved.
+    #[serde(default)]
+    pub custom_media: bool,
+}
+
+impl DownloadPreset {
+    pub fn resolved_workflow(&self, settings: &crate::settings::AppSettings) -> DownloadWorkflow {
+        if self.custom_media {
+            self.workflow.clone()
+        } else {
+            self.workflow.with_quality_settings(settings)
+        }
+    }
 }
 
 /// Planned retained files, including converted outputs and Android document URIs.
@@ -171,7 +184,7 @@ impl DownloadWorkflow {
             && !self.danmaku.enabled
             && !self.nfo
         {
-            return Err(invalid("预设至少需要选择一种内容。"));
+            return Err(invalid("请至少选择一种下载内容。"));
         }
         StreamPreference::parse_video(&self.quality)?;
         StreamPreference::parse(&self.audio_quality, "音频质量")?;
@@ -418,6 +431,7 @@ pub fn legacy_builtin_presets() -> Vec<DownloadPreset> {
         id: id.into(),
         name: name.into(),
         workflow,
+        custom_media: false,
     })
     .collect()
 }
@@ -460,6 +474,7 @@ pub fn builtin_presets() -> Vec<DownloadPreset> {
         id: id.into(),
         name: name.into(),
         workflow,
+        custom_media: false,
     })
     .collect()
 }
@@ -467,9 +482,9 @@ pub fn builtin_presets() -> Vec<DownloadPreset> {
 pub fn validate_presets(presets: &[DownloadPreset], selected: &str) -> BdlResult<()> {
     let mut ids = std::collections::HashSet::new();
     let mut names = std::collections::HashSet::new();
-    if presets.is_empty() || presets.len() > 32 {
+    if presets.len() > 32 {
         return Err(BdlError::Planning {
-            message: "下载预设需保留 1～32 个。".into(),
+            message: "最多保存 32 个下载预设。".into(),
         });
     }
     for preset in presets {
@@ -485,7 +500,7 @@ pub fn validate_presets(presets: &[DownloadPreset], selected: &str) -> BdlResult
         }
         preset.workflow.validate()?;
     }
-    if !ids.contains(selected) {
+    if !selected.is_empty() && !ids.contains(selected) {
         return Err(BdlError::Planning {
             message: "默认下载预设不存在，请重新选择。".into(),
         });

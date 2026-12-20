@@ -37,6 +37,34 @@ describe('background parse and download', () => {
     expect(parse.backgroundJob).toMatchObject({ status: 'completed', processed: 2, skipped: 2 })
   })
 
+  it('keeps the unsaved output and media choices through a background retry with no preset', async () => {
+    const parse = useParseStore()
+    const saved = useSettingsStore().saved
+    const draft = JSON.parse(JSON.stringify(saved.download_presets[0].workflow))
+    draft.quality = '120'
+    draft.media_preferences.video_codecs = ['hevc', 'avc']
+    draft.subtitles.enabled = true
+    saved.selected_download_preset = ''
+    saved.download_presets = []
+    const tree = sourceTree('series:one', '系列')
+    tree.source.kind = 'series'
+    parse.upsertSource(tree)
+    api.selectionEnqueueBatch.mockResolvedValueOnce(enqueued([], { blocked: { code: 'login_required', message: 'login' } }))
+    await parse.startBackgroundDownload(tree.source.id, false, { downloadWorkflow: draft })
+    draft.quality = '64'
+    draft.subtitles.enabled = false
+    draft.media_preferences.video_codecs.reverse()
+    saved.quality = '80'
+    await parse.startBackgroundDownload(tree.source.id)
+    expect(api.selectionEnqueueBatch).toHaveBeenCalledTimes(2)
+    for (const [request] of api.selectionEnqueueBatch.mock.calls) {
+      expect(request.download_preset_id).toBeUndefined()
+      expect(request.download_workflow).toMatchObject({
+        quality: '120', subtitles: { enabled: true }, media_preferences: { video_codecs: ['hevc', 'avc'] },
+      })
+    }
+  })
+
   it('keeps the confirmed recipe through edits, deletion and continuation after interruption', async () => {
     const parse = useParseStore()
     const saved = useSettingsStore().saved

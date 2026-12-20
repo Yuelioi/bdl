@@ -10,6 +10,10 @@ import type { SettingsForm } from './useSettingsForm';
 const { form } = defineProps<{ form: SettingsForm }>();
 const { settings, settingsNamingTemplate } = form;
 const ui = useUiStore();
+const defaultPreset = computed({
+  get: () => settings.draft.selected_download_preset || 'none',
+  set: (id: string) => { settings.draft.selected_download_preset = id === 'none' ? '' : id; },
+});
 const disabled = computed(() => settings.loading || settings.saving);
 </script>
 
@@ -17,9 +21,9 @@ const disabled = computed(() => settings.loading || settings.saving);
   <SettingsCard title="默认选项">
     <div class="output-default-row">
       <UiSelect
-        v-model="settings.draft.selected_download_preset"
+        v-model="defaultPreset"
         label="下载预设"
-        :options="settings.draft.download_presets.map((preset) => ({ label: preset.name, value: preset.id }))"
+        :options="[{ label: '不使用预设', value: 'none' }, ...settings.draft.download_presets.map((preset) => ({ label: preset.name, value: preset.id }))]"
         :disabled="disabled"
       />
       <UiButton

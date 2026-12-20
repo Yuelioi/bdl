@@ -112,6 +112,7 @@ export interface SelectionCreateTasksRequest {
 }
 
 export interface SelectionEstimateSizeRequest {
+  download_workflow?: DownloadWorkflow
   download_preset_id?: string
   source_id: string
   part_ids: string[]

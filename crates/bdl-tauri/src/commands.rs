@@ -445,6 +445,7 @@ pub struct SelectionCreateTasksRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SelectionEstimateSizeRequest {
+    pub download_workflow: Option<bdl_core::workflow::DownloadWorkflow>,
     pub download_preset_id: Option<String>,
     pub source_id: String,
     pub part_ids: Vec<String>,
@@ -909,21 +910,31 @@ pub async fn inspect_media_streams(
         .await?;
     let part = crate::parse_session::find_part(&prepared.tree, &id).ok_or_else(changed)?;
     let settings = state.settings()?;
+    if settings.selected_download_preset.is_empty() {
+        bdl_core::workflow::DownloadWorkflow::default()
+            .with_quality_settings(&settings)
+            .apply(&mut options)?;
+    } else {
+        preset_workflow(&settings, &settings.selected_download_preset)?.apply(&mut options)?;
+    }
+    Ok(inspect_streams(part, &options))
+}
+
+fn preset_workflow(
+    settings: &SettingsSnapshot,
+    id: &str,
+) -> CommandResult<bdl_core::workflow::DownloadWorkflow> {
     let preset = settings
         .download_presets
         .iter()
-        .find(|p| p.id == settings.selected_download_preset)
+        .find(|p| p.id == id)
         .ok_or_else(|| {
             BdlError::classified(
                 ErrorCode::QueuePresetMissing,
                 "下载预设已不存在，请重新选择。",
             )
         })?;
-    preset
-        .workflow
-        .with_quality_settings(&settings)
-        .apply(&mut options)?;
-    Ok(inspect_streams(part, &options))
+    Ok(preset.resolved_workflow(settings))
 }
 
 #[tauri::command]
@@ -933,36 +944,7 @@ pub async fn selection_estimate_size(
     snapshot: NormalizedSourceTree,
 ) -> CommandResult<DownloadSizeEstimate> {
     let settings = state.settings()?;
-    let mut options = DownloadOptions::new(PathBuf::from("downloads"));
-    if let Some(id) = &request.download_preset_id {
-        let workflow = &settings
-            .download_presets
-            .iter()
-            .find(|preset| &preset.id == id)
-            .ok_or_else(|| {
-                BdlError::classified(
-                    ErrorCode::QueuePresetMissing,
-                    "下载预设已不存在，请重新选择。",
-                )
-            })?
-            .workflow;
-        workflow
-            .with_quality_settings(&settings)
-            .apply(&mut options)?;
-    } else {
-        apply_media_options(
-            &mut options,
-            MediaOptionOverrides {
-                media_mode: request.media_mode.as_deref(),
-                quality: request.quality.as_deref(),
-                audio_quality: request.audio_quality.as_deref(),
-                codec: request.codec.as_deref(),
-                missing_quality_policy: request.missing_quality_policy.as_deref(),
-                media_preferences: request.media_preferences.as_ref(),
-            },
-            &settings,
-        )?;
-    }
+    let options = estimate_download_options(&request, &settings)?;
     let selected_part_ids = request.part_ids.into_iter().map(PartId).collect::<Vec<_>>();
     let tree = snapshot;
     let part_ids = crate::parse_session::normalize_selected_part_ids(&tree, &selected_part_ids);
@@ -975,6 +957,32 @@ pub async fn selection_estimate_size(
     Ok(estimate_selected_parts_download_size(
         &tree, &part_ids, &options,
     )?)
+}
+
+fn estimate_download_options(
+    request: &SelectionEstimateSizeRequest,
+    settings: &SettingsSnapshot,
+) -> CommandResult<DownloadOptions> {
+    let mut options = DownloadOptions::new(PathBuf::from("downloads"));
+    if let Some(id) = &request.download_preset_id {
+        preset_workflow(settings, id)?.apply(&mut options)?;
+    } else if let Some(workflow) = &request.download_workflow {
+        workflow.apply(&mut options)?;
+    } else {
+        apply_media_options(
+            &mut options,
+            MediaOptionOverrides {
+                media_mode: request.media_mode.as_deref(),
+                quality: request.quality.as_deref(),
+                audio_quality: request.audio_quality.as_deref(),
+                codec: request.codec.as_deref(),
+                missing_quality_policy: request.missing_quality_policy.as_deref(),
+                media_preferences: request.media_preferences.as_ref(),
+            },
+            settings,
+        )?;
+    }
+    Ok(options)
 }
 
 pub(crate) fn download_options_from_request(
@@ -1022,17 +1030,7 @@ pub(crate) fn download_options_from_request(
         options.manual_streams = Some(manual.clone());
         Some(manual.workflow(request.output_extension.as_deref().unwrap_or("mp4")))
     } else if let Some(id) = &request.download_preset_id {
-        let preset = settings
-            .download_presets
-            .iter()
-            .find(|preset| &preset.id == id)
-            .ok_or_else(|| {
-                BdlError::classified(
-                    ErrorCode::QueuePresetMissing,
-                    "下载预设已不存在，请重新选择。",
-                )
-            })?;
-        Some(preset.workflow.with_quality_settings(settings))
+        Some(preset_workflow(settings, id)?)
     } else {
         request.download_workflow.clone()
     };
@@ -3331,6 +3329,50 @@ mod tests {
         assert!(super::download_options_from_request(&request, &settings, None).is_err());
         request.part_ids.remove(0);
         assert!(super::download_options_from_request(&request, &settings, None).is_err());
+    }
+
+    #[test]
+    fn unsaved_workflow_estimate_and_submission_use_the_same_tracks_and_output() {
+        let mut settings = super::SettingsSnapshot::default().normalized();
+        settings.download_presets.clear();
+        settings.selected_download_preset.clear();
+        let payload = serde_json::json!({
+            "source_id": "example", "part_ids": ["one"],
+            "download_workflow": {
+                "container": "mkv", "quality": "120", "audio_quality": "30251",
+                "media_preferences": { "video_codecs": ["hevc", "avc"], "audio_codecs": ["flac"] },
+                "missing_quality_policy": "skip",
+                "subtitles": {"enabled": true, "format": "ass", "embed": true, "save": false}
+            }
+        });
+        let estimate = super::estimate_download_options(
+            &serde_json::from_value(payload.clone()).unwrap(),
+            &settings,
+        )
+        .unwrap();
+        let options = super::download_options_from_request(
+            &serde_json::from_value(payload).unwrap(),
+            &settings,
+            None,
+        )
+        .unwrap();
+        assert_eq!(estimate.workflow, options.workflow);
+        assert_eq!(
+            estimate.video_quality,
+            bdl_core::planner::StreamPreference::Quality(120)
+        );
+        assert_eq!(
+            options.audio_quality,
+            bdl_core::planner::StreamPreference::Quality(30251)
+        );
+        assert_eq!(options.output_extension, "mkv");
+        assert!(options.workflow.unwrap().subtitles.embed);
+        assert_eq!(estimate.media_preferences.video_codecs.len(), 2);
+        assert_eq!(estimate.media_preferences.audio_codecs.len(), 1);
+        assert_eq!(
+            estimate.missing_quality_policy,
+            bdl_core::planner::MissingQualityPolicy::Skip
+        );
     }
 
     #[test]

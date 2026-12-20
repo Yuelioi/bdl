@@ -64,7 +64,7 @@ export const namingVariables = [
 ]
 
 const defaultSettings = (): SettingsSnapshot => ({
-  settings_schema_version: 4,
+  settings_schema_version: 5,
   naming_template_version: 2,
   clipboard_monitor_enabled: false,
   usage_notice_acknowledged: false,
@@ -291,18 +291,19 @@ export const useSettingsStore = defineStore('settings', {
     save() {
       return enqueueSettingsWrite(this, () => this.saveDraft())
     },
-    persistDownloadPreset(preset: DownloadPreset, creating: boolean, applyOnSave: boolean): Promise<boolean> {
+    persistDownloadPreset(preset: DownloadPreset, creating: boolean): Promise<boolean> {
       return enqueueSettingsWrite(this, async () => {
         await this.ensureLoaded()
         if (!this.loaded) return false
         if (!creating && !this.saved.download_presets.some((item) => item.id === preset.id)) return false
         const items = creating ? [...this.saved.download_presets, preset] : this.saved.download_presets.map((item) => item.id === preset.id ? preset : item)
-        const selected = applyOnSave ? preset.id : this.saved.selected_download_preset
-        if (downloadPresetsError(items, selected)) return false
+        if (downloadPresetsError(items, this.saved.selected_download_preset)) return false
         try {
-          await this.writeSettings({ download_presets: items, ...(applyOnSave ? { selected_download_preset: selected } : {}) })
-          this.draft.download_presets = cloneDownloadPresets(creating ? [...this.draft.download_presets, preset] : this.draft.download_presets.map((item) => item.id === preset.id ? preset : item))
-          if (applyOnSave) this.draft.selected_download_preset = preset.id
+          await this.writeSettings({ download_presets: cloneDownloadPresets(items) })
+          const persisted = this.saved.download_presets.find(item => item.id === preset.id)!
+          this.draft.download_presets = cloneDownloadPresets(creating
+            ? [...this.draft.download_presets, persisted]
+            : this.draft.download_presets.map(item => item.id === persisted.id ? persisted : item))
           return true
         } catch (error) {
           useUiStore().pushToast(`预设保存失败：${errorMessage(error)}`, 'warning')
@@ -313,11 +314,11 @@ export const useSettingsStore = defineStore('settings', {
     deleteDownloadPreset(id: string): Promise<boolean> {
       return enqueueSettingsWrite(this, async () => {
         await this.ensureLoaded()
-        if (!this.loaded || this.saved.download_presets.length <= 1 || !this.saved.download_presets.some((item) => item.id === id)) return false
+        if (!this.loaded || !this.saved.download_presets.some((item) => item.id === id)) return false
         const items = this.saved.download_presets.filter((item) => item.id !== id)
-        const selected = this.saved.selected_download_preset === id ? items[0].id : this.saved.selected_download_preset
+        const selected = this.saved.selected_download_preset === id ? items[0]?.id ?? '' : this.saved.selected_download_preset
         try {
-          await this.writeSettings({ download_presets: items, ...(this.saved.selected_download_preset === id ? { selected_download_preset: selected } : {}) })
+          await this.writeSettings({ download_presets: cloneDownloadPresets(items), ...(this.saved.selected_download_preset === id ? { selected_download_preset: selected } : {}) })
           this.draft.download_presets = this.draft.download_presets.filter((item) => item.id !== id)
           if (this.draft.selected_download_preset === id) this.draft.selected_download_preset = selected
           return true
@@ -699,7 +700,7 @@ export const useSettingsStore = defineStore('settings', {
       // Rebase every other field so an external write cannot later look like a local edit.
       const draftEdits = changedSettings(this.saved, this.draft)
       for (const key of Object.keys(fields)) draftEdits[key] = Reflect.get(this.draft, key)
-      this.saved = normalizeSettings(updated)
+      this.saved = cloneSettings(normalizeSettings(updated))
       this.draft = fillMissingDefaults(this.saved, draftEdits)
       return this.saved
     },

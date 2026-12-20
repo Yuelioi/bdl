@@ -3,22 +3,17 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { usePhoneLayout } from '../../ui/phoneLayout';
 import { duplicateNamingOptions } from '../settings/settingsCatalog';
 import NamingPresetSelect from '../settings/NamingPresetSelect.vue';
-import DownloadPresetDialog from '../settings/DownloadPresetDialog.vue';
-import { useUiStore } from '../../stores/ui';
-import PresetSelectActions from '../settings/PresetSelectActions.vue';
-import SettingsCard from '../settings/SettingsCard.vue';
+import DisclosureCard from '../../ui/DisclosureCard.vue';
 import UiSelect from '../../ui/Select.vue';
 import UiTextField from '../../ui/TextField.vue';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import type { SettingsSnapshot } from '../../api/dto';
 import { isMobilePlatform } from '../../platform/environment';
 import { useSettingsStore } from '../../stores/settings';
 import UiButton from '../../ui/Button.vue';
-import { workflowExtension, workflowOutputs } from '../../utils/downloadWorkflow';
-defineProps<{ disabled?: boolean; directoryName?: string | null }>();
-const emit = defineEmits<{ chooseDirectory: []; manage: []; error: [error: unknown] }>();
+defineProps<{ disabled?: boolean; directoryName?: string | null; extension: string; canSave: boolean }>();
+const emit = defineEmits<{ chooseDirectory: []; manage: []; save: []; error: [error: unknown] }>();
 const downloadDir = defineModel<string>('downloadDir', { required: true });
-const downloadPresetId = defineModel<string>('downloadPresetId', { required: true });
 const namingTemplate = defineModel<string>('namingTemplate', { required: true });
 const namingVersion = defineModel<1 | 2>('namingVersion', { required: true });
 const duplicateNamingStrategy = defineModel<SettingsSnapshot['duplicate_naming_strategy']>('duplicateNamingStrategy', {
@@ -30,22 +25,6 @@ const namingOptions = computed(() => duplicateNamingOptions.map(option =>
   phone.value && option.value === 'skip_existing' ? { ...option, label: '跳过已有文件' } : option,
 ));
 const mobile = isMobilePlatform();
-const selectedPreset = computed(() => settings.saved.download_presets.find((p) => p.id === downloadPresetId.value));
-const effectiveOutputExtension = computed(() =>
-  selectedPreset.value ? workflowExtension(selectedPreset.value.workflow) : 'mp4',
-);
-const outputPreview = computed(() => (selectedPreset.value ? workflowOutputs(selectedPreset.value.workflow) : []));
-const downloadPresetOpen = ref(false);
-const downloadPresetMode = ref<'create' | 'edit' | 'copy'>('create');
-const openDownloadPreset = (mode: 'create' | 'edit' | 'copy' = 'create') => {
-  downloadPresetMode.value = mode;
-  downloadPresetOpen.value = true;
-};
-const ui = useUiStore();
-const managePresets = () => {
-  emit('manage');
-  ui.openPresetSettings('download');
-};
 const chooseDownloadDir = async () => {
   if (isMobilePlatform()) return;
   try {
@@ -64,71 +43,61 @@ const chooseDownloadDir = async () => {
 };
 </script>
 <template>
-  <div class="options-fields">
-    <SettingsCard title="下载内容" icon="i-tabler-package" framed>
-      <div class="options-preset-row">
-        <UiSelect
-          v-model="downloadPresetId"
-          label="下载预设"
-          :options="settings.saved.download_presets.map((preset) => ({ label: preset.name, value: preset.id }))"
-          :disabled="disabled"
-        />
-        <PresetSelectActions
-          manage-label="管理下载预设"
-          :disabled="disabled"
-          :create-disabled="settings.saved.download_presets.length >= 32"
-          @create="openDownloadPreset()"
-          @manage="managePresets"
-        />
-      </div>
-      <div v-if="outputPreview.length" class="options-preview" aria-label="本次输出预览">
-        <span>将生成</span>
-        <ul class="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-(--color-text)">
-          <li v-for="item in outputPreview" :key="item">{{ item }}</li>
-        </ul>
-      </div>
-    </SettingsCard>
-    <SettingsCard title="保存与命名" icon="i-tabler-folder-open" framed>
+  <DisclosureCard title="保存与命名" icon="i-tabler-folder-open">
+    <template #meta><span class="directory-summary">{{ mobile ? directoryName || '未设置目录' : downloadDir || 'downloads' }}</span></template>
+    <div class="options-fields">
       <div v-if="!mobile" class="options-preset-row">
         <UiTextField v-model="downloadDir" label="保存目录" placeholder="留空时使用 downloads" :disabled="disabled" />
         <UiButton variant="secondary" :disabled="disabled" @click="chooseDownloadDir">
           <UIcon name="i-tabler-folder-open" class="size-4" aria-hidden="true" />选择
         </UiButton>
       </div>
-      <div v-else class="export-directory">
+      <div v-else-if="directoryName" class="export-directory">
         <div>
           <strong>保存目录</strong>
-          <span>{{ directoryName || '尚未选择目录' }}</span>
+          <span>{{ directoryName }}</span>
         </div>
-        <UiButton :variant="directoryName ? 'secondary' : 'primary'" :disabled="disabled" @click="emit('chooseDirectory')">
+        <UiButton variant="secondary" :disabled="disabled" @click="emit('chooseDirectory')">
           <UIcon name="i-tabler-folder-open" class="size-4" aria-hidden="true" />
-          {{ directoryName ? '更换目录' : '选择目录' }}
+          更换目录
         </UiButton>
       </div>
       <NamingPresetSelect
         v-model="namingTemplate"
         v-model:version="namingVersion"
         :disabled="disabled"
-        :extension="effectiveOutputExtension"
+        :extension="extension"
         @manage="emit('manage')"
       />
       <UiSelect v-model="duplicateNamingStrategy" label="重名处理" :options="namingOptions" :disabled="disabled" />
-    </SettingsCard>
-  </div>
-  <DownloadPresetDialog
-    :apply-on-save="false"
-    v-model="downloadPresetOpen"
-    :mode="downloadPresetMode"
-    :preset-id="downloadPresetId"
-    @saved="
-      (id) => {
-        downloadPresetId = id;
-      }
-    "
-  />
+      <div class="flex justify-end">
+        <UiButton variant="secondary" size="compact" :disabled="disabled || !canSave" @click="emit('save')">
+          将目录和命名设为默认
+        </UiButton>
+      </div>
+    </div>
+  </DisclosureCard>
 </template>
 <style scoped>
+.directory-summary {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:deep(.disclosure-meta) {
+  min-width: 0;
+  flex: 1;
+}
+
+:deep(summary > span:not(.disclosure-meta)) {
+  flex-shrink: 0;
+}
+
 .options-fields {
+  --option-label: 5.5rem;
+
   container: download-fields / inline-size;
   display: grid;
   gap: var(--space-12);
@@ -161,7 +130,6 @@ const chooseDownloadDir = async () => {
   font-size: var(--font-12);
 }
 
-.options-preview,
 .options-fields :deep(.naming-preview) {
   display: flex;
   flex-wrap: wrap;
@@ -179,18 +147,10 @@ const chooseDownloadDir = async () => {
   color: var(--color-text);
 }
 
-.workspace-dialog .options-preview,
 .workspace-dialog .options-fields :deep(.naming-preview) {
   border-radius: var(--radius-8);
   background: light-dark(#f3f5fc, #292e3b);
   color: var(--workspace-muted);
-}
-
-@media (height <= 40rem) {
-  .workspace-dialog .options-fields :deep(.settings-card) {
-    gap: var(--space-8);
-    padding-block: var(--space-10);
-  }
 }
 
 @container download-fields (min-width: 17rem) {
@@ -206,14 +166,14 @@ const chooseDownloadDir = async () => {
     margin-top: 0;
   }
 
-  .options-preview,
   .options-fields :deep(.naming-preview) {
     margin-inline-start: calc(var(--option-label, 5.5rem) + var(--space-8));
   }
 }
 
 @container download-fields (width < 29rem) {
-  .options-fields :deep(.settings-card) {
+  .options-fields :deep(.ui-form-field),
+  .export-directory {
     --option-label: 3.25rem;
     --height-input: 1.875rem;
   }
@@ -222,7 +182,6 @@ const chooseDownloadDir = async () => {
     min-width: 0;
   }
 
-  .options-preview,
   .options-fields :deep(.naming-preview) {
     padding: 0.3125rem 0.5rem;
   }
@@ -236,7 +195,6 @@ const chooseDownloadDir = async () => {
 }
 
 @container download-fields (width < 15rem) {
-  .options-preset-row:has(> .preset-select-actions),
   .options-fields :deep(.naming-preset-row.has-actions) {
     grid-template-columns: minmax(0, 1fr);
   }

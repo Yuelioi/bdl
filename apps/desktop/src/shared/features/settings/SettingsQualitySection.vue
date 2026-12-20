@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { computed, onDeactivated, ref } from 'vue';
-import UiSelect, { type SelectOption } from '../../ui/Select.vue';
+import UiSelect from '../../ui/Select.vue';
 import UiButton from '../../ui/Button.vue';
 import MediaPreferenceEditor from './MediaPreferenceEditor.vue';
 import {
   audioQualityOptions,
   audioCodecOptions as audioCodecCatalog,
-  codecOptions,
   videoQualityOptions,
   videoQualityLevels,
 } from './settingsCatalog';
 import type { SettingsForm } from './useSettingsForm';
+import { audioLevels, completeOrder, policyOptions, useMediaOptions, videoCodecLevels } from './useMediaOptions';
 import type { AudioCodecPreference, VideoCodecPreference } from '../../api/dto';
 
 const { form } = defineProps<{ form: SettingsForm }>();
-const { settings, settingsCodec, settingsMissingQualityPolicy } = form;
+const { settings, settingsMissingQualityPolicy } = form;
 const disabled = computed(() => settings.loading || settings.saving);
 const editors = ref({ video: false, audio: false, videoCodec: false, audioCodec: false });
 onDeactivated(() => {
@@ -28,18 +28,6 @@ const videoEditorVisible = computed(() => editors.value.video && videoOrdered.va
 const audioEditorVisible = computed(() => editors.value.audio && audioOrdered.value);
 const videoCodecVisible = computed(() => editors.value.videoCodec && videoCodecOrdered.value);
 const audioCodecVisible = computed(() => editors.value.audioCodec && audioCodecOrdered.value);
-const videoCodecLevels = codecOptions.filter((option) => option.value !== 'auto');
-const audioLevels = audioQualityOptions.filter((option) => option.value !== 'best');
-const rankedOptions = (options: readonly SelectOption[], order: readonly string[]) =>
-  [...options].sort((a, b) => {
-    const aRank = order.indexOf(a.value);
-    const bRank = order.indexOf(b.value);
-    return (aRank < 0 ? order.length : aRank) - (bRank < 0 ? order.length : bRank);
-  });
-const completeOrder = (options: readonly SelectOption[], order: readonly string[]) => [
-  ...order,
-  ...options.filter((option) => !order.includes(option.value)).map((option) => option.value),
-];
 const toggleVideoEditor = () => {
   editors.value.video = !videoEditorVisible.value;
   if (!editors.value.video) return;
@@ -86,50 +74,8 @@ const toggleAudioCodec = () => {
       settings.draft.media_preferences.audio_codecs ?? [],
     ) as AudioCodecPreference[];
 };
-const videoCodecOptions = computed(() => [
-  codecOptions[0]!,
-  ...rankedOptions(videoCodecLevels, settings.draft.media_preferences.video_codecs ?? []),
-]);
-const audioCodecOptions = computed(() => [
-  { label: '自动', value: 'auto' },
-  ...rankedOptions(audioCodecCatalog, settings.draft.media_preferences.audio_codecs ?? []),
-]);
-const videoCodec = computed({
-  get: () => settings.draft.media_preferences.video_codecs?.[0] ?? settingsCodec.value,
-  set: (value: string) => {
-    settingsCodec.value = 'auto';
-    settings.draft.media_preferences.video_codecs =
-      value === 'auto'
-        ? []
-        : (completeOrder(videoCodecLevels, [
-            value,
-            ...(settings.draft.media_preferences.video_codecs ?? []).filter((codec) => codec !== value),
-          ]) as Exclude<VideoCodecPreference, 'auto'>[]);
-  },
-});
-const audioCodec = computed({
-  get: () => settings.draft.media_preferences.audio_codecs?.[0] ?? 'auto',
-  set: (value: string) => {
-    settings.draft.media_preferences.audio_codecs =
-      value === 'auto'
-        ? []
-        : (completeOrder(audioCodecCatalog, [
-            value,
-            ...(settings.draft.media_preferences.audio_codecs ?? []).filter((codec) => codec !== value),
-          ]) as AudioCodecPreference[]);
-  },
-});
-const videoOptions = computed(() => [
-  videoQualityOptions[0]!,
-  ...rankedOptions(
-    videoQualityLevels,
-    settings.draft.media_preferences.video.map((rule) => rule.quality),
-  ),
-]);
-const audioOptions = computed(() => [
-  audioQualityOptions[0]!,
-  ...rankedOptions(audioLevels, settings.draft.media_preferences.audio),
-]);
+const { videoCodecOptions, audioCodecOptions, videoCodec, audioCodec, videoOptions, audioOptions } =
+  useMediaOptions(() => settings.draft);
 const video = computed({
   get: () => settings.draft.quality,
   set: (value: string) => {
@@ -155,10 +101,6 @@ const missingPolicy = computed({
     settingsMissingQualityPolicy.value = value;
   },
 });
-const policyOptions = [
-  { label: '允许自动换档', value: 'lower' },
-  { label: '不换档', value: 'skip' },
-];
 const videoLabel = (quality: string) =>
   videoQualityOptions.find((option) => option.value === quality)?.label ?? quality;
 const audioLabel = (quality: string) =>
@@ -179,7 +121,7 @@ const audioSummary = computed(() => {
 
 <template>
   <div class="quality-section">
-    <p class="settings-note">以下偏好适用于所有下载预设。</p>
+    <p class="settings-note">在下载时可以单独调整画质和编码。已保存独立影音偏好的预设会使用自己的设置。</p>
     <div class="settings-inline-grid settings-quality-options">
       <fieldset class="quality-group">
         <legend>视频</legend>

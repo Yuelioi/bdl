@@ -2,16 +2,12 @@
 import { computed } from 'vue';
 import { isMobilePlatform } from '../../platform/environment';
 import { useSettingsStore } from '../../stores/settings';
-import { workflowOutputs } from '../../utils/downloadWorkflow';
+import { defaultDownloadDraft, workflowOutputs } from '../../utils/downloadWorkflow';
 
 defineProps<{ mobile?: boolean }>();
 const settings = useSettingsStore();
-const savedPreset = computed(() =>
-  settings.saved.download_presets.find((preset) => preset.id === settings.saved.selected_download_preset),
-);
-const savedOutput = computed(() =>
-  savedPreset.value ? workflowOutputs(savedPreset.value.workflow).join('、') : '请选择下载预设',
-);
+const savedPreset = computed(() => defaultDownloadDraft(settings.saved));
+const savedOutput = computed(() => workflowOutputs(savedPreset.value.workflow).join('、'));
 const savedDirectory = computed(() => isMobilePlatform()
   ? settings.saved.document_tree_output?.display_name || '尚未选择保存目录'
   : settings.saved.download_dir || 'downloads',
@@ -20,7 +16,7 @@ const savedDirectory = computed(() => isMobilePlatform()
 <template>
   <footer class="parse-download-summary workspace-surface" :class="{ 'is-mobile': mobile }" aria-label="下载操作">
     <div v-if="!mobile" class="download-summary-details">
-      <span class="truncate" :title="savedOutput"><strong>{{ savedPreset?.name || '下载预设' }}</strong> · {{ savedOutput }}</span>
+      <span class="truncate" :title="savedOutput"><strong>{{ savedPreset.name || '下载内容' }}</strong> · {{ savedOutput }}</span>
       <span v-if="savedDirectory" class="download-summary-directory">
         <UIcon name="i-tabler-folder" class="size-4 shrink-0" aria-hidden="true" />
         <span class="truncate" :title="savedDirectory">{{ savedDirectory }}</span>

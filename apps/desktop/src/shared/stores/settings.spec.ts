@@ -167,6 +167,27 @@ describe('settings defaults', () => {
     expect(store.draft).toEqual(snapshot)
   })
 
+  it('keeps empty presets and saves a draft without silently making it the default', async () => {
+    setActivePinia(createPinia())
+    const store = useSettingsStore()
+    store.apply(store.saved)
+    mockedSettingsUpdate.mockImplementation(async patch => fillMissingDefaults(store.saved, patch))
+    const preset = store.saved.download_presets[0]
+    for (const item of [...store.saved.download_presets]) {
+      expect(await store.deleteDownloadPreset(item.id)).toBe(true)
+    }
+    expect(store.saved.download_presets).toEqual([])
+    expect(store.saved.selected_download_preset).toBe('')
+    expect(store.downloadPresetError).toBeNull()
+    expect(store.changed).toBe(false)
+    store.draft.download_dir = 'unsaved'
+    expect(await store.persistDownloadPreset({ ...preset, custom_media: true }, true)).toBe(true)
+    expect(store.saved.selected_download_preset).toBe('')
+    expect(store.saved.download_dir).toBeNull()
+    expect(store.draft.download_dir).toBe('unsaved')
+    expect(store.saved.download_presets).toEqual(store.draft.download_presets)
+  })
+
   it('defaults name collisions to skipping an existing final output', () => {
     setActivePinia(createPinia())
     const store = useSettingsStore()

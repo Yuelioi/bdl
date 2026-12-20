@@ -25,6 +25,35 @@ fn legacy_media_configuration_migrates_once_without_losing_outputs() {
 }
 
 #[test]
+fn presets_can_be_cleared_and_created_without_changing_the_default() {
+    let mut settings = AppSettings::default().normalized();
+    let mut preset = settings.download_presets[0].clone();
+    settings.download_presets.clear();
+    settings.selected_download_preset.clear();
+    let settings: AppSettings =
+        serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
+    let mut settings = settings.normalized();
+    settings.validate().unwrap();
+    assert!(settings.download_presets.is_empty());
+    settings.quality = "80".into();
+    preset.workflow.quality = "120".into();
+    assert_eq!(preset.resolved_workflow(&settings).quality, "80");
+    preset.custom_media = true;
+    settings.download_presets.push(preset);
+    let restored: AppSettings =
+        serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
+    let restored = restored.normalized();
+    restored.validate().unwrap();
+    assert!(restored.selected_download_preset.is_empty());
+    assert_eq!(
+        restored.download_presets[0]
+            .resolved_workflow(&restored)
+            .quality,
+        "120"
+    );
+}
+
+#[test]
 fn saved_qualities_drop_only_sdr_and_keep_track_order_and_codecs() {
     let mut settings = AppSettings::default().normalized();
     settings.quality = "sdr".into();
@@ -261,7 +290,7 @@ fn settings_normalization_preserves_explicit_single_segment_without_version() {
             .expect("legacy settings should deserialize");
     let migrated = legacy.normalized();
 
-    assert_eq!(migrated.settings_schema_version, 4);
+    assert_eq!(migrated.settings_schema_version, 5);
     assert_eq!(migrated.naming_template, "{title}");
     assert_eq!(migrated.segment_count, 1);
 
@@ -410,6 +439,7 @@ fn quality_is_separate_from_content_presets_and_history_name_is_migrated() {
         .push(bdl_core::workflow::DownloadPreset {
             id: "migrated".into(),
             name: "原下载配置".into(),
+            custom_media: false,
             workflow: bdl_core::workflow::DownloadWorkflow::default(),
         });
     let new = old.normalized();

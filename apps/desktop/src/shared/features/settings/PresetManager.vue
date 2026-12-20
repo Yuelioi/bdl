@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { NamingPreset } from '../../api/dto';
 import { builtinNamingPresets, defaultNamingTemplate, previewTemplate, sameNamingTemplate, useSettingsStore } from '../../stores/settings';
+import { presetMediaSummary } from './useMediaOptions';
 import { workflowOutputs } from '../../utils/downloadWorkflow';
 import UiButton from '../../ui/Button.vue';
 import UiIconButton from '../../ui/IconButton.vue';
@@ -45,7 +46,7 @@ const rows = computed(() => {
           id: p.id,
           name: p.name,
           number: undefined,
-          summary: workflowOutputs(p.workflow).join(' · '),
+          summary: [...workflowOutputs(p.workflow), presetMediaSummary(p)].filter(Boolean).join(' · '),
           builtin: false,
           active: p.id === settings.saved.selected_download_preset,
         }))
@@ -145,13 +146,13 @@ const remove = async (id: string) => {
             v-if="!row.builtin"
             icon="trash"
             :label="`删除预设 ${row.name}`"
-            :disabled="Boolean(deleting) || (activeKind === 'download' && settings.saved.download_presets.length <= 1)"
+            :disabled="Boolean(deleting)"
             @click="remove(row.id)"
           />
         </div>
         <p class="preset-manager-summary">{{ row.summary }}</p>
       </li>
-      <li v-if="!rows.length" class="preset-manager-empty">暂无预设</li>
+      <li v-if="!rows.length" class="preset-manager-empty">{{ activeKind === 'download' ? '还没有下载预设。下载时可以直接调整选项，随时保存为预设。' : '暂无预设' }}</li>
     </ul>
     <SettingsCard v-if="activeKind === 'naming'" class="naming-guide" title="目录怎么生成？" icon="i-tabler-sitemap" framed>
       <div class="naming-example" aria-label="示例路径">
@@ -167,9 +168,8 @@ const remove = async (id: string) => {
       </dl>
       <p class="naming-guide-footer">目录顺序由命名预设决定，缺少的层级会自动跳过。</p>
     </SettingsCard>
-    <p v-else-if="settings.saved.download_presets.length === 1" class="preset-manager-note">至少保留一个下载预设。</p>
   </section>
-  <DownloadPresetDialog v-model="downloadEditorOpen" :mode="mode" :preset-id="editingId" :apply-on-save="false" />
+  <DownloadPresetDialog v-model="downloadEditorOpen" :mode="mode" :preset-id="editingId" />
   <NamingPresetDialog
     v-model="namingEditorOpen"
     :mode="mode"
@@ -233,9 +233,7 @@ const remove = async (id: string) => {
 
 .preset-manager-name strong {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: var(--font-13);
   font-weight: 500;
 }
@@ -278,12 +276,6 @@ const remove = async (id: string) => {
   text-align: center;
   color: var(--color-muted);
   font-size: var(--font-13);
-}
-
-.preset-manager-note {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: var(--font-12);
 }
 
 .naming-guide {

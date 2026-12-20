@@ -4,7 +4,6 @@ import type { NamingPreset } from '../../api/dto';
 import { useSettingsStore } from '../../stores/settings';
 import NamingTemplatePicker from '../../ui/NamingTemplatePicker.vue';
 import PresetSelectActions from './PresetSelectActions.vue';
-import { useUiStore } from '../../stores/ui';
 import NamingPresetDialog from './NamingPresetDialog.vue';
 
 const version = defineModel<1 | 2>('version', { default: 2 });
@@ -13,9 +12,7 @@ const { extension = 'mp4', disabled = false } = defineProps<{ extension?: string
 const settings = useSettingsStore();
 const picker = ref<InstanceType<typeof NamingTemplatePicker> | null>(null);
 const open = ref(false);
-const ui = useUiStore();
 const emit = defineEmits<{ manage: [] }>();
-const manage = () => { emit('manage'); ui.openPresetSettings('naming'); };
 const usePreset = async (preset: NamingPreset) => {
   await nextTick();
   picker.value?.selectPreset(preset.id);
@@ -37,9 +34,9 @@ const usePreset = async (preset: NamingPreset) => {
         :disabled="disabled"
         :create-disabled="settings.saved.naming_presets.length >= 32"
         @create="open = true"
-        @manage="manage"
+        @manage="emit('manage')"
       />
     </template>
   </NamingTemplatePicker>
-  <NamingPresetDialog v-model="open" :template="model" :extension="extension" @saved="usePreset" />
+  <NamingPresetDialog v-model="open" :template="model" :apply-on-save="false" :extension="extension" @saved="usePreset" />
 </template>

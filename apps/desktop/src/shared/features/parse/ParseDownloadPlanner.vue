@@ -6,6 +6,7 @@ import ErrorDetails from '../../ui/ErrorDetails.vue';
 import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
 
 import DownloadDialog from './DownloadDialog.vue';
+import type { DownloadWorkflow } from '../../api/dto';
 import type { RunDownloadOptions } from './runDownloadOptions';
 import { collectPartIds, useParseStore, type CreateTaskOptions } from '../../stores/parse';
 import { useSettingsStore } from '../../stores/settings';
@@ -128,14 +129,16 @@ const sizeEstimateLabel = computed(() => {
   const unknown = sizeEstimate.value.unknown_streams > 0 ? ' + 部分未知' : '';
   return `约 ${formatEstimatedBytes(sizeEstimate.value.estimated_bytes)}${unknown}`;
 });
-const refreshSizeEstimate = async (presetId: string) => {
+const refreshSizeEstimate = async (downloadWorkflow: DownloadWorkflow | null) => {
   if (!downloadDialogOpen.value || allInBackground.value || !dialogSourceIds.value.length) return;
   const revision = ++sizeEstimateRevision;
-  sizeEstimateLoading.value = true;
+  sizeEstimate.value = null;
   sizeEstimateError.value = '';
+  sizeEstimateLoading.value = Boolean(downloadWorkflow);
+  if (!downloadWorkflow) return;
   try {
     const estimate = await parse.estimateDownloadSizeForSources(dialogSourceIds.value, {
-      downloadPresetId: presetId,
+      downloadWorkflow,
       partIdsBySource: allSourceId.value ? { [allSourceId.value]: allPartIds.value } : singlePartIdsBySource.value,
     });
     if (revision === sizeEstimateRevision) sizeEstimate.value = estimate;
@@ -304,7 +307,7 @@ const openDownload = async (all = false) => {
     :estimate="!allInBackground && dialogSourceIds.length ? sizeEstimateLabel : undefined"
     :disabled="(!allSourceId && activeLoading) || !dialogSourceIds.length || backgroundUnavailable"
     :submitting="submitting"
-    @preset="refreshSizeEstimate"
+    @estimate="refreshSizeEstimate"
     @confirm="createTasks"
   >
       <UiInlineNotice v-if="downloadNotice" :tone="downloadNotice.tone" :detail="downloadNotice.detail" @open-settings="downloadDialogOpen = false">{{

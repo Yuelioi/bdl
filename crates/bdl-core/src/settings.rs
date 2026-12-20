@@ -136,6 +136,7 @@ pub struct AppSettings {
     pub naming_template: String,
     pub naming_template_version: u8,
     pub naming_presets: Vec<NamingPreset>,
+    #[serde(default)]
     pub download_presets: Vec<crate::workflow::DownloadPreset>,
     pub selected_download_preset: String,
     pub quality: String,
@@ -171,7 +172,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            settings_schema_version: 4,
+            settings_schema_version: 5,
             clipboard_monitor_enabled: false,
             usage_notice_acknowledged: false,
             auto_check_updates: false,
@@ -184,8 +185,8 @@ impl Default for AppSettings {
             naming_template: DEFAULT_NAMING_TEMPLATE.to_owned(),
             naming_template_version: NAMING_VERSION,
             naming_presets: Vec::new(),
-            download_presets: Vec::new(),
-            selected_download_preset: String::new(),
+            download_presets: crate::workflow::builtin_presets(),
+            selected_download_preset: "video".into(),
             quality: "best".to_owned(),
             archive_mode: "fast".to_owned(),
             archive_assets: ArchiveAssetSelection::all(),
@@ -364,7 +365,10 @@ impl AppSettings {
             .filter(|limit| *limit > 0);
 
         remove_sdr_preference(&mut self.quality, &mut self.media_preferences);
-        if self.download_presets.is_empty() {
+        // From v5, an empty list or default is an explicit user choice.
+        if self.download_presets.is_empty()
+            && (self.settings_schema_version < 5 || !self.selected_download_preset.is_empty())
+        {
             self.download_presets = crate::workflow::builtin_presets();
             let legacy = crate::workflow::DownloadWorkflow::from_legacy(&self);
             let matching = self
@@ -378,12 +382,14 @@ impl AppSettings {
                     id: "migrated".into(),
                     name: "历史配置".into(),
                     workflow: legacy,
+                    custom_media: false,
                 });
                 "migrated".into()
             };
-        } else if self.selected_download_preset.is_empty() {
+        } else if self.settings_schema_version < 5 && self.selected_download_preset.is_empty() {
             self.selected_download_preset = self.download_presets[0].id.clone();
         }
+        self.settings_schema_version = self.settings_schema_version.max(5);
 
         for preset in &mut self.download_presets {
             let workflow = &mut preset.workflow;
@@ -401,7 +407,8 @@ impl AppSettings {
         validate_template(&self.naming_template)?;
         crate::naming::validate_naming_version(self.naming_template_version)?;
         validate_naming_presets(&self.naming_presets)?;
-        if !self.download_presets.is_empty() {
+        // Before normalization, pre-v5 settings may have no preset list at all.
+        if self.settings_schema_version >= 5 || !self.download_presets.is_empty() {
             crate::workflow::validate_presets(
                 &self.download_presets,
                 &self.selected_download_preset,

@@ -4,7 +4,7 @@ import type { NormalizedSourceTree } from '../../api/dto';
 import { useQueueStore } from '../../stores/queue';
 import { useSettingsStore } from '../../stores/settings';
 import { bilibiliVideoUrl } from '../../utils/bilibiliLinks';
-import { workflowOutputs } from '../../utils/downloadWorkflow';
+import { defaultDownloadDraft, workflowOutputs } from '../../utils/downloadWorkflow';
 import { completedTaskForMedia, sourceMediaByPart, type VideoRequest } from '../../utils/sourceMedia';
 import UiButton from '../../ui/Button.vue';
 import VideoCollectionButton from './VideoCollectionButton.vue';
@@ -19,9 +19,7 @@ const queue = useQueueStore();
 const settings = useSettingsStore();
 const media = computed(() => sourceMediaByPart(props.source).values().next().value);
 const localFile = computed(() => media.value && completedTaskForMedia(media.value, queue.tasks));
-const preset = computed(() =>
-  settings.saved.download_presets.find((p) => p.id === settings.saved.selected_download_preset),
-);
+const preset = computed(() => defaultDownloadDraft(settings.saved));
 const url = computed(() => media.value && (bilibiliVideoUrl(media.value.item) || media.value.url || props.url));
 const countFormat = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
 const metrics = computed(() => {
@@ -76,12 +74,12 @@ const description = computed(() => {
               >播放本地文件</UiButton
             >
           </div>
-          <div v-if="mobile && preset" class="output">
+          <div v-if="mobile" class="output">
             <UIcon name="i-tabler-movie" />
             <div>
               <strong>{{ workflowOutputs(preset.workflow).join('、') }}</strong
               ><small
-                >{{ preset.name }} · {{ settings.saved.document_tree_output?.display_name || '尚未选择保存位置' }}</small
+                >{{ preset.name || '下载内容' }} · {{ settings.saved.document_tree_output?.display_name || '尚未选择保存位置' }}</small
               >
             </div>
           </div>

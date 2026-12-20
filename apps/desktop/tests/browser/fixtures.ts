@@ -495,7 +495,7 @@ export const holdNextParsePage = async (page: Page, loaded: number) => {
 export async function confirmDownload(page: Page) {
   const dialog = page.getByRole('dialog', { name: '下载设置' });
   await expect(dialog).toBeVisible();
-  const choose = dialog.getByRole('button', { name: '选择目录' });
+  const choose = dialog.getByRole('button', { name: '选择目录', exact: true });
   if (await choose.isVisible()) await choose.click();
   await dialog.getByRole('button', { name: '开始下载', exact: true }).click();
 }

@@ -1,7 +1,7 @@
-import type { DocumentTreeDirectory, SettingsSnapshot } from '../../api/dto';
+import type { DocumentTreeDirectory, DownloadWorkflow, SettingsSnapshot } from '../../api/dto';
 
 export interface RunDownloadOptions {
-  downloadPresetId: string;
+  downloadWorkflow: DownloadWorkflow;
   downloadDir: string;
   namingTemplate: string;
   namingVersion: 1 | 2;
@@ -9,9 +9,8 @@ export interface RunDownloadOptions {
   documentTreeOutput: DocumentTreeDirectory | null;
 }
 
-export function defaultRunOptions(saved: SettingsSnapshot): RunDownloadOptions {
+export function defaultRunOptions(saved: SettingsSnapshot): Omit<RunDownloadOptions, 'downloadWorkflow'> {
   return {
-    downloadPresetId: saved.selected_download_preset,
     downloadDir: saved.download_dir || 'downloads',
     namingTemplate: saved.naming_template,
     namingVersion: saved.naming_template_version ?? 2,

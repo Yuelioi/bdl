@@ -5,6 +5,7 @@ import type { MediaKind, NormalizedSourceTree } from '../../api/dto';
 import { inspectMediaStreams, mobilePickExportDirectory, parseCancel } from '../../api/tauri';
 import { isMobilePlatform } from '../../platform/environment';
 import { usePreparationsStore } from '../../stores/preparations';
+import { defaultDownloadDraft } from '../../utils/downloadWorkflow';
 import { useSettingsStore } from '../../stores/settings';
 import { formatBytes } from '../../stores/transferView';
 import { useUiStore } from '../../stores/ui';
@@ -25,9 +26,7 @@ const mobile = isMobilePlatform();
 const directory = ref(settings.saved.download_dir || 'downloads');
 const documentTree = ref(settings.saved.document_tree_output);
 const location = computed(() => mobile ? documentTree.value?.display_name : directory.value);
-const container = computed(() => settings.saved.download_presets.find(
-  preset => preset.id === settings.saved.selected_download_preset,
-)?.workflow.container);
+const container = computed(() => defaultDownloadDraft(settings.saved).workflow.container);
 const rows = shallowRef<StreamRow[]>([]);
 const video = shallowRef<StreamRow | null>(null);
 const audio = shallowRef<StreamRow | null>(null);

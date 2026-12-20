@@ -155,6 +155,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: '下载所选 (1)', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '下载设置' });
     await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: /^保存与命名/ }).click();
     await dialog.getByRole('combobox', { name: /^重名处理/ }).click();
     await page.getByRole('option', { name: '扩展文件名', exact: true }).click();
     for (const viewport of [

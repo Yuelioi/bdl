@@ -6,6 +6,7 @@ import {
   openPresetSettings,
   openCurrentPresetEditor,
   installPresetPersistence,
+  observeCommands,
 } from './fixtures';
 
 for (const theme of ['light', 'dark'] as const) {
@@ -61,6 +62,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`settings cleanup ${theme} one-time download options`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await installTauriMock(page, theme);
+    await installPresetPersistence(page);
     await page.addInitScript(() => {
       const target = window as unknown as {
         __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
@@ -78,7 +80,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: '下载视频', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '下载设置' });
 
-    await expect(dialog.getByRole('checkbox', { name: '记住本次选择' })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: '跟随全局' })).toBeChecked();
     await dialog.getByRole('combobox', { name: /^下载预设/ }).click();
     await page.getByRole('option', { name: '封装 MKV（视频+字幕）', exact: true }).click();
     await expect(dialog.getByLabel('本次输出预览')).toContainText('内含字幕');
@@ -86,7 +88,8 @@ for (const theme of ['light', 'dark'] as const) {
     await dialog.getByRole('button', { name: '开始下载', exact: true }).click();
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { __CLEAN_REQUEST__?: unknown }).__CLEAN_REQUEST__))
-      .toMatchObject({ download_preset_id: 'mkv' });
+      .toMatchObject({ download_workflow: { container: 'mkv', subtitles: { enabled: true, embed: true } } });
+    expect(await page.evaluate(() => localStorage.getItem('fixture-download-settings'))).toBeNull();
   });
 }
 
@@ -223,7 +226,7 @@ for (const [format, width, theme, danmakuFormat] of [
     if (format === 'mp3') expect(selected.workflow.cover).toMatchObject({ embed: true, save: false });
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { __FORMAT_REQUEST__: unknown }).__FORMAT_REQUEST__))
-      .toMatchObject({ download_preset_id: saved.selected_download_preset });
+      .toMatchObject({ download_workflow: selected.workflow });
     await page.reload();
     await openDownload();
     await expect(preset).toContainText('我的音频与字幕');
@@ -234,7 +237,11 @@ for (const [format, width, theme, danmakuFormat] of [
     await expect(preset).toContainText('我的音频与字幕');
     await preset.click();
     await page.getByRole('option', { name: '快速下载', exact: true }).click();
-    await dialog.getByRole('checkbox', { name: '记住本次选择' }).check();
+    await dialog.getByRole('button', { name: '管理下载预设' }).click();
+    const manager = page.getByRole('dialog', { name: '管理预设', exact: true });
+    await manager.getByRole('button', { name: '设为默认 快速下载' }).click();
+    await expect(manager.getByRole('listitem', { name: '快速下载' })).toContainText('默认');
+    await manager.getByRole('button', { name: '返回下载' }).click();
     await confirmDownload(page);
     await expect(dialog).toBeHidden();
     await page.reload();
@@ -242,6 +249,119 @@ for (const [format, width, theme, danmakuFormat] of [
     await expect(preset).toContainText('快速下载');
   });
 }
+
+test('a download can be configured, estimated and submitted with no saved preset', async ({ page }) => {
+  await installTauriMock(page, 'light');
+  await page.addInitScript(() => {
+    const native = window as unknown as { __TAURI_INTERNALS__: { invoke: (name: string, args?: unknown) => Promise<unknown> } };
+    const invoke = native.__TAURI_INTERNALS__.invoke;
+    native.__TAURI_INTERNALS__.invoke = async (name, args) => {
+      const result = await invoke(name, args);
+      return name === 'settings_get'
+        ? { ...(result as object), download_presets: [], selected_download_preset: '', quality: '80' }
+        : result;
+    };
+  });
+  await page.goto('/');
+  const calls = await observeCommands(page, ['selection_estimate_size', 'selection_submit_tasks', 'settings_update']);
+  await page.getByLabel('链接或 BV / AV').fill('BV1xx411c7mD');
+  await page.getByRole('button', { name: '开始解析' }).click();
+  const open = page.getByRole('button', { name: '下载视频', exact: true });
+  const dialog = page.getByRole('dialog', { name: '下载设置' });
+  await open.click();
+  const choose = async (label: string, value: string) => {
+    await dialog.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name: value, exact: true }).click();
+  };
+  await dialog.getByRole('checkbox', { name: '下载视频' }).uncheck();
+  await expect(dialog.getByRole('combobox', { name: '视频画质' })).toHaveCount(0);
+  await expect(dialog.getByLabel('本次输出预览')).toContainText('独立音频');
+  await dialog.getByRole('checkbox', { name: '下载视频' }).check();
+  await expect(dialog.getByLabel('本次输出预览')).toContainText('MP4');
+  await expect(dialog.getByLabel('本次输出预览')).not.toContainText('独立音频');
+  await choose('视频画质', '720P');
+  await expect(dialog.getByRole('checkbox', { name: '跟随全局' })).not.toBeChecked();
+  await dialog.getByRole('checkbox', { name: '跟随全局' }).check();
+  await expect(dialog.getByRole('combobox', { name: '视频画质' })).toContainText('1080P');
+  await choose('视频画质', '4K');
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await open.click();
+  await expect(dialog.getByRole('combobox', { name: '视频画质' })).toContainText('1080P');
+  await choose('视频画质', '4K');
+  await choose('视频编码', 'HEVC / H.265');
+  await choose('音频质量', 'Hi-Res 无损');
+  await choose('音频编码', 'FLAC');
+  await choose('指定档位不可用时', '不换档');
+  await dialog.getByRole('checkbox', { name: '下载字幕' }).check();
+  await dialog.getByRole('button', { name: '转换与封装' }).click();
+  await dialog.getByRole('tab', { name: '封装', exact: true }).click();
+  await dialog.getByRole('checkbox', { name: '嵌入字幕' }).check();
+  const workflow = {
+    quality: '120', audio_quality: '30251', missing_quality_policy: 'skip', container: 'mkv',
+    subtitles: { enabled: true, embed: true },
+    media_preferences: { video_codecs: ['hevc', 'avc', 'av1'], audio_codecs: ['flac', 'aac', 'eac3'] },
+  };
+  await expect.poll(async () => (await calls('selection_estimate_size')).at(-1)?.request)
+    .toMatchObject({ download_workflow: workflow });
+  await confirmDownload(page);
+  await expect.poll(async () => (await calls('selection_submit_tasks')).at(-1)?.request)
+    .toMatchObject({ download_workflow: workflow });
+  expect(await calls('settings_update')).toEqual([]);
+});
+
+test('saving and managing presets never replaces an unsaved download draft or the global media settings', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installTauriMock(page, 'dark');
+  await installPresetPersistence(page);
+  await page.goto('/');
+  await page.getByLabel('链接或 BV / AV').fill('BV1xx411c7mD');
+  await page.getByRole('button', { name: '开始解析' }).click();
+  const open = page.getByRole('button', { name: '下载视频', exact: true });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: '下载设置' });
+  const preset = dialog.getByRole('combobox', { name: '下载预设' });
+  const quality = dialog.getByRole('combobox', { name: '视频画质' });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('fixture-download-settings')!));
+  const named = async () => (await saved()).download_presets.find((p: { name: string }) => p.name === '影片');
+  await quality.click();
+  await page.getByRole('option', { name: '4K', exact: true }).click();
+  await dialog.getByRole('button', { name: '另存为预设' }).click();
+  const save = page.getByRole('dialog', { name: '另存为预设' });
+  await save.getByRole('textbox', { name: '预设名称' }).fill('影片');
+  await save.getByRole('button', { name: '保存预设' }).click();
+  await expect(preset).toContainText('影片');
+  expect(await named()).toMatchObject({ custom_media: true, workflow: { quality: '120', cover: { enabled: false } } });
+  await dialog.getByRole('checkbox', { name: '下载封面' }).check();
+  await dialog.getByRole('button', { name: '更新预设' }).click();
+  const update = page.getByRole('dialog', { name: '更新预设' });
+  await update.getByRole('button', { name: '取消', exact: true }).click();
+  expect((await named()).workflow.cover.enabled).toBe(false);
+  await dialog.getByRole('button', { name: '更新预设' }).click();
+  await update.getByRole('button', { name: '确认更新' }).click();
+  await expect(update).toBeHidden();
+  expect((await named()).workflow.cover.enabled).toBe(true);
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await open.click();
+  await expect(preset).toContainText('快速下载');
+  await preset.click();
+  await page.getByRole('option', { name: '影片', exact: true }).click();
+  await expect(quality).toContainText('4K');
+  await expect(dialog.getByRole('checkbox', { name: '下载封面' })).toBeChecked();
+  await dialog.getByRole('checkbox', { name: '下载字幕' }).check();
+  await dialog.getByRole('button', { name: '管理下载预设' }).click();
+  const manager = page.getByRole('dialog', { name: '管理预设' });
+  await manager.getByRole('button', { name: '删除预设 影片' }).click();
+  await expect(manager.getByRole('listitem', { name: '影片' })).toHaveCount(0);
+  await manager.getByRole('button', { name: '返回下载' }).click();
+  await expect(preset).toContainText('不使用预设');
+  await expect(dialog.getByRole('checkbox', { name: '下载字幕' })).toBeChecked();
+  await expect(quality).toContainText('4K');
+  await confirmDownload(page);
+  expect(await saved()).toMatchObject({ quality: 'best', selected_download_preset: 'video' });
+  expect(await named()).toBeUndefined();
+  expect(await page.evaluate(() => (window as unknown as { __FORMAT_REQUEST__: unknown }).__FORMAT_REQUEST__))
+    .toMatchObject({ download_workflow: { quality: '120', cover: { enabled: true }, subtitles: { enabled: true } } });
+});
 
 test('custom preset creation validates names and deleting the default selects a saved fallback', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

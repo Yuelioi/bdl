@@ -216,11 +216,13 @@ test('media preferences reorder combinations while download keeps optimal qualit
   await page.getByRole('button', { name: '开始解析' }).click();
   await page.getByRole('button', { name: '下载视频', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '下载设置' });
-  await expect(dialog.getByRole('combobox', { name: /视频画质/ })).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: '视频画质' })).toContainText('最佳可用');
+  await expect(dialog.getByRole('combobox', { name: '视频编码' })).toContainText('HEVC');
+  await expect(dialog.getByRole('combobox', { name: '音频编码' })).toContainText('FLAC');
   await dialog.getByRole('button', { name: '开始下载' }).click();
   const result = await page.evaluate(() => {
     const target = window as unknown as {
-      __BDL_MEDIA_REQUEST__: { download_preset_id: string };
+      __BDL_MEDIA_REQUEST__: { download_workflow: DownloadPreset["workflow"] };
       __BDL_MEDIA_SETTINGS__: { download_presets: { id: string; workflow: { media_preferences: unknown } }[] };
     };
     return {
@@ -229,7 +231,7 @@ test('media preferences reorder combinations while download keeps optimal qualit
         .media_preferences,
     };
   });
-  expect(result.request.download_preset_id).toBe('video');
+  expect(result.request.download_workflow.media_preferences).toEqual(result.preferences);
   expect(result.preferences).toEqual({
     video: ['125', '127', '126', '120', '116', '112', '80', '74', '64', '32', '16'].map((quality) => ({
       quality,
@@ -305,7 +307,7 @@ test('missing directory allows parsing and explicit HDR task creation', async ({
   await dialog.getByRole('button', { name: '开始下载' }).click();
   const result = await page.evaluate(() => {
     const target = window as unknown as {
-      __BDL_HDR_REQUEST__: { download_preset_id: string; quality?: string };
+      __BDL_HDR_REQUEST__: { download_workflow: DownloadPreset["workflow"]; quality?: string };
       __BDL_TEST_INVOKES__: string[];
     };
     return {
@@ -313,7 +315,7 @@ test('missing directory allows parsing and explicit HDR task creation', async ({
       creates: target.__BDL_TEST_INVOKES__.filter((name) => name === 'environment_create_download_directory').length,
     };
   });
-  expect(result.request.download_preset_id).toBe('video');
+  expect(result.request.download_workflow).toMatchObject({ quality: '125', media_preferences: { audio: ['30280'] } });
   expect(result.request.quality).toBeUndefined();
   expect(result.creates).toBe(0);
 });
@@ -345,6 +347,7 @@ test('download options apply naming and duplicate overrides only to the submitte
   await page.getByRole('button', { name: '开始解析' }).click();
   await page.getByRole('button', { name: '下载视频', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '下载设置' });
+  await dialog.getByRole('button', { name: /^保存与命名/ }).click();
   const initialFilename = await dialog.getByText('文件名预览：').innerText();
   await dialog.getByRole('combobox', { name: '命名预设', exact: true }).click();
   await page.getByRole('option', { name: '我的收藏', exact: true }).click();
@@ -352,6 +355,7 @@ test('download options apply naming and duplicate overrides only to the submitte
   await page.getByRole('option', { name: '扩展文件名', exact: true }).click();
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await page.getByRole('button', { name: '下载视频', exact: true }).click();
+  await dialog.getByRole('button', { name: /^保存与命名/ }).click();
   await expect(dialog.getByRole('combobox', { name: /重名处理/ })).toContainText('已有文件则跳过');
   await expect(dialog.getByText('文件名预览：')).toHaveText(initialFilename, { useInnerText: true });
   await dialog.getByRole('combobox', { name: '命名预设', exact: true }).click();
@@ -403,6 +407,7 @@ test('saved naming presets are reusable while unsaved defaults stay in settings'
   await page.getByRole('button', { name: '开始解析' }).click();
   await page.getByRole('button', { name: '下载视频', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '下载设置' });
+  await dialog.getByRole('button', { name: /^保存与命名/ }).click();
   await expect(dialog.getByRole('combobox', { name: '命名预设', exact: true })).toContainText('按 UP 收藏');
   await expect(dialog.getByText('文件名预览：')).toContainText('示例UP/幕后花絮.mp4');
 });
@@ -458,7 +463,11 @@ test('download archive settings inherit defaults and override processing per tas
       saves: target.__BDL_TEST_INVOKES__.filter((name) => name === 'settings_update').length,
     };
   });
-  expect(result.request).toMatchObject({ download_preset_id: 'video' });
+  expect(result.request).toMatchObject({ download_workflow: {
+    container: 'mp4', cover: { enabled: false, embed: false }, subtitles: { enabled: false, embed: false },
+    video: { enabled: true, retain_original: false }, audio: { enabled: true, retain_original: false },
+  } });
+  expect(result.request.download_preset_id).toBeUndefined();
   expect(result.request.embed_subtitles).toBeUndefined();
   expect(result.saves).toBe(0);
 });
