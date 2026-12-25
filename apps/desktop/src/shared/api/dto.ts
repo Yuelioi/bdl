@@ -265,6 +265,18 @@ export interface QueueLogEntry {
   created_at: string;
 }
 
+export interface RuntimeEnvironment {
+  app_version: string;
+  os: string;
+  arch: string;
+  model: string | null;
+  os_version: string | null;
+  android_sdk: number | null;
+  font_scale: number | null;
+  webview_version: string | null;
+  webview_package: string | null;
+}
+
 export interface DiagnosticEnvironment {
   app_version: string;
   os: string;

@@ -220,7 +220,7 @@
           if (!native) return showEnvironment({})
           copy.disabled = true
           try {
-            native.invoke('startup_environment').then(showEnvironment, function () { showEnvironment({}) })
+            native.invoke('runtime_environment').then(showEnvironment, function () { showEnvironment({}) })
           } catch (_) { showEnvironment({}) }
         })
       })()

@@ -93,6 +93,26 @@ fn is_sensitive_header(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::redact_url;
+    use crate::runtime_environment::RuntimeEnvironment;
+    use crate::task_execution::DeviceEnvironment;
+
+    #[test]
+    fn device_details_for_interactive_reports_stay_out_of_logs_and_exports() {
+        let device: DeviceEnvironment = serde_json::from_value(serde_json::json!({
+            "model": "Example phone", "font_scale": 1.25, "webview_package": "example.webview",
+            "os_version": "15", "android_sdk": 35, "webview_version": "130.0"
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&device).unwrap(),
+            serde_json::json!({"os_version": "15", "android_sdk": 35, "webview_version": "130.0"})
+        );
+        let preview = serde_json::to_value(RuntimeEnvironment::from(device)).unwrap();
+        assert_eq!(preview["model"], "Example phone");
+        assert_eq!(preview["font_scale"], 1.25);
+        assert_eq!(preview["webview_package"], "example.webview");
+        assert_eq!(preview["android_sdk"], 35);
+    }
 
     #[test]
     fn proxy_credentials_are_removed_without_changing_the_host() {

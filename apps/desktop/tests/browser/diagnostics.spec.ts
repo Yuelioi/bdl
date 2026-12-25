@@ -1,6 +1,135 @@
 import { expect, test } from '@playwright/test';
 import { installTauriMock, downloadAll, selectSettingsSection } from './fixtures';
 
+for (const phone of [true, false]) {
+  test(`self-check without tasks or failures on ${phone ? 'phone' : 'desktop'}`, async ({ page }) => {
+    await page.setViewportSize({ width: phone ? 360 : 1200, height: 800 });
+    await installTauriMock(page, phone ? 'light' : 'dark');
+    await page.addInitScript((mobile) => {
+      const target = window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
+        reads: number;
+        copied?: string;
+      };
+      target.reads = 0;
+      Object.defineProperty(navigator, 'userAgent', {
+        value: `${mobile ? 'Android 10 Mobile' : 'Windows'} Chrome/120.0.0.0 private-agent`,
+      });
+      let rejectCopy = mobile;
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (text: string) => {
+          if (rejectCopy) {
+            rejectCopy = false;
+            throw new Error('denied');
+          }
+          target.copied = text;
+        } },
+      });
+      const invoke = target.__TAURI_INTERNALS__.invoke;
+      target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+        if (command === 'diagnostics_operation_errors' || command === 'queue_list') return [];
+        if (command === 'maintenance_log_usage')
+          return { log_count: 0, log_bytes: 0, cleanable_log_count: 0, diagnostic_files: 0, diagnostic_bytes: 0 };
+        if (command === 'account_get') {
+          return {
+            logged_in: mobile ? target.reads <= 2 : target.reads > 1,
+            name: 'private-name', mid: '987654321', avatar_url: 'https://private-avatar', vip_label: 'private-vip',
+          };
+        }
+        if (command === 'settings_get') {
+          return {
+            ...await invoke(command, args) as object,
+            document_tree_output: mobile ? { tree_uri: 'content://private-folder', display_name: 'private-directory' } : null,
+            download_dir: 'C:/private-downloads', ffmpeg_path: 'C:/private-ffmpeg.exe',
+            proxy_mode: 'custom', proxy_url: 'https://private-proxy',
+            global_speed_limit_bytes_per_second: 2_500_000,
+          };
+        }
+        if (command === 'environment_health' && target.reads) {
+          if (mobile) throw new Error('Android must not probe desktop paths');
+          const { request } = args as { request: { download_dir: string; ffmpeg_path: string } };
+          if (request.download_dir !== 'C:/private-downloads' || request.ffmpeg_path !== 'C:/private-ffmpeg.exe')
+            throw new Error('not using saved paths');
+          return {
+            ready: target.reads === 1,
+            download_directory: { status: 'ready', path: 'C:/private-downloads', message: 'private-message' },
+            ffmpeg: {
+              source: 'configured', status: target.reads === 1 ? 'ready' : 'missing',
+              version: 'ffmpeg version 7.1.2-private-build Copyright private-name',
+              path: 'C:/private-ffmpeg.exe', message: 'private-error',
+            },
+          };
+        }
+        if (command !== 'runtime_environment') return invoke(command, args);
+        if (++target.reads === 1 && mobile) throw new Error('private-error');
+        return {
+          app_version: '1.2.3', os: mobile ? 'android' : 'windows', arch: mobile ? 'aarch64' : 'x86_64',
+          os_version: mobile ? '14' : 'NT 10.0.26100', model: mobile ? 'Example phone' : null,
+          android_sdk: mobile ? 34 : null, font_scale: mobile ? 1.25 : null,
+          webview_package: mobile ? 'com.google.android.webview' : null,
+          webview_version: '120.0.6099.43', unexpected: 'private-payload',
+        };
+      };
+    }, phone);
+    await page.goto('/');
+    if (phone) {
+      await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '我的' }).click();
+      await page.getByRole('button', { name: '存储与诊断' }).click();
+    } else {
+      await page.getByRole('button', { name: '设置 偏好与维护' }).click();
+      await selectSettingsSection(page, '高级');
+      await page.getByText('存储与诊断', { exact: true }).click();
+    }
+    const panel = page.getByRole('region', { name: '应用自检' });
+    const state = () => page.evaluate(() => {
+      const { reads, copied } = window as unknown as { reads: number; copied?: string };
+      return { reads, copied };
+    });
+    const copy = panel.getByRole('button', { name: '复制自检报告' });
+    await expect(panel).toBeVisible();
+    expect((await state()).reads).toBe(0);
+    await panel.getByRole('button', { name: '开始自检' }).click();
+    if (phone) {
+      await expect(panel.getByRole('status')).not.toContainText('private-error');
+      await panel.getByRole('button', { name: '重试' }).click();
+    }
+    await expect(panel).toContainText('120.0.6099.43');
+    await expect(panel).toContainText(phone ? '已登录' : '未登录');
+    await expect(panel).toContainText(phone ? '应用内置' : '7.1.2');
+    await expect(panel).not.toContainText('private-');
+    expect((await state()).copied).toBeUndefined();
+    if (phone) {
+      await copy.click();
+      await expect(panel.getByRole('status')).toBeVisible();
+      await expect(panel).toContainText('Example phone');
+    }
+    await copy.click();
+    await expect(panel.getByRole('button', { name: '已复制' })).toBeVisible();
+    const { copied } = await state();
+    for (const value of phone
+      ? ['Android 14', 'API 34', '125%', 'com.google.android.webview', '360 × 800', 'Chromium：120', '已登录', '应用内置', '已选择']
+      : ['Windows NT 10.0.26100', 'WebView2', '1200 × 800', '未登录', '可用', '7.1.2', '手动指定', '可写']) {
+      expect(copied).toContain(value);
+    }
+    expect(copied).toContain('手动设置代理');
+    expect(copied).toContain('2.5 MB/s');
+    expect(copied).not.toMatch(/private-|987654321|https?:\/\/|content:\/\//);
+    await page.setViewportSize({ width: phone ? 385 : 1100, height: 750 });
+    await panel.getByRole('button', { name: '刷新', exact: true }).click();
+    await copy.click();
+    const refreshed = (await state()).copied;
+    expect(refreshed).toContain(phone ? '385 × 750' : '1100 × 750');
+    expect(refreshed).toContain(phone ? '未登录' : '已登录');
+    if (!phone) {
+      expect(refreshed).toContain('未找到');
+      expect(refreshed).not.toContain('7.1.2');
+    }
+    expect(refreshed).not.toContain('private-');
+    await panel.getByRole('button', { name: '收起' }).click();
+    await expect(copy).toHaveCount(0);
+  });
+}
+
 test.describe('specific failure diagnostics', () => {
   for (const device of ['desktop', 'phone'] as const) {
     test(`${device} copies redacted causes and exports task diagnostics`, async ({ page }) => {

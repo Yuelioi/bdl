@@ -43,10 +43,12 @@ class TaskExecutionPlugin(private val activity: Activity) : Plugin(activity) {
     result.put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
     result.put("os_version", Build.VERSION.RELEASE)
     result.put("android_sdk", Build.VERSION.SDK_INT)
-    val webViewVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      runCatching { WebView.getCurrentWebViewPackage()?.versionName }.getOrNull()
+    result.put("font_scale", activity.resources.configuration.fontScale.toDouble())
+    val webViewPackage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      runCatching { WebView.getCurrentWebViewPackage() }.getOrNull()
     } else null
-    result.put("webview_version", webViewVersion)
+    result.put("webview_version", webViewPackage?.versionName)
+    result.put("webview_package", webViewPackage?.packageName)
     invoke.resolve(result)
   }
 

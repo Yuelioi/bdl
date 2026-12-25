@@ -65,6 +65,8 @@ Android 与桌面共用解析、收藏和传输页面。平板宽屏使用左侧
 
 ## 反馈与贡献
 
+没有报错时也可以运行「应用自检」。手机打开「我的 → 存储与诊断」，电脑和平板打开「设置 → 高级 → 存储与诊断」。点「开始自检」，核对系统、WebView、本地登录状态和下载环境后，可点「复制自检报告」随问题一起反馈。
+
 遇到问题可以到 [Issues](https://github.com/Yuelioi/bdl/issues) 提供系统版本、安装包文件名、复现步骤和错误画面。提交前请移除 Cookie、令牌和私人下载地址。安全问题请按[安全报告说明](SECURITY.md)私下提交。
 
 [开发指南](docs/DEVELOPMENT.md) · [贡献指南](CONTRIBUTING.md) · [MIT License](LICENSE)

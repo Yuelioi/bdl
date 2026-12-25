@@ -14,6 +14,7 @@ import type {
   BulkQueueResult,
   DiagnosticsExportResponse,
   DiagnosticEnvironment,
+  RuntimeEnvironment,
   DocumentTreeDirectory,
   DownloadTask,
   DownloadWorkflow,
@@ -331,6 +332,22 @@ export const refreshOperationErrors = async () => {
   replaceRecentFailures(records)
 }
 export const diagnosticsEnvironment = () => invokeCommand<DiagnosticEnvironment>('diagnostics_environment')
+
+// Self-checks are local reads. A failed probe must not add to the operation journal.
+export async function runtimeChecks() {
+  const [environment, loggedIn, settings] = await Promise.all([
+    invoke<RuntimeEnvironment>('runtime_environment'),
+    invoke<AccountSummary>('account_get').then(account => account.logged_in).catch(() => null),
+    invoke<SettingsSnapshot>('settings_get').catch(() => null),
+  ])
+  // Android writes to a document tree. A desktop directory probe cannot test that grant.
+  let health: EnvironmentHealthSnapshot | null = null
+  if (settings && environment.os !== 'android') {
+    const request: EnvironmentHealthRequest = { download_dir: settings.download_dir, ffmpeg_path: settings.ffmpeg_path }
+    health = await invoke<EnvironmentHealthSnapshot>('environment_health', { request }).catch(() => null)
+  }
+  return { environment, loggedIn, settings, health }
+}
 
 export const openExternalUrl = (url: string) => invokeCommand<void>('open_external_url', { url })
 

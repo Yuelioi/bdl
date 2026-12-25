@@ -15,6 +15,7 @@ pub mod preparation;
 mod queue_coordinator;
 pub mod queue_view;
 mod queue_worker;
+mod runtime_environment;
 pub mod secure_store;
 pub mod state;
 pub mod task_execution;

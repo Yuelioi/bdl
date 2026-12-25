@@ -11,6 +11,7 @@ import StorageCleanup from './StorageCleanup.vue';
 import LogMaintenance from './LogMaintenance.vue';
 import UiInlineNotice from '../../ui/InlineNotice.vue';
 import { useDiagnosticExport } from '../diagnostics/useDiagnosticExport';
+import RuntimeDiagnostics from '../diagnostics/RuntimeDiagnostics.vue';
 
 const { form, desktopPaths = true, group } = defineProps<{
   form: SettingsForm;
@@ -31,6 +32,7 @@ const {
       <UiTextField v-if="settingsProxyMode === 'custom'" v-model="settingsProxyUrl" data-setting="proxy-address" label="代理地址" placeholder="例如 http://127.0.0.1:7890" :error="settings.proxySettingsError ?? undefined" />
       <p class="settings-note">保存后用于新发起的解析、下载{{ desktopPaths ? '和桌面应用更新' : '' }}。</p>
     </SettingsCard>
+    <RuntimeDiagnostics v-if="group === 'storage'" />
     <SettingsCard v-if="desktopPaths && group === 'storage'" title="应用数据">
       <div class="directory-row">
         <UiTextField v-model="settingsDataDir" label="数据目录" placeholder="留空时使用当前工作目录下的 .bdl" />

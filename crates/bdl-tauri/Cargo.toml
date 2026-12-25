@@ -1,6 +1,6 @@
 [package]
 name = "bdl-tauri"
-version = "1.2.3"
+version = "1.2.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -27,8 +27,12 @@ url.workspace = true
 uuid.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
+windows-version = "0.1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSProcessInfo"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
