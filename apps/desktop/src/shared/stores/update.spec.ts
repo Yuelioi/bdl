@@ -110,6 +110,7 @@ describe('update preferences', () => {
 
     check.mockResolvedValue(new PrivateUpdate() as unknown as Awaited<ReturnType<typeof checkUpdate>>)
     const update = useUpdateStore()
+    await update.initialize()
     await update.checkForUpdate()
     await update.install()
 
@@ -130,6 +131,7 @@ describe('update preferences', () => {
     vi.mocked(checkUpdate).mockResolvedValue(null)
     useSettingsStore().saved.proxy_url = 'http://127.0.0.1:7890'
     const update = useUpdateStore()
+    await update.initialize()
     await update.loadSources()
     const mirrors = update.sourceOptions.filter(option => option.value.startsWith('official:'))
     expect(mirrors.map(option => option.value)).toEqual(['official:https://mirror.test/{url}', 'official:https://fast.test/{path}'])
@@ -172,6 +174,7 @@ describe('update preferences', () => {
   it('opens Quark manually and invalidates previous installation on source change', async () => {
     vi.mocked(distributionUpdate).mockResolvedValue(site)
     const update = useUpdateStore()
+    await update.initialize()
     update.setSource('quark')
     await update.checkForUpdate()
     await update.install()
@@ -186,6 +189,7 @@ describe('update preferences', () => {
     vi.mocked(distributionUpdate).mockResolvedValue(site)
     check.mockRejectedValue(new Error('offline'))
     const update = useUpdateStore()
+    await update.initialize()
     await update.checkForUpdate()
     await update.install()
     expect(update.warning).toBeTruthy()
