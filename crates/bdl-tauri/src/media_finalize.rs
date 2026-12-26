@@ -66,7 +66,7 @@ pub(crate) async fn select_mux_attachments_for_output(
             ));
         }
         for resource in resources {
-            let converted_path = sidecar_output_path(task, resource);
+            let converted_path = task.sidecar_output_path(resource);
             let path = if converted_path.is_file() {
                 &converted_path
             } else {
@@ -98,46 +98,6 @@ pub(crate) async fn select_mux_attachments_for_output(
     selection
 }
 
-pub(crate) fn sidecar_output_path(task: &DownloadTask, resource: &DownloadResource) -> PathBuf {
-    if let Some(workflow) = &task.media_selection.workflow {
-        if let Some(artifact) = task.media_selection.artifacts.iter().find(|artifact| {
-            artifact.resource_id.as_ref() == Some(&resource.id) && !artifact.original
-        }) {
-            return artifact.path.clone();
-        }
-        let format = match resource.intent {
-            DownloadResourceIntent::Subtitle
-                if workflow.subtitles.save || workflow.subtitles.embed =>
-            {
-                workflow.subtitles.format.as_str()
-            }
-            DownloadResourceIntent::Danmaku if workflow.danmaku.save => {
-                workflow.danmaku.format.as_str()
-            }
-            _ => "original",
-        };
-        return if format == "original" {
-            resource.target_path.clone()
-        } else {
-            resource.target_path.with_extension(format)
-        };
-    }
-    let processing = task.media_selection.processing.unwrap_or_default();
-    let extension = match resource.intent {
-        DownloadResourceIntent::Subtitle => {
-            processing.subtitle_format.map(|format| format.extension())
-        }
-        DownloadResourceIntent::Danmaku => {
-            processing.danmaku_format.map(|format| format.extension())
-        }
-        _ => None,
-    };
-    extension.map_or_else(
-        || resource.target_path.clone(),
-        |ext| resource.target_path.with_extension(ext),
-    )
-}
-
 pub(crate) async fn prepare_sidecars(task: &DownloadTask) -> BdlResult<()> {
     for resource in task
         .resources
@@ -150,7 +110,7 @@ pub(crate) async fn prepare_sidecars(task: &DownloadTask) -> BdlResult<()> {
             )
         })
     {
-        let output = sidecar_output_path(task, resource);
+        let output = task.sidecar_output_path(resource);
         let source = &resource.target_path;
         if output == *source || (!source.is_file() && output.is_file()) || !source.is_file() {
             continue;
@@ -234,7 +194,7 @@ pub(crate) async fn cleanup_converted_sources(task: &DownloadTask) -> BdlResult<
         return Ok(());
     }
     for resource in &task.resources {
-        let output = sidecar_output_path(task, resource);
+        let output = task.sidecar_output_path(resource);
         if output != resource.target_path && output.is_file() && resource.target_path.is_file() {
             fs::remove_file(&resource.target_path)
                 .await
@@ -285,7 +245,7 @@ pub(crate) async fn cleanup_embedded_sources(
     let mut warnings = Vec::new();
     for resource in &task.resources {
         let path = &resource.target_path;
-        let converted = sidecar_output_path(task, resource);
+        let converted = task.sidecar_output_path(resource);
         let legacy_srt = path.with_extension("srt");
         let paths = match resource.intent {
             DownloadResourceIntent::Cover
@@ -568,7 +528,7 @@ mod tests {
             let restored: DownloadTask =
                 serde_json::from_str(&serde_json::to_string(&task).unwrap()).unwrap();
             super::prepare_sidecars(&restored).await.unwrap();
-            let output = super::sidecar_output_path(&restored, &resource);
+            let output = restored.sidecar_output_path(&resource);
             let content = tokio::fs::read_to_string(&output).await.unwrap();
             assert!(content.contains("中文弹幕"));
             assert!(
@@ -626,7 +586,7 @@ mod tests {
         );
         assert!(selected.warnings.is_empty());
         assert_eq!(
-            super::sidecar_output_path(&restored, &danmaku),
+            restored.sidecar_output_path(&danmaku),
             danmaku.target_path.with_extension("html")
         );
         super::cleanup_converted_sources(&restored).await.unwrap();

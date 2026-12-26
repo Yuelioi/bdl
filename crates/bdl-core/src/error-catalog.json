@@ -543,6 +543,16 @@
       "zh-CN": "请在哔哩哔哩打开来源，确认当前账号可以访问。"
     }
   },
+  "bdl.parse.budget_exhausted": {
+    "message": {
+      "en": "This command reached its parsing or HTTP request limit.",
+      "zh-CN": "本次命令已达到解析操作或 HTTP 请求上限。"
+    },
+    "advice": {
+      "en": "Select fewer items. If you saved progress with --state, resume manually with --resume.",
+      "zh-CN": "请减少本次选择的条目。若已用 --state 保存进度，可加上 --resume 手动继续。"
+    }
+  },
   "bdl.parse.cancelled": {
     "message": {
       "en": "Parsing was cancelled.",

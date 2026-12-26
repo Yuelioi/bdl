@@ -30,6 +30,9 @@ preserved. The observer holds a permit until the response has been inspected;
 cancellation drops the permit. Redirects are disabled on the CLI's HTTP client.
 The opt-in observer can enable one retry for GET connection/timeouts or 502/503/504,
 after two seconds; each attempt obtains a new permit. API restrictions never retry.
+A local refusal before a send uses BpiError::RequestLimit. A timed limit
+carries the remaining seconds. A per-invocation cap has no reset deadline.
+This keeps the caller from interpreting a local stop as a new upstream failure.
 The local minimum Rust version is 1.88, matching BDL.
 
 This enables real HTTP request budgets and cross-process throttling for the CLI's

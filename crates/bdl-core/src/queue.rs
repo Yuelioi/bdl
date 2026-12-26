@@ -31,6 +31,17 @@ pub enum TaskStatus {
 }
 
 impl TaskStatus {
+    pub fn can_pause(self) -> bool {
+        matches!(
+            self,
+            Self::Waiting | Self::Parsing | Self::Downloading | Self::MuxQueued
+        )
+    }
+
+    pub fn can_cancel(self) -> bool {
+        self.can_pause() || self == Self::Paused
+    }
+
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
     }
@@ -154,10 +165,29 @@ impl DownloadTask {
         logical_task_id(&self.id)
     }
 
-    pub fn into_duplicate_copy(self, copy_index: usize, output_path: PathBuf) -> BdlResult<Self> {
+    pub fn is_copy(&self) -> bool {
+        self.logical_id() != self.id
+    }
+
+    /// "Download another copy" applies to the whole job, including a later
+    /// resolution and the final document-tree destination.
+    pub fn with_copy_id(mut self, copy_index: usize) -> BdlResult<Self> {
         let copy_id = format!("{}:copy:{copy_index}", self.logical_id());
-        self.with_task_id(copy_id.clone(), &copy_id)?
-            .with_output_path(output_path)
+        if let Some(deferred) = &mut self.media_selection.deferred {
+            deferred.options.duplicate_naming_strategy = DuplicateNamingStrategy::AppendSuffix;
+        }
+        if let Some(DownloadExportTarget::DocumentTree {
+            duplicate_naming_strategy,
+            ..
+        }) = &mut self.export_target
+        {
+            *duplicate_naming_strategy = DuplicateNamingStrategy::AppendSuffix;
+        }
+        self.with_task_id(copy_id.clone(), &copy_id)
+    }
+
+    pub fn into_duplicate_copy(self, copy_index: usize, output_path: PathBuf) -> BdlResult<Self> {
+        self.with_copy_id(copy_index)?.with_output_path(output_path)
     }
 
     pub fn with_task_id(mut self, task_id: String, resource_prefix: &str) -> BdlResult<Self> {
@@ -261,6 +291,46 @@ impl DownloadTask {
         self.with_output_path(output)
     }
 
+    pub fn sidecar_output_path(&self, resource: &DownloadResource) -> PathBuf {
+        if let Some(workflow) = &self.media_selection.workflow {
+            if let Some(artifact) = self.media_selection.artifacts.iter().find(|artifact| {
+                artifact.resource_id.as_ref() == Some(&resource.id) && !artifact.original
+            }) {
+                return artifact.path.clone();
+            }
+            let format = match resource.intent {
+                DownloadResourceIntent::Subtitle
+                    if workflow.subtitles.save || workflow.subtitles.embed =>
+                {
+                    workflow.subtitles.format.as_str()
+                }
+                DownloadResourceIntent::Danmaku if workflow.danmaku.save => {
+                    workflow.danmaku.format.as_str()
+                }
+                _ => "original",
+            };
+            return if format == "original" {
+                resource.target_path.clone()
+            } else {
+                resource.target_path.with_extension(format)
+            };
+        }
+        let processing = self.media_selection.processing.unwrap_or_default();
+        let extension = match resource.intent {
+            DownloadResourceIntent::Subtitle => {
+                processing.subtitle_format.map(|format| format.extension())
+            }
+            DownloadResourceIntent::Danmaku => {
+                processing.danmaku_format.map(|format| format.extension())
+            }
+            _ => None,
+        };
+        extension.map_or_else(
+            || resource.target_path.clone(),
+            |ext| resource.target_path.with_extension(ext),
+        )
+    }
+
     pub fn file_paths(&self) -> Vec<PathBuf> {
         self.file_parts().flat_map(Self::part_file_paths).collect()
     }
@@ -284,8 +354,74 @@ impl DownloadTask {
                 .iter()
                 .map(|a| a.path.clone()),
         );
-        paths.extend(self.resources.iter().map(|r| r.target_path.clone()));
+        paths.extend(self.resource_paths());
+        paths.sort_unstable();
+        paths.dedup();
         paths
+    }
+
+    /// The files read or written during processing, including conversions
+    /// used only for embedding. Download checkpoints are tracked separately.
+    pub fn resource_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.resources.iter().flat_map(|resource| {
+            let source = &resource.target_path;
+            let converted = match resource.intent {
+                DownloadResourceIntent::Subtitle | DownloadResourceIntent::Danmaku => {
+                    let output = self.sidecar_output_path(resource);
+                    if output != *source {
+                        Some(output)
+                    } else if resource.intent == DownloadResourceIntent::Subtitle
+                        && self
+                            .media_selection
+                            .processing
+                            .is_some_and(|p| p.embed_subtitles)
+                        && source
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+                    {
+                        Some(source.with_extension("srt"))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            std::iter::once(source.clone()).chain(converted)
+        })
+    }
+
+    /// Overwrite applies to requested outputs, never to a previous job's
+    /// saved tracks that this job would use as disposable inputs.
+    pub fn retains_path(&self, path: &Path) -> bool {
+        if self.output_path == path
+            || self
+                .media_selection
+                .artifacts
+                .iter()
+                .any(|a| a.path == path)
+        {
+            return true;
+        }
+        if self.media_selection.workflow.is_some() {
+            return false;
+        }
+        let processing = self.media_selection.processing.unwrap_or_default();
+        let assets = processing.archive_assets;
+        self.resources.iter().any(|r| match r.intent {
+            DownloadResourceIntent::Video | DownloadResourceIntent::Audio => {
+                processing.retain_raw_streams && r.target_path == path
+            }
+            DownloadResourceIntent::Subtitle => {
+                assets.is_none_or(|a| a.subtitles) && self.sidecar_output_path(r) == path
+            }
+            DownloadResourceIntent::Danmaku => {
+                assets.is_none_or(|a| a.danmaku) && self.sidecar_output_path(r) == path
+            }
+            DownloadResourceIntent::Cover => {
+                assets.is_none_or(|a| a.cover) && r.target_path == path
+            }
+            DownloadResourceIntent::Nfo => r.target_path == path,
+        })
     }
 }
 
@@ -401,6 +537,9 @@ pub struct DownloadTaskMediaSelection {
     pub workflow: Option<crate::workflow::DownloadWorkflow>,
     #[serde(default)]
     pub artifacts: Vec<crate::workflow::DownloadArtifact>,
+    /// Exact one-off choice for renewing expiring addresses after resolution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_streams: Option<crate::planner::streams::ManualStreams>,
     pub video_quality: String,
     pub audio_quality: String,
     pub video_codec: String,
@@ -429,6 +568,7 @@ impl Default for DownloadTaskMediaSelection {
             workflow: None,
             artifacts: Vec::new(),
             outputs_verified: false,
+            manual_streams: None,
             video_quality: "unknown".to_owned(),
             audio_quality: "unknown".to_owned(),
             video_codec: "unknown".to_owned(),

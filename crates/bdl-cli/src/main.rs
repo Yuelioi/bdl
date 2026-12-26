@@ -19,6 +19,7 @@ use bdl_core::planner::{
 use bdl_core::queue::{DownloadResourceIntent, DownloadTask};
 use bdl_core::resolver::ResolveOptions;
 use bdl_core::resolver::source::SourceResolver;
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
@@ -42,8 +43,8 @@ struct Cli {
     /// Metadata/completion checkpoint (never contains cookies or media URLs).
     #[arg(long, global = true)]
     state: Option<PathBuf>,
-    /// Resume a matching checkpoint; does not automatically retry restrictions.
-    #[arg(long, global = true, requires = "state")]
+    /// Resume a matching checkpoint from --state without retrying restrictions automatically.
+    #[arg(long, global = true)]
     resume: bool,
     /// Maximum resolver operations this invocation (one operation can make several HTTP calls).
     #[arg(long, global = true, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..=1000))]
@@ -57,6 +58,39 @@ struct Cli {
 
     #[command(subcommand)]
     command: Command,
+}
+
+impl Cli {
+    // Clap checks argument relations before propagating globals between
+    // commands. Validate the merged values so flag order cannot change them.
+    fn validate_checkpoint(self) -> Result<Self, clap::Error> {
+        if self.resume && self.state.is_none() {
+            let mut error = clap::Error::raw(
+                ErrorKind::MissingRequiredArgument,
+                "--resume requires --state",
+            );
+            error.insert(
+                ContextKind::InvalidArg,
+                ContextValue::Strings(vec!["--state <STATE>".into()]),
+            );
+            return Err(error);
+        }
+        if self.state.is_some()
+            && matches!(
+                self.command,
+                Command::Parse {
+                    with_streams: true,
+                    ..
+                }
+            )
+        {
+            return Err(clap::Error::raw(
+                ErrorKind::ArgumentConflict,
+                "--with-streams cannot be used with --state",
+            ));
+        }
+        Ok(self)
+    }
 }
 
 fn parse_interval(value: &str) -> Result<f64, String> {
@@ -79,8 +113,8 @@ enum Command {
         #[arg(long, conflicts_with = "with_streams")]
         all: bool,
 
-        /// Fetch playable media streams while parsing.
-        #[arg(long, conflicts_with = "state")]
+        /// Fetch playable media streams while parsing. Cannot be used with --state.
+        #[arg(long)]
         with_streams: bool,
     },
 
@@ -253,17 +287,14 @@ async fn main() -> ExitCode {
         .iter()
         .take_while(|arg| *arg != "--")
         .any(|arg| arg == "--json");
-    let cli = match Cli::try_parse_from(args) {
+    let cli = match Cli::try_parse_from(args).and_then(Cli::validate_checkpoint) {
         Ok(cli) => cli,
         Err(error) => {
             if error.use_stderr() {
-                let condition = match (
-                    error.kind(),
-                    error.get(clap::error::ContextKind::InvalidArg),
-                ) {
+                let condition = match (error.kind(), error.get(ContextKind::InvalidArg)) {
                     (
-                        clap::error::ErrorKind::MissingRequiredArgument,
-                        Some(clap::error::ContextValue::Strings(arguments)),
+                        ErrorKind::MissingRequiredArgument,
+                        Some(ContextValue::Strings(arguments)),
                     ) => ErrorCondition {
                         code: ErrorCode::CliMissingArgument,
                         params: Some(ErrorParams::MissingArguments {
@@ -386,14 +417,19 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Command::VerifyCookie => verify_cookie_command(cookie.as_deref(), cli.json),
         Command::FfmpegCheck { ffmpeg } => ffmpeg_check_command(ffmpeg, cli.json).await,
     };
-    if result
-        .as_ref()
-        .is_err_and(|error| is_source_restriction(&format!("{error:#}")))
-    {
+    if result.as_ref().is_err_and(should_record_restriction) {
         http_guard.record_restriction().await?;
         progress.restrict()?;
     }
     result
+}
+
+fn should_record_restriction(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<bdl_core::BdlError>()
+        .and_then(bdl_core::diagnostics::source_restriction)
+        .is_some()
+        || is_source_restriction(&format!("{error:#}"))
 }
 
 async fn parse_command(
@@ -794,6 +830,25 @@ async fn cleanup_raw_media(path: Option<&Path>, output_path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_records_structured_restrictions_through_command_context() {
+        for (code, expected) in [
+            (ErrorCode::SourceRateLimited, true),
+            (ErrorCode::SourceVerificationRequired, true),
+            (ErrorCode::AccountLoginRequired, false),
+            (ErrorCode::ParseBudgetExhausted, false),
+        ] {
+            let error = anyhow::Error::new(bdl_core::BdlError::classified(code, "opaque response"))
+                .context("reading media");
+            assert_eq!(should_record_restriction(&error), expected);
+        }
+        let local = bdl_core::BdlError::ParseRestricted {
+            seconds: 90,
+            source: None,
+        };
+        assert!(!should_record_restriction(&anyhow::Error::new(local)));
+    }
 
     #[tokio::test]
     async fn resume_completed_part_uses_checkpoint_without_resolving_input() {

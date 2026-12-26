@@ -269,6 +269,20 @@ impl TaskStorage {
         Ok(())
     }
 
+    /// Remove queue rows and their dependent resources without renumbering
+    /// surviving tasks or touching the separate completed history.
+    pub fn remove_queue_rows(&mut self, ids: &[String]) -> BdlResult<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut remove = tx.prepare("DELETE FROM tasks WHERE id = ?1")?;
+            for id in ids {
+                remove.execute([id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Commit a queue edit without rewriting unrelated tasks or their resources.
     pub fn apply_queue_changes(
         &mut self,
@@ -387,11 +401,15 @@ impl TaskStorage {
         {
             tx.execute("DELETE FROM tasks WHERE id = ?1", [&task.id])?;
         }
-        let mut append_order: usize = tx.query_row(
-            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM tasks",
-            [],
-            |row| row.get(0),
-        )?;
+        let mut append_order: usize = if inserted && !reordered {
+            tx.query_row(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM tasks",
+                [],
+                |row| row.get(0),
+            )?
+        } else {
+            0
+        };
         for (index, task) in next.iter().enumerate() {
             if !reordered
                 && old

@@ -1,5 +1,5 @@
 //! Process-local guard for resolver operations, not a count of individual HTTP requests.
-use crate::{BdlError, BdlResult};
+use crate::{BdlError, BdlResult, public_error::ErrorCode};
 use std::{future::Future, time::Duration};
 use tokio::{sync::Mutex, time::Instant};
 
@@ -46,7 +46,8 @@ impl ResolveGate {
             ));
         }
         if state.operations >= self.policy.max_operations {
-            return Err(error(
+            return Err(BdlError::classified(
+                ErrorCode::ParseBudgetExhausted,
                 "resolver operation budget exhausted; progress is retained when --state is set; resume manually later",
             ));
         }
@@ -59,23 +60,32 @@ impl ResolveGate {
         state.next = Some(Instant::now() + wait);
         let result = operation.await;
         state.next = Some(Instant::now() + wait);
-        if result
-            .as_ref()
-            .is_err_and(|err| is_source_restriction(&err.to_string()))
-        {
-            state.stopped = true;
-            return Err(error(&format!(
-                "source restriction: server rejected or requested verification; stopped without retry; wait before manually resuming (waiting does not guarantee access); original error: {}",
-                crate::account::redact_sensitive(
-                    &result
-                        .as_ref()
-                        .err()
-                        .expect("restriction error")
-                        .to_string()
-                )
-            )));
+        let Err(failure) = result else {
+            return result;
+        };
+        let code = crate::diagnostics::source_restriction(&failure);
+        let detail = failure.to_string();
+        if code.is_none() && !is_source_restriction(&detail) {
+            return Err(failure);
         }
-        result
+        state.stopped = true;
+        let message = format!(
+            "source restriction: server rejected or requested verification; stopped without retry; wait before manually resuming (waiting does not guarantee access); original error: {}",
+            crate::account::redact_sensitive(&detail)
+        );
+        // Preserve the specific cause in text diagnostics too. The generic
+        // cooldown rule also covers local request budgets, which must not
+        // prolong the server cooldown.
+        Err(match code {
+            Some(code) => {
+                let mut detail = message;
+                if let Some(rule) = crate::diagnostics::rule_for_code(code) {
+                    detail.insert_str(0, &format!("[stage=resolve code={}] ", rule.code));
+                }
+                BdlError::classified(code, detail)
+            }
+            None => error(&message),
+        })
     }
 }
 
@@ -119,16 +129,47 @@ mod tests {
         gate.run(async { Ok(()) }).await.unwrap();
         assert!(start.elapsed() >= Duration::from_secs(2));
         let called = AtomicUsize::new(0);
-        assert!(
-            gate.run(async {
+        let failure = gate
+            .run(async {
                 called.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             })
             .await
-            .is_err()
+            .unwrap_err();
+        assert_eq!(
+            failure.public_condition().code,
+            ErrorCode::ParseBudgetExhausted
         );
         assert_eq!(called.load(Ordering::SeqCst), 0);
     }
+    #[tokio::test(start_paused = true)]
+    async fn structured_restrictions_stop_the_session_even_without_a_status_in_the_message() {
+        for code in [
+            ErrorCode::SourceRateLimited,
+            ErrorCode::SourceVerificationRequired,
+        ] {
+            let gate = ResolveGate::new(ResolvePolicy::default());
+            let blocked = BdlError::classified(code, "opaque response").with_context("playback");
+            let failure = gate.run(async { Err::<(), _>(blocked) }).await.unwrap_err();
+            assert_eq!(failure.public_condition().code, code);
+            assert!(is_source_restriction(&failure.to_string()));
+            let called = AtomicUsize::new(0);
+            assert!(
+                gate.run(async {
+                    called.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+                .await
+                .is_err()
+            );
+            assert_eq!(called.load(Ordering::SeqCst), 0);
+        }
+        let gate = ResolveGate::new(ResolvePolicy::default());
+        let unrelated = BdlError::classified(ErrorCode::AccountLoginRequired, "opaque response");
+        assert!(gate.run(async { Err::<(), _>(unrelated) }).await.is_err());
+        gate.run(async { Ok(()) }).await.unwrap();
+    }
+
     #[tokio::test(start_paused = true)]
     async fn restriction_stops_following_operations_without_retry() {
         for message in [
@@ -155,6 +196,13 @@ mod tests {
             );
             assert_eq!(called.load(Ordering::SeqCst), 0);
         }
+        assert!(!is_source_restriction("shared HTTP budget exhausted"));
+        assert!(!is_source_restriction(
+            "HTTP request budget exhausted for this invocation"
+        ));
+        assert!(!is_source_restriction(
+            "source restriction: shared cooldown active"
+        ));
         assert!(!is_source_restriction("connection timeout"));
         assert!(!is_source_restriction(
             "[stage=bilibili_api origin=source.rs:429:12] missing response data"

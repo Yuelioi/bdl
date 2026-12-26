@@ -63,10 +63,75 @@ fn manual_streams_survive_deferred_queue_and_match_only_the_inspected_format() {
     assert_eq!(task.media_selection.video_codec, "hevc");
     assert_eq!(task.media_selection.container, "mkv");
     assert_eq!(task.resources.len(), 2);
+    let restored: bdl_core::queue::DownloadTaskMediaSelection =
+        serde_json::from_slice(&serde_json::to_vec(&task.media_selection).unwrap()).unwrap();
+    let mut refreshed = fixture_part_mut(&mut tree).clone();
+    refreshed.streams[0].urls = vec!["https://example.invalid/fresh".into()];
+    assert_eq!(
+        restored
+            .stream_for_refresh(&refreshed, MediaKind::Video)
+            .unwrap()
+            .urls,
+        refreshed.streams[0].urls
+    );
+    refreshed.streams.push(refreshed.streams[0].clone());
+    assert!(
+        restored
+            .stream_for_refresh(&refreshed, MediaKind::Video)
+            .is_none()
+    );
+    refreshed.streams.pop();
+    refreshed.streams[0].urls.clear();
+    assert!(
+        restored
+            .stream_for_refresh(&refreshed, MediaKind::Video)
+            .is_none()
+    );
     fixture_part_mut(&mut tree).streams[0].bandwidth = Some(500_000);
+    assert!(
+        restored
+            .stream_for_refresh(fixture_part_mut(&mut tree), MediaKind::Video)
+            .is_none()
+    );
     assert!(deferred.plan(&tree).is_err());
     fixture_part_mut(&mut tree).streams.remove(0);
     assert!(deferred.plan(&tree).is_err());
+}
+
+#[test]
+fn exact_stream_identity_distinguishes_codec_and_bitrate_without_using_urls() {
+    use bdl_core::planner::streams::{ManualStreams, StreamKey};
+    let tree = fixture_tree(true);
+    let id = tree.groups[0].items[0].parts[0].id.clone();
+    let key = |codec, bandwidth| {
+        let manual = ManualStreams {
+            part_id: id.clone(),
+            video: Some(StreamKey {
+                quality: 80,
+                codec,
+                bandwidth: Some(bandwidth),
+            }),
+            audio: None,
+        };
+        let mut options = DownloadOptions::new("downloads".into());
+        manual.workflow("mp4").apply(&mut options).unwrap();
+        options.manual_streams = Some(manual);
+        bdl_core::planner::plan_queue_selection(
+            &tree,
+            std::slice::from_ref(&id),
+            &Default::default(),
+            &options,
+            None,
+            0,
+        )
+        .unwrap()
+        .remove(0)
+        .id
+    };
+    let original = key(StreamCodec::Avc, 1_200_000);
+    assert_ne!(original, key(StreamCodec::Hevc, 1_200_000));
+    assert_ne!(original, key(StreamCodec::Avc, 1_300_000));
+    assert_eq!(original, key(StreamCodec::Avc, 1_200_000));
 }
 
 #[test]
@@ -763,6 +828,67 @@ fn plan_selected_parts_adds_suffix_for_duplicate_output_paths() {
             .target_path
             .ends_with("Fixture Video (1).video.m4s")
     );
+}
+
+#[test]
+fn new_workflow_protects_saved_tracks_even_when_only_the_container_changes() {
+    use bdl_core::workflow::DownloadWorkflow;
+    let dir = tempfile::tempdir().unwrap();
+    let tree = fixture_tree(true);
+    let ids = [PartId("part:BV1:100".into())];
+    let mut opts = DownloadOptions::new(dir.path().to_owned());
+    let mut workflow = DownloadWorkflow::default();
+    workflow.video.retain_original = true;
+    workflow.apply(&mut opts).unwrap();
+    let saved = plan_selected_parts(&tree, &ids, &opts).unwrap().remove(0);
+    for file in &saved.media_selection.artifacts {
+        fs::write(&file.path, b"saved").unwrap();
+    }
+    let track = &saved.resources[0].target_path;
+    assert!(track.is_file());
+    workflow.video.retain_original = false;
+    workflow.container = "mkv".into();
+    workflow.apply(&mut opts).unwrap();
+    assert!(plan_selected_parts(&tree, &ids, &opts).unwrap().is_empty());
+    for strategy in [
+        DuplicateNamingStrategy::AppendSuffix,
+        DuplicateNamingStrategy::OverwriteExisting,
+    ] {
+        opts.duplicate_naming_strategy = strategy;
+        let next = plan_selected_parts(&tree, &ids, &opts).unwrap().remove(0);
+        assert!(!next.file_paths().contains(track));
+        assert!(next.output_path.ends_with("Fixture Video (1).mkv"));
+    }
+    assert_eq!(fs::read(track).unwrap(), b"saved");
+}
+
+#[test]
+fn embed_only_converted_subtitle_is_reserved_and_cannot_replace_a_saved_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = fixture_tree(true);
+    let ids = [PartId("part:BV1:100".into())];
+    let mut opts = DownloadOptions::new(dir.path().to_owned());
+    let mut workflow = bdl_core::workflow::DownloadWorkflow::default();
+    workflow.subtitles.enabled = true;
+    workflow.container = "mkv".into();
+    workflow.subtitles.embed = true;
+    workflow.subtitles.save = false;
+    workflow.apply(&mut opts).unwrap();
+    let task = plan_selected_parts(&tree, &ids, &opts).unwrap().remove(0);
+    let sub = task
+        .resources
+        .iter()
+        .find(|r| r.intent == DownloadResourceIntent::Subtitle)
+        .unwrap();
+    let srt = sub.target_path.with_extension("srt");
+    assert!(task.file_paths().contains(&srt));
+    assert!(!task.retains_path(&srt));
+    fs::write(&srt, b"unrelated").unwrap();
+    assert!(plan_selected_parts(&tree, &ids, &opts).unwrap().is_empty());
+    opts.duplicate_naming_strategy = DuplicateNamingStrategy::OverwriteExisting;
+    let next = plan_selected_parts(&tree, &ids, &opts).unwrap().remove(0);
+    assert!(!next.file_paths().contains(&srt));
+    assert_eq!(fs::read(&srt).unwrap(), b"unrelated");
 }
 
 #[test]

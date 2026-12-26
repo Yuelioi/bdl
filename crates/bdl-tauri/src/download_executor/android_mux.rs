@@ -2,6 +2,7 @@
 //! ordinary local workflow still owns multiple outputs and non-seekable sinks.
 use super::*;
 use crate::workflow_execution::{cleanup_verified_inputs, record_export_ownership};
+use bdl_core::BdlResult;
 
 fn single_video(task: &DownloadTask, options: &DownloadRuntimeOptions) -> BdlResult<bool> {
     if !matches!(
@@ -32,7 +33,7 @@ fn single_video(task: &DownloadTask, options: &DownloadRuntimeOptions) -> BdlRes
 }
 
 pub(super) async fn try_direct_output(
-    app: &AppHandle,
+    observer: &dyn DownloadObserver,
     state: &AppState,
     task: &DownloadTask,
     options: &DownloadRuntimeOptions,
@@ -107,7 +108,7 @@ pub(super) async fn try_direct_output(
             receipt.media_selection.owned_document_uris,
             receipt.media_selection.preserved_document_uris,
         )?;
-        events::task_updated(app, &updated);
+        observer.task_updated(&updated);
         let message = match (result.outcome, timing) {
             (ExportOutcome::SkippedExisting, _) => "目标文件已存在，按设置跳过导出".to_owned(),
             (ExportOutcome::Exported, None) => "已恢复 Android 媒体保存记录".to_owned(),
@@ -120,7 +121,7 @@ pub(super) async fn try_direct_output(
                 )
             }
         };
-        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, &message);
+        emit_queue_log(observer, state, &task.id, QueueLogLevel::Info, &message);
     }
 
     // Also reached after a restart between durable receipt and task completion.
@@ -136,9 +137,9 @@ pub(super) async fn try_direct_output(
     let verified = state.verify_task_outputs(&task.id)?;
     if let Some(completed) = state.complete_download_part(&task.id, cancel)? {
         for warning in cleanup_verified_inputs(&verified).await {
-            emit_queue_warning(app, state, &task.id, &warning);
+            emit_queue_warning(observer, state, &task.id, &warning);
         }
-        publish_download_result(app, state, &completed, "下载完成");
+        publish_download_result(observer, state, &completed, "下载完成");
     }
     Ok(true)
 }

@@ -28,6 +28,98 @@ fn invalid_arguments_have_json_errors_and_usage_exit_code() {
 }
 
 #[test]
+fn existing_shared_cooldown_reaches_json_without_a_new_http_attempt() {
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    let root = std::env::temp_dir().join(format!("bdl-guard-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("bdl");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("cli-http.json");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let saved = serde_json::to_vec(&serde_json::json!({
+        "window_started_ms": now, "requests": 3, "next_ms": 0, "blocked_until_ms": now + 90_000,
+    }))
+    .unwrap();
+    fs::write(&path, &saved).unwrap();
+    for input in ["BV1xx411c7mD", "https://b23.tv/localGuardFixture"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_bdl"))
+            .env_remove("BDL_COOKIE")
+            .env_remove("BDL_DIAGNOSTICS_DIR")
+            .env("LOCALAPPDATA", &root)
+            .env("XDG_STATE_HOME", &root)
+            .args(["--json", "parse", input])
+            .output()
+            .unwrap();
+        let error = json_error(&output, 1);
+        assert_eq!(error["problem"]["code"], "bdl.parse.cooldown");
+        let wait = error["problem"]["params"]["retryAfterSeconds"]
+            .as_u64()
+            .unwrap();
+        assert!((1..=90).contains(&wait));
+        assert_eq!(fs::read(&path).unwrap(), saved);
+    }
+    fs::remove_file(path.with_extension("lock")).unwrap();
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn checkpoint_arguments_are_checked_across_the_subcommand_boundary() {
+    let file = std::env::temp_dir().join(format!("bdl-{}.json", uuid::Uuid::new_v4()));
+    std::fs::write(&file, b"{}").unwrap();
+    let path = file.to_str().unwrap();
+    // Both arrangements must reach the same (intentionally invalid)
+    // checkpoint without attempting to resolve the input.
+    for args in [
+        ["--state", path, "parse", "fixture", "--resume", "--json"],
+        ["--resume", "parse", "fixture", "--state", path, "--json"],
+    ] {
+        let error = json_error(&run(&args), 1);
+        assert_eq!(error["problem"]["code"], "bdl.state.invalid_data");
+    }
+    for args in [
+        [
+            "--state",
+            path,
+            "parse",
+            "fixture",
+            "--with-streams",
+            "--json",
+        ],
+        [
+            "parse",
+            "fixture",
+            "--with-streams",
+            "--state",
+            path,
+            "--json",
+        ],
+    ] {
+        let error = json_error(&run(&args), 2);
+        assert_eq!(error["problem"]["code"], "bdl.cli.arguments");
+    }
+    let missing = json_error(&run(&["parse", "fixture", "--resume", "--json"]), 2);
+    assert_eq!(missing["problem"]["code"], "bdl.cli.missing_argument");
+    assert!(
+        missing["problem"]["params"]["arguments"][0]
+            .as_str()
+            .unwrap()
+            .contains("--state")
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), b"{}");
+    std::fs::remove_file(file.with_extension("lock")).unwrap();
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn invalid_quality_fails_before_network_or_ffmpeg_lookup() {
     let output = run(&[
         "--json",

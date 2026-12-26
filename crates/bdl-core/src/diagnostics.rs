@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
+use crate::public_error::ErrorCode;
 use crate::queue::{
     DownloadResourceIntent, DownloadTask, QueueLogEntry, QueueLogLevel, ResourceStatus, TaskStatus,
 };
@@ -41,6 +42,24 @@ fn rules() -> &'static [FailureRule] {
         serde_json::from_str(include_str!("diagnostic-rules.json"))
             .expect("bundled diagnostic rules must be valid")
     })
+}
+
+pub fn rule_for_code(code: ErrorCode) -> Option<&'static FailureRule> {
+    rules().iter().find(|rule| rule.public_code == Some(code))
+}
+
+/// The request gate and the command response must agree on the cause.
+/// Only the unstructured upstream error uses text-based classification.
+pub fn source_restriction(error: &crate::BdlError) -> Option<ErrorCode> {
+    let code = match error.root_cause() {
+        crate::BdlError::Bpi(message) => classify_failure(message)?.public_code?,
+        cause => cause.public_condition().code,
+    };
+    matches!(
+        code,
+        ErrorCode::SourceRateLimited | ErrorCode::SourceVerificationRequired
+    )
+    .then_some(code)
 }
 
 pub fn explicit_failure(message: &str) -> Option<&'static FailureRule> {
@@ -125,9 +144,7 @@ pub fn diagnose_task(task: &DownloadTask, logs: &[QueueLogEntry]) -> TaskDiagnos
         return TaskDiagnostic {
             summary: problem.condition.message(true),
             detail: advice.zh_cn.clone(),
-            recommended_action: rules()
-                .iter()
-                .find(|r| r.public_code == Some(code))
+            recommended_action: rule_for_code(code)
                 .map_or(RecommendedAction::InspectRawLog, |rule| {
                     rule.recommended_action
                 }),

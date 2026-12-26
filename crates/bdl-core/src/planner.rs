@@ -15,7 +15,7 @@ use crate::model::{
 };
 use crate::naming::{
     DEFAULT_NAMING_TEMPLATE, DuplicateNamingStrategy, NamingContext, ReservedPaths,
-    render_output_path, resolve_duplicate_path, resolve_duplicate_path_with_stem_limit,
+    render_output_path,
 };
 use crate::queue::{
     DownloadResource, DownloadResourceIntent, DownloadResourceKind, DownloadTask,
@@ -233,6 +233,15 @@ impl DeferredDownload {
         &self.part_id
     }
 
+    /// Verify an unbound plan against the frozen request. The database row
+    /// ID identifies an attempt or a whole post, not necessarily this part.
+    pub fn matches_plan(&self, task: &DownloadTask) -> BdlResult<bool> {
+        Ok(task.source_id == self.source.id.0
+            && task.media_selection.manual_streams == self.options.manual_streams
+            && task.media_selection.workflow == self.options.workflow
+            && task.id == planned_task_id(&self.source.id.0, &self.part_id, &self.options)?)
+    }
+
     pub fn plan(&self, tree: &NormalizedSourceTree) -> BdlResult<Option<DownloadTask>> {
         self.plan_with_reservations(tree, &mut ReservedPaths::new())
     }
@@ -326,7 +335,7 @@ pub fn plan_queue_selection(
             ..selected.item.clone()
         };
         tasks.push(DownloadTask {
-            id: planned_task_id(tree, &queued_part_id, options)?,
+            id: planned_task_id(&tree.source.id.0, &queued_part_id, options)?,
             title: if whole_post {
                 selected.item.title.clone()
             } else {
@@ -582,14 +591,20 @@ fn find_part<'a>(tree: &'a NormalizedSourceTree, part_id: &PartId) -> Option<Sel
 }
 
 fn planned_task_id(
-    tree: &NormalizedSourceTree,
+    source_id: &str,
     part_id: &PartId,
     options: &DownloadOptions,
 ) -> BdlResult<String> {
-    let mut id = format!("task:{}:{}", tree.source.id.0, part_id.0);
+    let mut id = format!("task:{source_id}:{}", part_id.0);
     if let Some(workflow) = &options.workflow {
         workflow.validate()?;
         id.push_str(&format!(":workflow:{}", workflow.fingerprint()));
+    }
+    if let Some(manual) = &options.manual_streams {
+        id.push_str(&format!(
+            ":streams:{}",
+            crate::workflow::selection_fingerprint(manual)
+        ));
     }
     Ok(id)
 }
@@ -602,7 +617,7 @@ fn plan_part(
 ) -> BdlResult<Option<DownloadTask>> {
     let item = selected.item;
     let part = selected.part;
-    let task_id = planned_task_id(tree, &part.id, options)?;
+    let task_id = planned_task_id(&tree.source.id.0, &part.id, options)?;
     let title = task_title(item, part);
     let video = if options.media_mode.includes_video() {
         Some(select_video_stream(part, options)?)
@@ -635,18 +650,7 @@ fn plan_part(
                     )
             })
         });
-    let Some(output_path) = output_path_for(
-        tree,
-        &selected,
-        video,
-        audio,
-        &effective_options,
-        reserved_paths,
-        number_file,
-    )?
-    else {
-        return Ok(None);
-    };
+    let output_path = output_path_for(tree, &selected, video, audio, &effective_options)?;
 
     let mut resources = Vec::with_capacity(2);
     if let Some(video) = video {
@@ -775,6 +779,7 @@ fn plan_part(
             outputs_verified: false,
             workflow: options.workflow.clone(),
             artifacts,
+            manual_streams: options.manual_streams.clone(),
             processing: options.processing,
             video_quality: video
                 .map(stream_quality_label)
@@ -801,25 +806,9 @@ fn plan_part(
         );
         task.with_output_path(output)?
     } else {
-        reserved_paths.remove(&task.output_path);
         task.limit_file_names()?
     };
-    if options.workflow.is_some() {
-        return crate::workflow::reserve_task_paths(
-            task,
-            reserved_paths,
-            options.duplicate_naming_strategy,
-        );
-    }
-    let output_path = resolve_duplicate_path_with_stem_limit(
-        task.output_path.clone(),
-        reserved_paths,
-        options.duplicate_naming_strategy,
-        task.file_stem_byte_limit()?,
-    );
-    output_path
-        .map(|output| task.with_output_path(output))
-        .transpose()
+    crate::workflow::reserve_task_paths(task, reserved_paths, options.duplicate_naming_strategy)
 }
 
 fn workflow_output_extension(
@@ -1384,9 +1373,7 @@ fn output_path_for(
     video: Option<&MediaStream>,
     audio: Option<&MediaStream>,
     options: &DownloadOptions,
-    reserved_paths: &mut ReservedPaths,
-    number_file: bool,
-) -> BdlResult<Option<PathBuf>> {
+) -> BdlResult<PathBuf> {
     let item = selected.item;
     let part = selected.part;
     let today = Local::now().date_naive().to_string();
@@ -1463,17 +1450,9 @@ fn output_path_for(
         publish_date: item.publish_date.as_deref(),
         ext: &options.output_extension,
     };
-    let path = options
+    Ok(options
         .output_dir
-        .join(render_output_path(&options.naming_template, &context)?);
-    if number_file {
-        return Ok(Some(path));
-    }
-    Ok(resolve_duplicate_path(
-        path,
-        reserved_paths,
-        options.duplicate_naming_strategy,
-    ))
+        .join(render_output_path(&options.naming_template, &context)?))
 }
 
 fn sibling_resource_path(output_path: &Path, suffix: &str, extension: Option<&str>) -> PathBuf {

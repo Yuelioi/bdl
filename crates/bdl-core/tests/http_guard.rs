@@ -1,3 +1,5 @@
+use bdl_core::error::bpi_error;
+use bdl_core::public_error::{ErrorCode, ErrorParams};
 use bdl_core::resolver::http_guard::HttpGuard;
 use bpi_rs::transport::{
     ReqwestTransport,
@@ -51,6 +53,9 @@ async fn actual_transport_counts_attempts_and_blocks_before_second_send() {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("budget exhausted"));
+        let condition = bpi_error(error).public_condition();
+        assert_eq!(condition.code, ErrorCode::ParseBudgetExhausted);
+        assert!(condition.params.is_none());
     })
     .await;
     server.join().unwrap();
@@ -157,6 +162,46 @@ async fn shared_budget_cannot_be_reset_by_new_guard() {
             .contains("shared HTTP budget")
     );
     cleanup(&path);
+}
+
+#[tokio::test]
+async fn shared_limits_preserve_retry_time_and_state_at_the_resolver_boundary() {
+    let now_ms = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+    };
+    for (requests, hold_ms, wait_ms) in [
+        (1, 90_001, 90_001),
+        (7200, 0, 3_600_000),
+        (7200, 60_000, 3_600_000),
+        (7200, 4_000_000, 4_000_000),
+    ] {
+        let path = path();
+        let now = now_ms();
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "window_started_ms": now, "requests": requests, "next_ms": 0,
+            "blocked_until_ms": now + hold_ms,
+        }))
+        .unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let guard = HttpGuard::new(path.clone(), Duration::ZERO, 1);
+        let failure = bpi_error(guard.before().await.err().unwrap());
+        let condition = failure.public_condition();
+        assert_eq!(condition.code, ErrorCode::ParseCooldown);
+        let Some(ErrorParams::Cooldown {
+            retry_after_seconds,
+        }) = condition.params
+        else {
+            panic!("missing remaining wait time");
+        };
+        let minimum = (now + wait_ms).saturating_sub(now_ms()).div_ceil(1000);
+        assert!((minimum..=wait_ms.div_ceil(1000)).contains(&retry_after_seconds));
+        assert!(bdl_core::diagnostics::source_restriction(&failure).is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        cleanup(&path);
+    }
 }
 
 #[test]

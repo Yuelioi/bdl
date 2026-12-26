@@ -299,6 +299,41 @@ async fn fetcher_downloads_raw_deflate_response() {
 }
 
 #[tokio::test]
+async fn compressed_get_without_head_encoding_cannot_be_stitched_as_plain_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let xml = b"<i><d>test</d></i>";
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(xml).unwrap();
+    let server = TestServer::spawn_encoded(encoder.finish().unwrap(), "deflate").await;
+    let res = resource(
+        format!("{}/get-encoding", server.url()),
+        dir.path(),
+        "dm.xml",
+    );
+    tokio::fs::write(&res.target_path, b"original")
+        .await
+        .unwrap();
+    let fetcher = |segment_count| {
+        ReqwestFetcher::with_config(FetchConfig {
+            segment_count,
+            max_retries: 0,
+            ..FetchConfig::default()
+        })
+        .unwrap()
+    };
+
+    assert!(fetcher(2).fetch(&res, None).await.is_err());
+    assert_eq!(
+        tokio::fs::read(&res.target_path).await.unwrap(),
+        b"original"
+    );
+    assert!(!state_path_for(&res.temp_path).exists());
+    // A complete GET is still a valid deflate stream and can be decoded.
+    fetcher(1).fetch(&res, None).await.unwrap();
+    assert_eq!(tokio::fs::read(&res.target_path).await.unwrap(), xml);
+}
+
+#[tokio::test]
 async fn fetcher_resumes_existing_bdlpart_with_range_request() {
     let server = TestServer::spawn(b"abcdefghij".to_vec(), 0).await;
     let dir = temp_case_dir("resume").await;
@@ -793,6 +828,117 @@ async fn fetcher_restarts_when_saved_etag_differs_from_remote_etag() {
 }
 
 #[tokio::test]
+async fn partial_downloads_cannot_mix_validators_missing_from_the_probe() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = TestServer::spawn(b"abcdefghij".to_vec(), 0).await;
+    for (name, segments) in [
+        ("split-etag", 2),
+        ("split-modified", 2),
+        ("resume-etag", 1),
+        ("resume-segment", 2),
+    ] {
+        let res = resource(format!("{}/{name}", server.url()), dir.path(), name);
+        tokio::fs::write(&res.target_path, b"original")
+            .await
+            .unwrap();
+        if name.starts_with("resume-") {
+            let partial = if segments == 1 {
+                res.temp_path.clone()
+            } else {
+                segment_path_for(&res.temp_path, 0)
+            };
+            tokio::fs::write(partial, b"1234").await.unwrap();
+            write_fetch_state(
+                &res.temp_path,
+                &FetchState {
+                    total_bytes: Some(10),
+                    downloaded_bytes: if segments == 1 { 4 } else { 0 },
+                    etag: None,
+                    last_modified: None,
+                    segment_ranges: (segments > 1).then(|| vec![(0, 4), (5, 9)]),
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let fetcher = ReqwestFetcher::with_config(FetchConfig {
+            max_retries: 0,
+            segment_count: segments,
+            ..FetchConfig::default()
+        })
+        .unwrap();
+        assert!(fetcher.fetch(&res, None).await.is_err(), "{name}");
+        assert_eq!(
+            tokio::fs::read(&res.target_path).await.unwrap(),
+            b"original"
+        );
+    }
+}
+
+#[tokio::test]
+async fn vanished_partial_during_a_range_request_cannot_publish_only_the_suffix() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = TestServer::spawn(b"abcdefghij".to_vec(), 0).await;
+    let res = resource(server.url(), dir.path(), "raced.bin");
+    tokio::fs::write(&res.target_path, b"original")
+        .await
+        .unwrap();
+    tokio::fs::write(&res.temp_path, b"abcd").await.unwrap();
+    write_fetch_state(
+        &res.temp_path,
+        &FetchState {
+            total_bytes: Some(10),
+            downloaded_bytes: 4,
+            etag: None,
+            last_modified: None,
+            segment_ranges: None,
+        },
+    )
+    .await
+    .unwrap();
+    *server.state.remove_before_response.lock().await = Some(res.temp_path.clone());
+    let fetcher = ReqwestFetcher::with_config(FetchConfig {
+        max_retries: 0,
+        ..Default::default()
+    })
+    .unwrap();
+    let result = fetcher.fetch(&res, None).await;
+    assert_eq!(server.ranges().await, vec![Some("bytes=4-".into())]);
+    assert!(result.is_err());
+    assert_eq!(
+        tokio::fs::read(&res.target_path).await.unwrap(),
+        b"original"
+    );
+    fetcher.fetch(&res, None).await.unwrap();
+    assert_eq!(
+        tokio::fs::read(&res.target_path).await.unwrap(),
+        b"abcdefghij"
+    );
+}
+
+#[tokio::test]
+async fn fresh_segments_can_share_a_validator_returned_only_on_get() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = TestServer::spawn(b"abcdefghij".to_vec(), 0).await;
+    let res = resource(
+        format!("{}/consistent", server.url()),
+        dir.path(),
+        "consistent",
+    );
+    let fetcher = ReqwestFetcher::with_config(FetchConfig {
+        max_retries: 0,
+        segment_count: 3,
+        ..FetchConfig::default()
+    })
+    .unwrap();
+    fetcher.fetch(&res, None).await.unwrap();
+    assert_eq!(
+        tokio::fs::read(res.target_path).await.unwrap(),
+        b"abcdefghij"
+    );
+}
+
+#[tokio::test]
 async fn cancellation_interrupts_a_stalled_download_request() {
     let (url, request_started) = spawn_stalled_server().await;
     let dir = temp_case_dir("cancel-stalled").await;
@@ -1016,6 +1162,7 @@ struct TestServerState {
     data: Vec<u8>,
     fail_gets: AtomicUsize,
     get_count: AtomicUsize,
+    remove_before_response: Mutex<Option<PathBuf>>,
     ranges: Mutex<Vec<Option<String>>>,
     headers: Mutex<Vec<HashMap<String, String>>>,
     etag: Option<String>,
@@ -1054,6 +1201,7 @@ impl TestServer {
             data,
             fail_gets: AtomicUsize::new(fail_gets),
             get_count: AtomicUsize::new(0),
+            remove_before_response: Mutex::new(None),
             ranges: Mutex::new(Vec::new()),
             headers: Mutex::new(Vec::new()),
             etag: etag.map(str::to_owned),
@@ -1115,22 +1263,23 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<TestServerState>) {
     };
     let mut request_parts = request_line.split_whitespace();
     let method = request_parts.next().unwrap_or_default();
-    let wrong_range = request_parts.next() == Some("/wrong-range");
+    let path = request_parts.next().unwrap_or_default();
+    let wrong_range = path == "/wrong-range";
     let headers = parse_headers(lines);
 
     match method {
         "HEAD" => {
-            write_response(
-                &mut stream,
-                200,
-                "OK",
-                &response_headers(&state, state.data.len()),
-                b"",
-            )
-            .await;
+            let mut response = response_headers(&state, state.data.len());
+            if path == "/file/get-encoding" {
+                response.retain(|(name, _)| *name != "Content-Encoding");
+            }
+            write_response(&mut stream, 200, "OK", &response, b"").await;
         }
         "GET" => {
             state.get_count.fetch_add(1, Ordering::SeqCst);
+            if let Some(path) = state.remove_before_response.lock().await.take() {
+                tokio::fs::remove_file(path).await.unwrap();
+            }
             state.headers.lock().await.push(headers.clone());
             state
                 .ranges
@@ -1155,6 +1304,21 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<TestServerState>) {
                 };
                 let body = &state.data[start..=end];
                 let mut response = response_headers(&state, body.len());
+                match path {
+                    "/file/split-etag" | "/file/resume-etag" => {
+                        response.push(("ETag", format!("\"version-{start}\"")));
+                    }
+                    "/file/consistent" | "/file/resume-segment" => {
+                        response.push(("ETag", "\"v1\"".into()));
+                    }
+                    "/file/split-modified" => {
+                        response.push((
+                            "Last-Modified",
+                            format!("Mon, 01 Jan 2024 00:00:{start:02} GMT"),
+                        ));
+                    }
+                    _ => {}
+                }
                 response.push((
                     "Content-Range",
                     format!("bytes {start}-{end}/{}", state.data.len()),

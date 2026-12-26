@@ -200,6 +200,20 @@ pub fn bpi_error(error: impl Into<bpi_rs::BpiError>) -> BdlError {
         };
     }
     use crate::public_error::ErrorCode;
+    if let bpi_rs::BpiError::RequestLimit {
+        message,
+        retry_after_seconds,
+    } = error
+    {
+        let detail = format!("[stage=http_guard origin={location}] {message}");
+        return match retry_after_seconds {
+            Some(seconds) => BdlError::ParseRestricted {
+                seconds,
+                source: Some(Box::new(BdlError::Bpi(detail))),
+            },
+            None => BdlError::caused_by(ErrorCode::ParseBudgetExhausted, detail, error),
+        };
+    }
     let semantic = match error.semantic_error() {
         Some("requires_login") => Some(ErrorCode::AccountLoginRequired),
         Some("requires_vip") => Some(ErrorCode::AccountVipRequired),

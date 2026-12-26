@@ -25,27 +25,22 @@ Exit condition: a pull request cannot merge with a type, semantic lint, style, u
 
 ## P1 — deepen backend modules
 
-`crates/bdl-tauri/src/state.rs` and `commands.rs` are the main growth risks. Their public Tauri command interface should remain stable while implementations move behind deeper modules.
-
-Progress:
+Keep the Tauri command interface stable as the backend evolves. The [architecture guide](ARCHITECTURE.md) lists the modules responsible for each operation and the queue measurements contributors can repeat.
 
 - [x] Extract deterministic source paging, source identity parsing, page merging, and initial expansion rules into `parse_session`.
 - [x] Move selection normalization and on-demand part hydration into `parse_session`.
-- [x] Extract duplicate handling, startup recovery, and guarded queue transitions into `QueueCoordinator`.
+- [x] Extract duplicate handling, startup recovery, and guarded queue transitions into `queue_coordinator`.
 - [x] Move diagnostic credential, URL, header, task, and log sanitization behind a tested export module.
 - [x] Extract media attachment selection, completed-resource lookup, and NFO generation from the command worker.
-- [x] Move queue orchestration, failure policy, diagnostics, and media finalization behind dedicated tested modules; keep Tauri commands as adapters.
+- [x] Separate scheduling, download execution, progress delivery, and media finalization. Exercise downloads against a local HTTP server without a window.
+- [x] Keep the account snapshot, credential cache, and QR login lifecycle in `AccountSession`. Test concurrent reads during a failed account change.
+- [x] Share transition rules across individual, batch, and MCP queue actions. Publish changes to memory only after SQLite commits.
+- [x] Separate record removal from confirmed file deletion. Check for shared checkpoints and preserve finished files when clearing records.
+- [x] Measure single-row commits, single-record removal, and batch cleanup against real SQLite files.
 
-Planned seams:
+Each module owns its invariants and tests. Avoid adding pass-through layers.
 
-1. `ParseSession` — source lifecycle, paging, hydration, and normalized selection.
-2. `QueueCoordinator` — scheduling, pause/resume/cancel, worker notification, and task-state transitions.
-3. `AccountSession` — login snapshot, secure cookie storage, and account-library access.
-4. `TaskMaintenance` — retry, media URL refresh, cleanup, and diagnostic export.
-
-The Tauri commands remain thin adapters at these seams. Each module owns its invariants and tests; no additional pass-through layer should be introduced.
-
-Exit condition: command adapters contain validation and translation only, and each state transition is testable through one module interface.
+The exit condition is that command adapters handle only validation and translation, and each state transition can be tested through one module interface.
 
 ## P2 — frontend state and page structure
 

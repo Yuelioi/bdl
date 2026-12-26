@@ -69,24 +69,33 @@ impl TaskExecutionBackend {
     }
 
     pub fn set_active(&self, active: bool) -> BdlResult<()> {
-        let mut activity = self.activity.lock().unwrap();
-        let effective = active || !activity.preparations.is_empty();
-        self.inner.set_active(effective)?;
+        self.sync_downloads(|| Ok(active)).map(|_| ())
+    }
+
+    /// Serialize the decision and native call, but never carry the caller's
+    /// data locks across the platform boundary. Commit only on success.
+    pub(crate) fn sync_downloads(
+        &self,
+        desired: impl FnOnce() -> BdlResult<bool>,
+    ) -> BdlResult<bool> {
+        let mut activity = self.activity.lock().map_err(|_| activity_unavailable())?;
+        let active = desired()?;
+        self.inner
+            .set_active(active || !activity.preparations.is_empty())?;
         activity.downloads = active;
-        Ok(())
+        Ok(active)
     }
 
     pub(crate) fn set_preparation_active(&self, id: &str, active: bool) -> BdlResult<()> {
-        let mut activity = self.activity.lock().unwrap();
-        let mut preparations = activity.preparations.clone();
-        if active {
-            preparations.insert(id.to_owned());
-        } else {
-            preparations.remove(id);
-        }
+        let mut activity = self.activity.lock().map_err(|_| activity_unavailable())?;
+        let has_others = activity.preparations.iter().any(|key| key != id);
         self.inner
-            .set_active(activity.downloads || !preparations.is_empty())?;
-        activity.preparations = preparations;
+            .set_active(activity.downloads || active || has_others)?;
+        if active {
+            activity.preparations.insert(id.to_owned());
+        } else {
+            activity.preparations.remove(id);
+        }
         Ok(())
     }
 
@@ -101,6 +110,13 @@ impl TaskExecutionBackend {
     pub fn request_notification_permission(&self) -> BdlResult<NotificationPermissionState> {
         self.inner.request_notification_permission()
     }
+}
+
+fn activity_unavailable() -> bdl_core::BdlError {
+    bdl_core::BdlError::classified(
+        bdl_core::public_error::ErrorCode::PlatformFailed,
+        "后台执行状态不可用。",
+    )
 }
 
 struct NoopTaskExecutionBackend;

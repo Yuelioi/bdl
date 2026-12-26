@@ -83,6 +83,14 @@ pub enum BpiError {
     #[error("网络请求失败: {message}")]
     Network { message: String },
 
+    /// The request observer rejected a send locally. A per-invocation
+    /// limit has no automatic reset deadline.
+    #[error("{message}")]
+    RequestLimit {
+        message: &'static str,
+        retry_after_seconds: Option<u64>,
+    },
+
     /// transport 层请求失败。
     #[error("transport request failed: {source}")]
     Transport {
@@ -248,6 +256,7 @@ impl BpiError {
     pub fn category(&self) -> ErrorCategory {
         match self {
             BpiError::Api { category, .. } => category.clone(),
+            BpiError::RequestLimit { .. } => ErrorCategory::Request,
             BpiError::Network { .. } => ErrorCategory::Network,
             BpiError::Transport { .. } => ErrorCategory::Network,
             BpiError::Http { .. } => ErrorCategory::Network,

@@ -125,6 +125,7 @@ Cookie 文件为 UTF-8 的完整 Cookie header 文本。也可以设置 `BDL_COO
 }
 ```
 
+- 共享冷却或每小时请求额度用尽时，`bdl.parse.cooldown` 返回剩余等待秒数。仅本次命令达到解析或请求上限时返回 `bdl.parse.budget_exhausted`。两种情况都不会延长共享冷却。
 - 错误码和可选的 `problem.params` 独立于语言。CLI 默认显示英文，设置进程环境变量 `BDL_LANG=zh-CN` 可显示中文。冷却时间以整数秒放在 `retryAfterSeconds` 中。
 - 内置方案优先匹配完整码，再逐级查找点分父类。例如 `bdl.download.selection_changed` 有专用建议，`bdl.download.no_tracks` 使用 `bdl.download` 的建议，同时保留“没有可下载轨道”的具体错误。方案只用于提示。
 - 需要本地诊断时，在运行前把 `BDL_DIAGNOSTICS_DIR` 设为已存在的可写目录。失败时会创建 `<traceId>.json`，记录命令、公开码和能提取的类型化原因，如 OS 错误号或上游 HTTP 状态。文件名引用本次 CLI 调用。默认不写诊断文件；指定目录写入失败时，原错误继续返回，并附带 `diagnosticWriteError`。

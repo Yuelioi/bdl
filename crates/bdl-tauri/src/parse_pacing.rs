@@ -131,15 +131,7 @@ impl ParsePacer {
 }
 
 fn is_rate_limit(error: &BdlError) -> bool {
-    let BdlError::Bpi(message) = error else {
-        return false;
-    };
-    bdl_core::diagnostics::classify_failure(message).is_some_and(|rule| {
-        matches!(
-            rule.code.as_str(),
-            "source_rate_limited" | "source_verification_required"
-        )
-    })
+    bdl_core::diagnostics::source_restriction(error).is_some()
 }
 
 fn is_transient(error: &BdlError) -> bool {
@@ -334,6 +326,56 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn production_restrictions_block_sibling_requests_until_cooldown_expires() {
+        use bdl_core::error::bpi_error;
+        use bdl_core::public_error::ErrorCode;
+        for (error, code) in [
+            (
+                bpi_error(bpi_rs::BpiError::http(429)),
+                "source_rate_limited",
+            ),
+            (
+                bpi_error(bpi_rs::BpiError::http(412)),
+                "source_verification_required",
+            ),
+            (
+                bpi_error(bpi_rs::BpiError::from_code(-352)).with_context("playback"),
+                "source_verification_required",
+            ),
+            (
+                BdlError::classified(ErrorCode::SourceVerificationRequired, "voucher"),
+                "source_verification_required",
+            ),
+        ] {
+            let pacer = ParsePacer::default();
+            let first: BdlResult<()> = pacer.run(None, async { Err(error) }, |_| false).await;
+            assert!(
+                matches!(
+                    first,
+                    Err(BdlError::ParseRestricted {
+                        source: Some(_),
+                        ..
+                    })
+                ),
+                "{first:?}"
+            );
+            let command = crate::command_error::CommandError::from(first.unwrap_err());
+            assert_eq!(command.code, code);
+            assert_eq!(
+                command.problem.unwrap().condition,
+                bdl_core::public_error::ErrorCondition::cooldown(60)
+            );
+            let blocked = pacer.run(None, async { Ok(()) }, |_| false).await;
+            assert!(matches!(
+                blocked,
+                Err(BdlError::ParseRestricted { source: None, .. })
+            ));
+            tokio::time::advance(Duration::from_secs(60)).await;
+            pacer.run(None, async { Ok(()) }, |_| false).await.unwrap();
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn rate_limit_stops_waiting_operations_without_retry() {
         let pacer = ParsePacer::default();
         let rules = ParseRules::default();
@@ -344,7 +386,7 @@ mod tests {
                 |_| true,
             )
             .await;
-        let failure = crate::commands::CommandError::from(failed.unwrap_err());
+        let failure = crate::command_error::CommandError::from(failed.unwrap_err());
         assert_eq!(failure.code, "source_verification_required");
         assert!(failure.message.contains("60 秒"));
         assert!(failure.detail.unwrap().contains("HTTP 412"));
@@ -359,7 +401,7 @@ mod tests {
                 |_| true,
             )
             .await;
-        let blocked = crate::commands::CommandError::from(blocked.unwrap_err());
+        let blocked = crate::command_error::CommandError::from(blocked.unwrap_err());
         assert_eq!(blocked.code, "source_access_restricted");
         assert!(blocked.message.contains("60 秒"));
         let waiting_since = Instant::now();

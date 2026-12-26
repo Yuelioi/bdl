@@ -14,7 +14,8 @@ use bdl_core::queue::{DuplicateTaskPolicy, TaskStatus};
 use bdl_core::settings::{MAX_CONCURRENT_DOWNLOADS, validate_speed_limit};
 use bdl_core::{BdlError, BdlResult};
 use bdl_tauri::commands::{
-    SelectionCreateTasksRequest, queue_pause, queue_resume, queue_retry, selection_create_tasks,
+    SelectionCreateTasksRequest, queue_pause, queue_resume, retry_failed_task,
+    selection_create_tasks,
 };
 use bdl_tauri::queue_view::TaskOverview;
 use bdl_tauri::state::{AppState, SettingsSnapshot};
@@ -448,7 +449,7 @@ fn tools() -> Value {
             "description": "Browse BDL's download queue, including tasks created in the desktop app. Optionally filter by status.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
-                "properties": { "page": page, "page_size": page_size, "status": { "type": "string", "enum": ["waiting", "parsing", "downloading", "muxing", "completed", "failed", "paused", "cancelled"] } }
+                "properties": { "page": page, "page_size": page_size, "status": { "type": "string", "enum": ["waiting", "parsing", "downloading", "mux_queued", "muxing", "completed", "failed", "paused", "cancelled"] } }
             },
             "annotations": { "readOnlyHint": true }
         },
@@ -814,20 +815,10 @@ fn task_status(app: &AppHandle, args: &Value) -> Result<Value, String> {
 fn task_action(app: &AppHandle, args: &Value) -> Result<Value, String> {
     let args = ActionArgs::deserialize(args).map_err(|error| error.to_string())?;
     let state = app.state::<AppState>();
-    let status = state
-        .task_status(&args.task_id)
-        .map_err(|error| error.to_string())?;
-    let result = match (args.action, status) {
-        (
-            TaskAction::Pause,
-            TaskStatus::Waiting
-            | TaskStatus::Parsing
-            | TaskStatus::Downloading
-            | TaskStatus::MuxQueued,
-        ) => queue_pause(app.clone(), state, args.task_id),
-        (TaskAction::Resume, TaskStatus::Paused) => queue_resume(app.clone(), state, args.task_id),
-        (TaskAction::Retry, TaskStatus::Failed) => queue_retry(app.clone(), state, args.task_id),
-        _ => return Err("任务当前状态不支持这项操作。".into()),
+    let result = match args.action {
+        TaskAction::Pause => queue_pause(app.clone(), state, args.task_id),
+        TaskAction::Resume => queue_resume(app.clone(), state, args.task_id),
+        TaskAction::Retry => retry_failed_task(app.clone(), state, args.task_id),
     };
     result
         .map(|task| task_summary(task.overview))

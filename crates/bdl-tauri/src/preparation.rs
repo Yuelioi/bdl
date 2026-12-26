@@ -18,12 +18,13 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tokio::sync::{Semaphore, SemaphorePermit, watch};
 
-use crate::commands::{
-    BackgroundEnqueueFailure, BackgroundEnqueueResult, CommandError, CommandResult,
-    DuplicateTaskMatch, SelectionCreateTasksRequest, SelectionCreateTasksResult,
-};
+use crate::command_error::{CommandError, CommandResult};
 use crate::download_resolution::SelectionPreparation;
 use crate::parse_owned::PreparationContext;
+use crate::selection::{
+    BackgroundEnqueueFailure, BackgroundEnqueueResult, DuplicateTaskMatch,
+    SelectionCreateTasksRequest, SelectionCreateTasksResult,
+};
 use crate::state::{AppState, DuplicateTaskEnqueueResult};
 
 fn preparation_blocking_codes() -> &'static [ErrorCode] {
@@ -111,6 +112,9 @@ struct Entry {
 }
 
 pub(crate) struct PreparationRegistry {
+    // Capacity checks must serialize with insertion; readers of the list
+    // must remain independent of the native service startup.
+    registration: Mutex<()>,
     entries: Mutex<HashMap<String, Entry>>,
     gate: Semaphore,
 }
@@ -118,6 +122,7 @@ pub(crate) struct PreparationRegistry {
 impl Default for PreparationRegistry {
     fn default() -> Self {
         Self {
+            registration: Mutex::new(()),
             entries: Mutex::new(HashMap::new()),
             gate: Semaphore::new(1),
         }
@@ -200,7 +205,7 @@ pub(crate) fn build_input(
         .as_ref()
         .map(|_| state.data_dir().join("downloads/work").join(&id));
     let options =
-        crate::commands::download_options_from_request(&request, &settings, work_dir.clone())?;
+        crate::selection::download_options_from_request(&request, &settings, work_dir.clone())?;
     let requested = request
         .part_ids
         .iter()
@@ -239,8 +244,8 @@ pub(crate) fn build_input(
         );
     }
     let scheduled_at =
-        crate::commands::parse_future_schedule(request.scheduled_at.as_deref(), Utc::now())?;
-    let speed_limit = crate::commands::parse_speed_limit(request.speed_limit_bytes_per_second)?;
+        crate::selection::parse_future_schedule(request.scheduled_at.as_deref(), Utc::now())?;
+    let speed_limit = crate::selection::parse_speed_limit(request.speed_limit_bytes_per_second)?;
     Ok(PreparationInput {
         tree,
         selected,
@@ -478,7 +483,7 @@ pub(crate) async fn materialize_queued_download(
         .as_deref()
         .expect("deferred task")
         .clone();
-    if queued.media_selection.post.is_some() && queued.id != queued.logical_id() {
+    if queued.is_copy() {
         deferred.options.duplicate_naming_strategy = DuplicateNamingStrategy::AppendSuffix;
     }
     let prepared = state
@@ -662,18 +667,13 @@ pub(crate) async fn publish(
                 .map(crate::queue_view::QueueTaskSnapshot::from)
                 .collect::<Vec<_>>(),
         ) {
-            crate::commands::report_runtime_error(app, state, "publish_prepared_task", error).await;
+            crate::events::report_runtime_error(app, state, "publish_prepared_task", error).await;
         }
         // Claim download protection before the preparation lease is released.
         // Queue workers also recheck the queue under this same lock on exit.
         if let Err(error) = state.sync_download_activity() {
-            crate::commands::report_runtime_error(
-                app,
-                state,
-                "handoff_prepared_tasks",
-                error.into(),
-            )
-            .await;
+            crate::events::report_runtime_error(app, state, "handoff_prepared_tasks", error.into())
+                .await;
         }
         crate::queue_worker::start(app);
     }
@@ -684,9 +684,8 @@ pub(crate) fn register(
     input: &PreparationInput,
     origin: String,
 ) -> CommandResult<(PreparationJob, FetchCancelToken)> {
-    let id = input.context.operation_id.clone();
     let job = PreparationJob {
-        id: id.clone(),
+        id: input.context.operation_id.clone(),
         title: input.tree.source.title.clone(),
         source_id: input.tree.source.id.0.clone(),
         input: bdl_core::account::redact_sensitive(&input.tree.source.input),
@@ -701,9 +700,22 @@ pub(crate) fn register(
         error: None,
         created_at: Utc::now().to_rfc3339(),
     };
+    register_job(state, job)
+}
+
+fn register_job(
+    state: &AppState,
+    job: PreparationJob,
+) -> CommandResult<(PreparationJob, FetchCancelToken)> {
+    let id = &job.id;
     let token = FetchCancelToken::new();
+    let _registration = state
+        .preparations
+        .registration
+        .lock()
+        .map_err(|_| BdlError::classified(ErrorCode::PlatformFailed, "无法登记准备任务。"))?;
     {
-        let mut entries = state.preparations.entries.lock().unwrap();
+        let entries = state.preparations.entries.lock().unwrap();
         if entries
             .values()
             .filter(|entry| entry.job.status.active())
@@ -716,24 +728,25 @@ pub(crate) fn register(
             )
             .into());
         }
-        state.task_execution().set_preparation_active(&id, true)?;
-        if let Err(error) = persist(state, &job) {
-            let mut error = CommandError::from(error);
-            if let Err(release) = state.task_execution().set_preparation_active(&id, false) {
-                error = error.with_context(&format!("[stage=release_preparation] {release}"));
-            }
-            return Err(error);
-        }
-        entries.insert(
-            id.clone(),
-            Entry {
-                job: job.clone(),
-                token: token.clone(),
-                pause: watch::channel(false).0,
-                plan: None,
-            },
-        );
     }
+    let execution = state.task_execution();
+    execution.set_preparation_active(id, true)?;
+    if let Err(error) = persist(state, &job) {
+        let mut error = CommandError::from(error);
+        if let Err(release) = execution.set_preparation_active(id, false) {
+            error = error.with_context(&format!("[stage=release_preparation] {release}"));
+        }
+        return Err(error);
+    }
+    state.preparations.entries.lock().unwrap().insert(
+        id.clone(),
+        Entry {
+            job: job.clone(),
+            token: token.clone(),
+            pause: watch::channel(false).0,
+            plan: None,
+        },
+    );
     Ok((job, token))
 }
 
@@ -780,12 +793,11 @@ pub async fn selection_submit_tasks(
                 }
             };
             if let Some(error) = report {
-                crate::commands::report_runtime_error(&app, &state, "task_preparation", error)
-                    .await;
+                crate::events::report_runtime_error(&app, &state, "task_preparation", error).await;
             }
         }
         if let Err(error) = state.task_execution().set_preparation_active(&id, false) {
-            crate::commands::report_runtime_error(
+            crate::events::report_runtime_error(
                 &app,
                 &state,
                 "stop_preparation_execution",
@@ -1133,4 +1145,87 @@ pub fn preparation_dismiss(state: tauri::State<'_, AppState>, job_id: String) ->
         .delete_preparation_record(&job_id)?;
     entries.remove(&job_id);
     Ok(())
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+    use crate::task_execution::{
+        NotificationPermissionState, TaskExecutionBackend, TaskExecutionBackendImpl,
+    };
+    use std::sync::{Arc, OnceLock, Weak};
+
+    struct Probe {
+        state: Arc<OnceLock<Weak<AppState>>>,
+        calls: Arc<Mutex<Vec<bool>>>,
+    }
+
+    impl TaskExecutionBackendImpl for Probe {
+        fn set_active(&self, active: bool) -> BdlResult<()> {
+            let state = self.state.get().unwrap().upgrade().unwrap();
+            assert!(state.queue.tasks.try_lock().is_ok());
+            assert!(state.queue.cancellations.try_lock().is_ok());
+            assert!(state.preparations.entries.try_lock().is_ok());
+            assert!(state.storage.try_lock().is_ok());
+            self.calls.lock().unwrap().push(active);
+            Ok(())
+        }
+        fn sync_scheduled_wakeups(&self, _: &[i64]) -> BdlResult<()> {
+            Ok(())
+        }
+        fn notification_permission_state(&self) -> BdlResult<NotificationPermissionState> {
+            Ok(NotificationPermissionState::Unsupported)
+        }
+        fn request_notification_permission(&self) -> BdlResult<NotificationPermissionState> {
+            self.notification_permission_state()
+        }
+    }
+
+    #[test]
+    fn native_activity_keeps_other_owners_alive_and_releases_data_locks() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = Arc::new(OnceLock::new());
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let execution = TaskExecutionBackend::from_impl(Probe {
+            state: shared.clone(),
+            calls: calls.clone(),
+        });
+        drop(bdl_core::storage::TaskStorage::open(dir.path().join("tasks.sqlite")).unwrap());
+        let state = Arc::new(
+            AppState::new_with_platform_backends(
+                dir.path(),
+                dir.path().join("downloads"),
+                crate::secure_store::SecureStore::in_memory(),
+                crate::mobile_storage::MobileStorage::unsupported(),
+                crate::media_mux::MediaMuxBackend::unsupported(),
+                execution.clone(),
+            )
+            .unwrap(),
+        );
+        shared.set(Arc::downgrade(&state)).unwrap();
+        let job = PreparationJob {
+            id: "job".into(),
+            source_id: "fixture".into(),
+            title: "fixture".into(),
+            input: String::new(),
+            origin: String::new(),
+            created_at: Utc::now().to_rfc3339(),
+            status: PreparationStatus::Queued,
+            processed: 0,
+            total: 1,
+            created: 0,
+            created_task_ids: None,
+            skipped_existing: 0,
+            duplicates: vec![],
+            error: None,
+        };
+        register_job(&state, job).unwrap();
+        assert!(!state.sync_download_activity().unwrap());
+        state.register_task_cancel_token("download").unwrap();
+        assert!(state.sync_download_activity().unwrap());
+        execution.set_preparation_active("job", false).unwrap();
+        state.clear_task_cancel_token("download").unwrap();
+        assert!(!state.sync_download_activity().unwrap());
+        assert_eq!(*calls.lock().unwrap(), [true, true, true, true, false]);
+    }
 }

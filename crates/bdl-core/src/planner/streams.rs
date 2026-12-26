@@ -60,21 +60,80 @@ impl ManualStreams {
         part: &'a NormalizedPart,
         kind: MediaKind,
     ) -> BdlResult<&'a MediaStream> {
-        let (key, label) = match kind {
-            MediaKind::Video => (&self.video, "视频"),
-            MediaKind::Audio => (&self.audio, "音频"),
+        let label = match kind {
+            MediaKind::Video => "视频",
+            MediaKind::Audio => "音频",
         };
-        let mut matches = part.streams.iter().filter(|stream| {
-            self.part_id == part.id
-                && stream.kind == kind
-                && key.as_ref().is_some_and(|k| k.matches(stream))
-        });
-        match (matches.next(), matches.next()) {
-            (Some(stream), None) if !stream.urls.is_empty() => Ok(stream),
-            _ => Err(BdlError::Planning {
-                message: format!("无法匹配所选{label}流，请刷新媒体流详情后重新选择。"),
-            }),
+        if self.part_id == part.id
+            && let Some(stream) = self.exact_track(part, kind)
+        {
+            return Ok(stream);
         }
+        Err(BdlError::Planning {
+            message: format!("无法匹配所选{label}流，请刷新媒体流详情后重新选择。"),
+        })
+    }
+
+    fn exact_track<'a>(
+        &self,
+        part: &'a NormalizedPart,
+        kind: MediaKind,
+    ) -> Option<&'a MediaStream> {
+        let key = match kind {
+            MediaKind::Video => self.video.as_ref()?,
+            MediaKind::Audio => self.audio.as_ref()?,
+        };
+        let mut matches = part
+            .streams
+            .iter()
+            .filter(|s| s.kind == kind && key.matches(s));
+        let stream = matches.next()?;
+        (matches.next().is_none() && !stream.urls.is_empty()).then_some(stream)
+    }
+}
+
+impl crate::queue::DownloadTaskMediaSelection {
+    /// The caller has matched the source and CID. A collection and its
+    /// underlying video can use different local part IDs for that same CID.
+    pub fn stream_for_refresh<'a>(
+        &self,
+        part: &'a NormalizedPart,
+        kind: MediaKind,
+    ) -> Option<&'a MediaStream> {
+        if let Some(manual) = &self.manual_streams {
+            return manual.exact_track(part, kind);
+        }
+        let (quality, codec, bandwidth) = match kind {
+            MediaKind::Video => (
+                self.video_quality.as_str(),
+                Some(self.video_codec.as_str()),
+                self.video_bandwidth,
+            ),
+            MediaKind::Audio => (
+                self.audio_quality.as_str(),
+                self.audio_codec.as_deref(),
+                self.audio_bandwidth,
+            ),
+        };
+        let codec = codec.filter(|label| !matches!(*label, "auto" | "none" | "unknown"));
+        let quality = match quality {
+            "best" => Some(StreamQuality::Best),
+            label => label
+                .parse::<u32>()
+                .ok()
+                .filter(|value| *value > 0)
+                .map(StreamQuality::Quality),
+        };
+        part.streams
+            .iter()
+            .filter(|stream| {
+                stream.kind == kind
+                    && !stream.urls.is_empty()
+                    && codec.is_none_or(|label| stream.codec.as_str() == label)
+                    && quality.is_none_or(|value| stream.quality == value)
+                    && bandwidth.is_none_or(|value| stream.bandwidth == Some(value))
+            })
+            .max_by_key(|stream| super::stream_selection_rank(stream))
     }
 }
 

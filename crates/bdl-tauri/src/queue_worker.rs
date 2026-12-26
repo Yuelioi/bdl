@@ -1,118 +1,26 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use bdl_core::fetcher::{BandwidthLimiter, FetchCancelToken, FetchConfig, ReqwestFetcher};
+use bdl_core::fetcher::{FetchCancelToken, ReqwestFetcher};
 use bdl_core::queue::{
     DownloadResourceIntent, DownloadTask, QueueLogLevel, ResourceStatus, TaskStatus,
 };
 use futures::stream::{FuturesUnordered, StreamExt};
 use tauri::{AppHandle, Manager};
-use tokio::sync::{Notify, Semaphore, SemaphorePermit};
 use tokio::time::Instant;
 
-use crate::commands::{
-    CommandResult, DownloadRuntimeOptions, emit_queue_log, publish_download_result,
-    queue_task_launch_context, run_download_task,
+use crate::command_error::CommandResult;
+use crate::download_executor::{
+    QueueTaskLaunchContext, queue_task_launch_context, run_download_task,
 };
 use crate::events;
-use crate::state::{AppState, SettingsSnapshot};
+use crate::state::AppState;
 use crate::task_failure::should_refresh_media_url;
+use crate::task_slots::{QueueSlots, TaskSlots};
+use crate::transfer_events::{
+    DownloadObserver, emit_queue_log, observe_queue, publish_download_result, record_queue_log,
+};
 
 const MAX_AUTO_REFRESH_ATTEMPTS: u8 = 1;
-const CONCURRENT_POST_PROCESSING: usize = 1;
-
-struct QueueSlots<'a> {
-    state: &'a AppState,
-    download_limit: AtomicUsize,
-    downloading: AtomicUsize,
-    continuing: AtomicUsize,
-    download_available: Notify,
-    post_processing: Semaphore,
-}
-
-impl QueueSlots<'_> {
-    fn set_download_limit(&self, limit: usize) {
-        if self.download_limit.swap(limit, Ordering::Relaxed) < limit {
-            self.download_available.notify_waiters();
-        }
-    }
-
-    fn try_download(&self) -> Option<DownloadSlot<'_>> {
-        let limit = self.download_limit.load(Ordering::Relaxed);
-        self.downloading
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |active| {
-                (active < limit).then_some(active + 1)
-            })
-            .ok()
-            .map(|_| DownloadSlot(self))
-    }
-
-    fn can_start_new_download(&self) -> bool {
-        // Give later parts of an existing attempt the next available download slot.
-        self.continuing.load(Ordering::Relaxed) == 0
-            && self.downloading.load(Ordering::Relaxed)
-                < self.download_limit.load(Ordering::Relaxed)
-    }
-}
-
-struct DownloadSlot<'a>(&'a QueueSlots<'a>);
-
-impl Drop for DownloadSlot<'_> {
-    fn drop(&mut self) {
-        self.0.downloading.fetch_sub(1, Ordering::Relaxed);
-        self.0.download_available.notify_one();
-        self.0.state.notify_queue_changed();
-    }
-}
-
-pub(crate) struct TaskSlots<'a> {
-    slots: &'a QueueSlots<'a>,
-    download: Option<DownloadSlot<'a>>,
-}
-
-impl<'a> TaskSlots<'a> {
-    async fn continue_download(&mut self, cancel: &FetchCancelToken) -> bool {
-        if self.download.is_some() {
-            return true;
-        }
-        self.slots.continuing.fetch_add(1, Ordering::Relaxed);
-        let download = tokio::select! {
-            biased;
-            () = cancel.cancelled() => None,
-            slot = async {
-                loop {
-                    let available = self.slots.download_available.notified();
-                    if let Some(slot) = self.slots.try_download() {
-                        break slot;
-                    }
-                    available.await;
-                }
-            } => Some(slot),
-        };
-        self.slots.continuing.fetch_sub(1, Ordering::Relaxed);
-        self.slots.state.notify_queue_changed();
-        self.download = download;
-        self.download.is_some()
-    }
-
-    pub(crate) fn try_post_process(&mut self) -> Option<SemaphorePermit<'a>> {
-        self.download.take();
-        self.slots.post_processing.try_acquire().ok()
-    }
-
-    pub(crate) async fn wait_for_post_process(
-        &self,
-        cancel: &FetchCancelToken,
-    ) -> Option<SemaphorePermit<'a>> {
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => None,
-            permit = self.slots.post_processing.acquire() => permit.ok(),
-        }
-    }
-}
-
 pub(crate) fn start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -125,19 +33,13 @@ pub(crate) fn start(app: &AppHandle) {
         let result = run(&app, state.inner()).await;
         if let Err(error) = state.sync_download_activity() {
             tracing::warn!("failed to stop platform task execution: {error}");
-            crate::commands::report_runtime_error(
-                &app,
-                &state,
-                "stop_task_execution",
-                error.into(),
-            )
-            .await;
+            events::report_runtime_error(&app, &state, "stop_task_execution", error.into()).await;
         }
         state.finish_queue_worker();
 
         if let Err(error) = result {
             tracing::error!("queue worker failed: {}", error.diagnostic_message());
-            crate::commands::report_runtime_error(&app, &state, "queue_worker", error).await;
+            events::report_runtime_error(&app, &state, "queue_worker", error).await;
             // A failed pickup can leave the same row waiting. Only an explicit
             // command should start another worker after a scheduler failure.
             return;
@@ -152,21 +54,13 @@ pub(crate) fn start(app: &AppHandle) {
 }
 
 async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
-    let global_limiter = state.global_limiter();
-    let slots = QueueSlots {
-        state,
-        download_limit: AtomicUsize::new(0),
-        downloading: AtomicUsize::new(0),
-        continuing: AtomicUsize::new(0),
-        download_available: Notify::new(),
-        post_processing: Semaphore::new(CONCURRENT_POST_PROCESSING),
-    };
+    let slots = QueueSlots::new(state);
     let mut running = FuturesUnordered::new();
     let mut execution_active = false;
 
     let result = async {
         loop {
-            let current_settings = state.settings()?;
+            let current_settings = state.shared_settings()?;
             slots.set_download_limit(current_settings.concurrent_tasks);
             let mut start_wakeup = state
                 .queue_start_deadline()?
@@ -176,7 +70,7 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                 && let Some(task) = state.take_next_startable_task()?
             {
                 let download = slots
-                    .try_download()
+                    .try_start()
                     .expect("queue worker owns download admission");
                 let attempt = AttemptGuard {
                     state,
@@ -187,7 +81,7 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                         Ok(()) => execution_active = true,
                         Err(error) => {
                             tracing::warn!("failed to activate platform task execution: {error}");
-                            crate::commands::report_runtime_error(
+                            events::report_runtime_error(
                                 app,
                                 state,
                                 "start_task_execution",
@@ -200,22 +94,7 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                 let launch =
                     queue_task_launch_context(current_settings, task.speed_limit_bytes_per_second);
 
-                running.push(run_download_attempt(
-                    app,
-                    state,
-                    global_limiter.clone(),
-                    launch.fetch_config,
-                    (
-                        task,
-                        attempt,
-                        TaskSlots {
-                            slots: &slots,
-                            download: Some(download),
-                        },
-                    ),
-                    launch.runtime_options,
-                    launch.settings,
-                ));
+                running.push(attempt.run(app, task, download, launch));
                 start_wakeup = state.queue_start_deadline()?;
                 if start_wakeup.is_none_or(|deadline| deadline <= Instant::now())
                     && slots.can_start_new_download()
@@ -246,13 +125,8 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                 .sync_scheduled_wakeups(&scheduled_wakeup_millis)
             {
                 tracing::warn!("failed to sync platform scheduled wakeups: {error}");
-                crate::commands::report_runtime_error(
-                    app,
-                    state,
-                    "sync_scheduled_wakeups",
-                    error.into(),
-                )
-                .await;
+                events::report_runtime_error(app, state, "sync_scheduled_wakeups", error.into())
+                    .await;
             }
 
             if running.is_empty() {
@@ -261,7 +135,7 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                         Ok(active) => execution_active = active,
                         Err(error) => {
                             tracing::warn!("failed to stop platform task execution: {error}");
-                            crate::commands::report_runtime_error(
+                            events::report_runtime_error(
                                 app,
                                 state,
                                 "stop_task_execution",
@@ -273,7 +147,8 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
                 }
                 let Some(wakeup) = next_wakeup else {
                     if state
-                        .file_cleanup_active
+                        .queue
+                        .cleanup_active
                         .load(std::sync::atomic::Ordering::SeqCst)
                     {
                         wait_for_queue_wakeup(state, None).await;
@@ -301,14 +176,13 @@ async fn run(app: &AppHandle, state: &AppState) -> CommandResult<()> {
     if result.is_err() {
         // Native exports and muxers may keep writing after their awaiter is
         // dropped. Stop new pickups, then drain all attempts before exit.
-        if let Ok(tasks) = state.queue_snapshot() {
-            for task in tasks {
-                if matches!(state.cancel_running_task(&task.id), Ok(true))
-                    || task.status == TaskStatus::Downloading
-                {
-                    let _ = state.update_task_status(&task.id, TaskStatus::Paused);
+        match state.pause_worker_transfers() {
+            Ok(tasks) => {
+                for task in tasks {
+                    events::task_updated(app, &task);
                 }
             }
+            Err(error) => tracing::error!("failed to pause interrupted transfers: {error}"),
         }
         while running.next().await.is_some() {}
     }
@@ -326,134 +200,158 @@ async fn wait_for_queue_wakeup(state: &AppState, deadline: Option<Instant>) {
     }
 }
 
-async fn run_download_attempt(
-    app: &AppHandle,
-    state: &AppState,
-    global_limiter: Arc<BandwidthLimiter>,
-    fetch_config: FetchConfig,
-    picked: (DownloadTask, AttemptGuard<'_>, TaskSlots<'_>),
-    runtime_options: DownloadRuntimeOptions,
-    settings: SettingsSnapshot,
-) -> CommandResult<()> {
-    let (task, _attempt, mut slots) = picked;
-    let cancel_token = state.register_task_cancel_token(&task.id)?;
-    // Pause/remove can arrive after pickup, before this future is first polled.
-    if !matches!(
-        state.task_status(&task.id),
-        Ok(TaskStatus::Parsing | TaskStatus::Downloading)
-    ) {
-        return Ok(());
-    }
-    events::task_updated(app, &task);
-    let message = if task.status == TaskStatus::Parsing {
-        "正在获取下载地址"
-    } else {
-        "开始下载任务"
-    };
-    emit_queue_log(app, state, &task.id, QueueLogLevel::Info, message);
-    let outcome = match ReqwestFetcher::with_global_limiter(fetch_config, global_limiter) {
-        Ok(fetcher) => {
-            async {
-                let mut current = task.clone();
-                loop {
-                    if !slots.continue_download(&cancel_token).await {
-                        return Ok(());
-                    }
-                    if current.media_selection.deferred.is_some() {
-                        let Some(resolved) = cancellable_refresh(
-                            &cancel_token,
-                            crate::preparation::materialize_queued_download(
-                                state,
-                                &current,
-                                &cancel_token,
-                            ),
-                        )
-                        .await
-                        else {
-                            return Ok(());
-                        };
-                        let Some(resolved) = resolved? else {
-                            return Ok(());
-                        };
-                        publish_download_result(app, state, &resolved, "下载完成");
-                        match resolved.status {
-                            TaskStatus::Parsing => {
-                                current = resolved;
-                                continue;
-                            }
-                            TaskStatus::Cancelled => {
-                                emit_queue_log(
-                                    app,
-                                    state,
-                                    &task.id,
-                                    QueueLogLevel::Info,
-                                    "已跳过已有文件",
-                                );
-                                return Ok(());
-                            }
-                            TaskStatus::Downloading => {}
-                            _ => return Ok(()),
-                        }
-                        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "开始下载任务");
-                        current = resolved;
-                    }
-                    if (current.can_resolve_media_urls() || current.media_selection.post.is_some())
-                        && current.resources.iter().any(|resource| {
-                            matches!(
-                                resource.intent,
-                                DownloadResourceIntent::Video | DownloadResourceIntent::Audio
-                            ) && resource.status != ResourceStatus::Completed
-                                && resource.current_urls.is_empty()
-                        })
-                    {
-                        emit_queue_log(app, state, &task.id, QueueLogLevel::Info, "刷新下载地址");
-                        let Some(refreshed) = cancellable_refresh(
-                            &cancel_token,
-                            state.refresh_task_media_urls(
-                                &current.id,
-                                crate::parse_pacing::CooldownBehavior::Wait,
-                            ),
-                        )
-                        .await
-                        else {
-                            return Ok(());
-                        };
-                        current = refreshed?;
-                    }
-                    run_download_task(
-                        app,
-                        state,
-                        &fetcher,
-                        current,
-                        runtime_options.clone(),
-                        cancel_token.clone(),
-                        &mut slots,
-                    )
-                    .await?;
-                    current = state.task_snapshot(&task.id)?;
-                    if !matches!(
-                        current.status,
-                        TaskStatus::Parsing | TaskStatus::Downloading
-                    ) || cancel_token.is_cancelled()
-                    {
-                        return Ok(());
-                    }
-                }
-            }
-            .await
-        }
-        Err(error) => Err(error.into()),
-    };
-    // Refresh is part of this task's future: the scheduler keeps polling other
-    // downloads while it waits for the parser, and the same token remains live.
-    handle_download_outcome(app, state, &settings, &task, outcome, &cancel_token).await
-}
-
 // Created at pickup, before the future is polled. Dropping a queued or failed
 // future must release its cancellation slot as well as a normal completion.
 struct AttemptGuard<'a> {
     state: &'a AppState,
     task_id: String,
+}
+
+impl AttemptGuard<'_> {
+    async fn run(
+        self,
+        observer: &dyn DownloadObserver,
+        task: DownloadTask,
+        mut slots: TaskSlots<'_>,
+        launch: QueueTaskLaunchContext,
+    ) -> CommandResult<()> {
+        let state = self.state;
+        let cancel_token = state.register_task_cancel_token(&task.id)?;
+        // Pause/remove can arrive after pickup, before this future is first polled.
+        if !matches!(
+            state.task_status(&task.id),
+            Ok(TaskStatus::Parsing | TaskStatus::Downloading)
+        ) {
+            return Ok(());
+        }
+        observer.task_updated(&task);
+        let message = if task.status == TaskStatus::Parsing {
+            "正在获取下载地址"
+        } else {
+            "开始下载任务"
+        };
+        emit_queue_log(observer, state, &task.id, QueueLogLevel::Info, message);
+        let auto_refresh = launch.settings.auto_refresh_expired_urls;
+        let outcome = self
+            .execute_parts(observer, task, &mut slots, launch, &cancel_token)
+            .await;
+        // Refresh belongs to this attempt so other downloads can still run and
+        // the same cancellation token remains valid throughout.
+        handle_download_outcome(
+            observer,
+            state,
+            auto_refresh,
+            &self.task_id,
+            outcome,
+            &cancel_token,
+        )
+        .await
+    }
+
+    async fn execute_parts(
+        &self,
+        observer: &dyn DownloadObserver,
+        mut current: DownloadTask,
+        slots: &mut TaskSlots<'_>,
+        launch: QueueTaskLaunchContext,
+        cancel_token: &FetchCancelToken,
+    ) -> CommandResult<()> {
+        let state = self.state;
+        let fetcher =
+            ReqwestFetcher::with_global_limiter(launch.fetch_config, state.global_limiter())?;
+        loop {
+            if !slots.continue_download(cancel_token).await {
+                return Ok(());
+            }
+            if current.media_selection.deferred.is_some() {
+                let Some(resolved) = cancellable_refresh(
+                    cancel_token,
+                    crate::preparation::materialize_queued_download(state, &current, cancel_token),
+                )
+                .await
+                else {
+                    return Ok(());
+                };
+                let Some(resolved) = resolved? else {
+                    return Ok(());
+                };
+                publish_download_result(observer, state, &resolved, "下载完成");
+                match resolved.status {
+                    TaskStatus::Parsing => {
+                        current = resolved;
+                        continue;
+                    }
+                    TaskStatus::Cancelled => {
+                        emit_queue_log(
+                            observer,
+                            state,
+                            &self.task_id,
+                            QueueLogLevel::Info,
+                            "已跳过已有文件",
+                        );
+                        return Ok(());
+                    }
+                    TaskStatus::Downloading => {}
+                    _ => return Ok(()),
+                }
+                emit_queue_log(
+                    observer,
+                    state,
+                    &self.task_id,
+                    QueueLogLevel::Info,
+                    "开始下载任务",
+                );
+                current = resolved;
+            }
+            if (current.can_resolve_media_urls() || current.media_selection.post.is_some())
+                && current.resources.iter().any(|resource| {
+                    matches!(
+                        resource.intent,
+                        DownloadResourceIntent::Video | DownloadResourceIntent::Audio
+                    ) && resource.status != ResourceStatus::Completed
+                        && resource.current_urls.is_empty()
+                })
+            {
+                emit_queue_log(
+                    observer,
+                    state,
+                    &self.task_id,
+                    QueueLogLevel::Info,
+                    "刷新下载地址",
+                );
+                let Some(refreshed) = cancellable_refresh(
+                    cancel_token,
+                    state.refresh_task_media_urls(
+                        &current.id,
+                        crate::parse_pacing::CooldownBehavior::Wait,
+                    ),
+                )
+                .await
+                else {
+                    return Ok(());
+                };
+                current = refreshed?;
+            }
+            run_download_task(
+                observer,
+                state,
+                &fetcher,
+                &current,
+                &launch.runtime_options,
+                cancel_token,
+                slots,
+            )
+            .await?;
+            current = state.task_snapshot(&self.task_id)?;
+            if !matches!(
+                current.status,
+                TaskStatus::Parsing | TaskStatus::Downloading
+            ) || cancel_token.is_cancelled()
+            {
+                return Ok(());
+            }
+        }
+    }
 }
 
 impl Drop for AttemptGuard<'_> {
@@ -463,31 +361,37 @@ impl Drop for AttemptGuard<'_> {
 }
 
 async fn handle_download_outcome(
-    app: &AppHandle,
+    observer: &dyn DownloadObserver,
     state: &AppState,
-    settings: &SettingsSnapshot,
-    task: &DownloadTask,
+    auto_refresh: bool,
+    task_id: &str,
     outcome: CommandResult<()>,
     cancel_token: &FetchCancelToken,
 ) -> CommandResult<()> {
     let Err(mut error) = outcome else {
         return Ok(());
     };
-    if cancel_token.is_cancelled() && !matches!(state.task_status(&task.id), Ok(TaskStatus::Muxing))
+    if cancel_token.is_cancelled() && !matches!(state.task_status(task_id), Ok(TaskStatus::Muxing))
     {
         return Ok(());
     }
-    match state.task_status(&task.id) {
+    match state.task_status(task_id) {
         Ok(TaskStatus::Paused | TaskStatus::Cancelled) => {
-            emit_queue_log(app, state, &task.id, QueueLogLevel::Warning, "任务已停止");
+            emit_queue_log(
+                observer,
+                state,
+                task_id,
+                QueueLogLevel::Warning,
+                "任务已停止",
+            );
         }
         Ok(TaskStatus::Completed) => {
-            let completed = state.task_snapshot(&task.id)?;
-            events::task_updated(app, &completed);
-            crate::commands::record_queue_log(
-                app,
+            let completed = state.task_snapshot(task_id)?;
+            observer.task_updated(&completed);
+            record_queue_log(
+                observer,
                 state,
-                &task.id,
+                task_id,
                 QueueLogLevel::Warning,
                 &format!(
                     "成品已生成，但收尾处理未完全完成：{}",
@@ -498,13 +402,13 @@ async fn handle_download_outcome(
         }
         _ => {
             let mut stage = "task";
-            let attempt = if settings.auto_refresh_expired_urls
+            let attempt = if auto_refresh
                 && error
                     .problem
                     .as_ref()
                     .is_some_and(|problem| should_refresh_media_url(problem.condition.code))
             {
-                match state.reserve_url_refresh(&task.id, cancel_token, MAX_AUTO_REFRESH_ATTEMPTS) {
+                match state.reserve_url_refresh(task_id, cancel_token, MAX_AUTO_REFRESH_ATTEMPTS) {
                     Ok(attempt) => attempt,
                     Err(cause) => {
                         stage = "reserve_url_refresh";
@@ -516,10 +420,10 @@ async fn handle_download_outcome(
                 None
             };
             if let Some(attempt) = attempt {
-                crate::commands::record_queue_log(
-                    app,
+                record_queue_log(
+                    observer,
                     state,
-                    &task.id,
+                    task_id,
                     QueueLogLevel::Warning,
                     &format!(
                         "自动刷新过期链接（{attempt}/{MAX_AUTO_REFRESH_ATTEMPTS}）\n{}",
@@ -531,7 +435,7 @@ async fn handle_download_outcome(
                 let Some(refreshed) = cancellable_refresh(
                     cancel_token,
                     state.refresh_task_media_urls(
-                        &task.id,
+                        task_id,
                         crate::parse_pacing::CooldownBehavior::Wait,
                     ),
                 )
@@ -542,31 +446,31 @@ async fn handle_download_outcome(
                 match refreshed {
                     Ok(_) => {
                         if let Some(retried) = state.finish_task_attempt(
-                            &task.id,
+                            task_id,
                             TaskStatus::Waiting,
                             cancel_token,
                             None,
                         )? {
-                            events::task_updated(app, &retried);
+                            observer.task_updated(&retried);
                         }
                         return Ok(());
                     }
                     Err(refresh_error) => {
-                        error = crate::commands::CommandError::from(refresh_error);
+                        error = crate::command_error::CommandError::from(refresh_error);
                         stage = "refresh_urls";
                     }
                 }
             }
 
-            let entry = error.task_log(&task.id, stage);
+            let entry = error.task_log(task_id, stage);
             if let Some(failed) = state.finish_task_attempt(
-                &task.id,
+                task_id,
                 TaskStatus::Failed,
                 cancel_token,
                 Some(&entry),
             )? {
-                events::observe_queue(events::emit(app, events::QUEUE_LOG_APPENDED, &entry));
-                events::task_updated(app, &failed);
+                observe_queue(observer.log_appended(&entry));
+                observer.task_updated(&failed);
             }
         }
     }
@@ -585,104 +489,4 @@ async fn cancellable_refresh<T>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::parse_pacing::ParsePacer;
-    use futures::FutureExt;
-
-    #[test]
-    fn dropping_an_unpolled_attempt_releases_its_pickup_slot() {
-        let root = std::env::temp_dir().join(format!("bdl-attempt-{}", uuid::Uuid::new_v4()));
-        drop(bdl_core::storage::TaskStorage::open(root.join("state/tasks.sqlite")).unwrap());
-        let state = AppState::new(root.join("state"), root.join("downloads")).unwrap();
-        let token = state.register_task_cancel_token("picked").unwrap();
-        state.cancel_running_task("picked").unwrap();
-        assert!(token.is_cancelled());
-        // Re-registration at first poll must not replace the cancelled token.
-        assert!(
-            state
-                .register_task_cancel_token("picked")
-                .unwrap()
-                .is_cancelled()
-        );
-        let guard = AttemptGuard {
-            state: &state,
-            task_id: "picked".into(),
-        };
-        let unpolled = async move {
-            let _attempt = guard;
-        };
-        drop(unpolled);
-        assert!(!state.cancel_running_task("picked").unwrap());
-        drop(state);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn refresh_cooldown_does_not_block_sibling_and_can_be_cancelled() {
-        let pacer = ParsePacer::default();
-        let restricted = pacer
-            .run(
-                None,
-                async { Err::<(), _>(bdl_core::BdlError::Bpi("HTTP 429".into())) },
-                |_| false,
-            )
-            .await;
-        assert!(restricted.is_err());
-        let token = FetchCancelToken::new();
-        let mut running = FuturesUnordered::new();
-        let started = Instant::now();
-        running.push(
-            async {
-                cancellable_refresh(
-                    &token,
-                    pacer.run_observed(
-                        None,
-                        crate::parse_pacing::CooldownBehavior::Wait,
-                        async {
-                            panic!("cancelled refresh must not send a request");
-                            #[allow(unreachable_code)]
-                            Ok(())
-                        },
-                        |_| false,
-                        |_| {},
-                    ),
-                )
-                .await
-                .map(|result| result.unwrap())
-            }
-            .boxed(),
-        );
-        running.push(
-            async {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                Some(())
-            }
-            .boxed(),
-        );
-        assert_eq!(running.next().await, Some(Some(())));
-        assert_eq!(started.elapsed(), Duration::from_secs(1));
-        token.cancel();
-        assert_eq!(running.next().await, Some(None));
-        assert_eq!(started.elapsed(), Duration::from_secs(1));
-        // Cancellation drops the resolver future and releases the shared gate.
-        pacer
-            .run_observed(
-                None,
-                crate::parse_pacing::CooldownBehavior::Wait,
-                async { Ok(()) },
-                |_| false,
-                |_| {},
-            )
-            .await
-            .unwrap();
-        assert_eq!(started.elapsed(), Duration::from_secs(60));
-    }
-
-    #[tokio::test]
-    async fn cancelled_refresh_wins_over_ready_result() {
-        let token = FetchCancelToken::new();
-        token.cancel();
-        assert_eq!(cancellable_refresh(&token, async { 42 }).await, None);
-    }
-}
+mod tests;

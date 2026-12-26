@@ -131,7 +131,7 @@ pub(crate) async fn execute(
             let source = if artifact.original {
                 resource.target_path.clone()
             } else {
-                crate::media_finalize::sidecar_output_path(task, resource)
+                task.sidecar_output_path(resource)
             };
             copy(&source, &artifact.path).await?;
         }
@@ -203,28 +203,17 @@ pub(crate) async fn cleanup(task: &DownloadTask) -> Vec<BdlError> {
 /// document and persisted the receipt before removing any input.
 pub(crate) async fn cleanup_verified_inputs(task: &DownloadTask) -> Vec<BdlError> {
     let mut warnings = Vec::new();
-    let retained = task
-        .media_selection
-        .artifacts
-        .iter()
-        .map(|a| &a.path)
-        .collect::<std::collections::HashSet<_>>();
-    for resource in &task.resources {
-        for path in [
-            resource.target_path.clone(),
-            crate::media_finalize::sidecar_output_path(task, resource),
-        ] {
-            if retained.contains(&path) {
-                continue;
-            }
-            match fs::remove_file(&path).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => warnings.push(
-                    bdl_core::error::file_io_error("cleanup_source", &path, error)
-                        .with_context("输出已生成，临时素材清理失败"),
-                ),
-            }
+    for path in task
+        .resource_paths()
+        .filter(|path| !task.retains_path(path))
+    {
+        match fs::remove_file(&path).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => warnings.push(
+                bdl_core::error::file_io_error("cleanup_source", &path, error)
+                    .with_context("输出已生成，临时素材清理失败"),
+            ),
         }
     }
     warnings
@@ -472,7 +461,7 @@ mod tests {
                     .iter()
                     .find(|resource| resource.intent == Intent::Danmaku)
                     .unwrap();
-                let output = crate::media_finalize::sidecar_output_path(&restored, source);
+                let output = restored.sidecar_output_path(source);
                 let raw = fs::read_to_string(&source.target_path).await.unwrap();
                 let content = fs::read_to_string(&output).await.unwrap();
                 assert!(raw.contains("<d "));
@@ -681,7 +670,7 @@ mod tests {
         assert!(task.resources[0].target_path.exists());
         assert!(!outputs_complete(&task).await.unwrap());
         assert!(
-            !crate::commands::has_recoverable_completed_output(&task)
+            !crate::download_executor::has_recoverable_completed_output(&task)
                 .await
                 .unwrap()
         );
@@ -694,7 +683,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            !crate::commands::has_recoverable_completed_output(&task)
+            !crate::download_executor::has_recoverable_completed_output(&task)
                 .await
                 .unwrap()
         );
@@ -831,7 +820,7 @@ mod tests {
             assert!(cleanup(&task).await.is_empty());
             assert!(outputs_complete(&task).await.unwrap());
             assert!(
-                crate::commands::has_recoverable_completed_output(&task)
+                crate::download_executor::has_recoverable_completed_output(&task)
                     .await
                     .unwrap()
             );

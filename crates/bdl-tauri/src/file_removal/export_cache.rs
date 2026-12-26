@@ -86,8 +86,8 @@ impl AppState {
             None
         } else {
             let copies = {
-                let queue = self.queue.lock().map_err(|_| lock_error())?;
-                let Some(task) = queue.iter().find(|t| t.id == id) else {
+                let queue = self.queue.lock()?;
+                let Some(task) = queue.get_task(id) else {
                     return Ok(CleanupResult::default());
                 };
                 recorded_copies(&root, task, published)?
@@ -106,8 +106,8 @@ impl AppState {
             }
             Some(checked)
         };
-        let queue = self.queue.lock().map_err(|_| lock_error())?;
-        let Some(task) = queue.iter().find(|t| t.id == id) else {
+        let queue = self.queue.lock()?;
+        let Some(task) = queue.get_task(id) else {
             return Ok(CleanupResult::default());
         };
         let copies = recorded_copies(&root, task, published)?;
@@ -120,7 +120,7 @@ impl AppState {
             .file_parts()
             .filter(|p| p.status != TaskStatus::Completed)
         {
-            for path in finished_paths(part) {
+            for path in part.part_file_paths() {
                 protected.insert(key(&path)?);
             }
         }

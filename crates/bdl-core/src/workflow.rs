@@ -279,12 +279,7 @@ impl DownloadWorkflow {
     }
 
     pub fn fingerprint(&self) -> String {
-        // Stable FNV-1a over the configuration, not the preset's display name/id.
-        let bytes = serde_json::to_vec(self).expect("workflow serialization is infallible");
-        let hash = bytes.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
-            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
-        });
-        format!("{hash:016x}")
+        selection_fingerprint(self)
     }
 
     pub fn from_legacy(settings: &crate::settings::AppSettings) -> Self {
@@ -508,6 +503,15 @@ pub fn validate_presets(presets: &[DownloadPreset], selected: &str) -> BdlResult
     Ok(())
 }
 
+/// Stable FNV-1a over serialized user choices, without transient stream URLs.
+pub(crate) fn selection_fingerprint(value: &impl Serialize) -> String {
+    let bytes = serde_json::to_vec(value).expect("download selection serialization is infallible");
+    let hash = bytes.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+    });
+    format!("{hash:016x}")
+}
+
 pub fn reserve_task_paths(
     task: crate::queue::DownloadTask,
     reserved: &mut crate::naming::ReservedPaths,
@@ -522,22 +526,32 @@ pub fn reserve_task_paths(
             candidate = candidate
                 .with_output_path(crate::naming::with_counter_suffix(&base, index, stem_limit))?;
         }
-        let live_collision = candidate
-            .file_paths()
-            .iter()
-            .any(|path| reserved.contains(path));
-        let disk_collision = candidate
-            .media_selection
-            .artifacts
-            .iter()
-            .any(|artifact| artifact.path.exists());
-        if !live_collision && disk_collision && strategy == DuplicateNamingStrategy::SkipExisting {
-            return Ok(None);
+        let paths = candidate.file_paths();
+        if paths.iter().any(|path| reserved.contains(path)) {
+            continue;
         }
-        if !live_collision
-            && (!disk_collision || strategy == DuplicateNamingStrategy::OverwriteExisting)
-        {
-            reserved.extend(candidate.file_paths());
+        let mut collision = false;
+        for path in &paths {
+            use crate::error::IoResultExt;
+            if !path
+                .try_exists()
+                .path_context("check_download_destination", path)?
+            {
+                continue;
+            }
+            if index == 0 && strategy == DuplicateNamingStrategy::SkipExisting {
+                return Ok(None);
+            }
+            if index > 0
+                || strategy != DuplicateNamingStrategy::OverwriteExisting
+                || !candidate.retains_path(path)
+            {
+                collision = true;
+                break;
+            }
+        }
+        if !collision {
+            reserved.extend(paths);
             return Ok(Some(candidate));
         }
     }

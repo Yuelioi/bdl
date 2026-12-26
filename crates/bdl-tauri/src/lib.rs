@@ -1,6 +1,8 @@
+mod command_error;
 pub mod commands;
 mod diagnostic_export;
 mod diagnostic_files;
+mod download_executor;
 mod download_resolution;
 pub mod events;
 mod file_removal;
@@ -17,9 +19,12 @@ pub mod queue_view;
 mod queue_worker;
 mod runtime_environment;
 pub mod secure_store;
+mod selection;
 pub mod state;
 pub mod task_execution;
 mod task_failure;
+mod task_slots;
+mod transfer_events;
 mod workflow_execution;
 
 pub fn version() -> &'static str {

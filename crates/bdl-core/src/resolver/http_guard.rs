@@ -111,25 +111,28 @@ impl HttpGuard {
             }
             let mut state = read_state(&self.path)?;
             let now = now_ms();
-            if state.blocked_until_ms > now {
-                return Err(BpiError::network(format!(
-                    "source restriction: shared cooldown active for {} seconds; retry manually later",
-                    (state.blocked_until_ms - now).div_ceil(1000)
-                )));
-            }
-            if now.saturating_sub(state.window_started_ms) >= WINDOW_MS {
+            let wait_until = |message, deadline: u64| BpiError::RequestLimit {
+                message,
+                retry_after_seconds: Some(deadline.saturating_sub(now).div_ceil(1000)),
+            };
+            let window_end = state.window_started_ms.saturating_add(WINDOW_MS);
+            if now >= window_end {
                 state.window_started_ms = now;
                 state.requests = 0;
             }
-            if state.requests >= WINDOW_REQUESTS {
-                return Err(BpiError::network(
-                    "shared HTTP budget exhausted (7200 attempts per hour); resume manually later",
-                ));
+            // Both limits can be active. Report the first possible send time
+            // without changing the stored budget or either deadline.
+            if state.requests >= WINDOW_REQUESTS && window_end > state.blocked_until_ms {
+                return Err(wait_until("shared HTTP budget exhausted", window_end));
+            }
+            if state.blocked_until_ms > now {
+                return Err(wait_until("shared cooldown active", state.blocked_until_ms));
             }
             if self.used.load(Ordering::SeqCst) >= self.max_requests {
-                return Err(BpiError::network(
-                    "HTTP request budget exhausted for this invocation; resume manually later",
-                ));
+                return Err(BpiError::RequestLimit {
+                    message: "HTTP request budget exhausted for this invocation",
+                    retry_after_seconds: None,
+                });
             }
             if state.next_ms > now {
                 let delay = state.next_ms - now;

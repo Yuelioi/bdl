@@ -3,10 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use bdl_core::BdlResult;
-use bdl_core::naming::{
-    DuplicateNamingStrategy, ReservedPaths, resolve_duplicate_path_with_stem_limit,
-    unique_path_with_stem_limit,
-};
+use bdl_core::naming::{DuplicateNamingStrategy, ReservedPaths};
 use bdl_core::queue::{
     DownloadResource, DownloadResourceIntent, DownloadTask, ResourceStatus, TaskStatus,
 };
@@ -40,26 +37,54 @@ pub struct StartupRecoverySnapshot {
     pub auto_recovery_enabled: bool,
 }
 
-pub(crate) fn validate_restart(current: TaskStatus, retry: bool) -> BdlResult<()> {
-    if (retry && current.is_terminal()) || (!retry && current == TaskStatus::Paused) {
-        return Ok(());
-    }
-    Err(bdl_core::BdlError::classified(
-        bdl_core::public_error::ErrorCode::QueueTransitionBlocked,
-        "任务状态已变化，无法继续或重试。",
-    ))
+/// User actions are separate from worker-only phase transitions. Validate
+/// against the row held under the queue lock, including for bulk and MCP.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum QueueAction {
+    Pause,
+    Cancel,
+    Resume,
+    Retry(ManualRetry),
 }
 
-pub(crate) fn ignores_status_transition(current: TaskStatus, next: TaskStatus) -> bool {
-    matches!(
-        (current, next),
-        (
-            TaskStatus::Muxing | TaskStatus::Completed,
-            TaskStatus::Paused | TaskStatus::Cancelled
-        ) | (
-            TaskStatus::Paused | TaskStatus::Cancelled,
-            TaskStatus::MuxQueued | TaskStatus::Muxing
-        )
+impl TryFrom<TaskStatus> for QueueAction {
+    type Error = bdl_core::BdlError;
+
+    fn try_from(status: TaskStatus) -> BdlResult<Self> {
+        match status {
+            TaskStatus::Paused => Ok(Self::Pause),
+            TaskStatus::Cancelled => Ok(Self::Cancel),
+            TaskStatus::Waiting => Ok(Self::Resume),
+            _ => Err(transition_blocked()),
+        }
+    }
+}
+
+impl QueueAction {
+    pub(crate) fn validate(self, current: TaskStatus) -> BdlResult<()> {
+        let allowed = match self {
+            Self::Pause => current.can_pause(),
+            Self::Cancel => current.can_cancel(),
+            Self::Resume => current == TaskStatus::Paused,
+            Self::Retry(ManualRetry::FailedOnly) => current == TaskStatus::Failed,
+            Self::Retry(_) => current.is_terminal(),
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(transition_blocked())
+        }
+    }
+
+    pub(crate) fn stops_attempt(self) -> bool {
+        matches!(self, Self::Pause | Self::Cancel)
+    }
+}
+
+fn transition_blocked() -> bdl_core::BdlError {
+    bdl_core::BdlError::classified(
+        bdl_core::public_error::ErrorCode::QueueTransitionBlocked,
+        "任务当前状态不支持这项操作，请刷新队列后重试。",
     )
 }
 
@@ -73,7 +98,7 @@ pub(crate) struct TaskQueue {
 }
 
 impl std::ops::Deref for TaskQueue {
-    type Target = Vec<DownloadTask>;
+    type Target = [DownloadTask];
     fn deref(&self) -> &Self::Target {
         &self.tasks
     }
@@ -100,6 +125,37 @@ impl TaskQueue {
                 .or_insert(index);
             self.tasks.push(task);
         }
+    }
+
+    pub fn remove_ids(&mut self, ids: &HashSet<&str>) {
+        self.tasks.retain(|task| !ids.contains(task.id.as_str()));
+        self.ids.clear();
+        self.first.clear();
+        for (index, task) in self.tasks.iter().enumerate() {
+            self.ids.insert(task.id.clone(), index);
+            self.first
+                .entry(task.logical_id().to_owned())
+                .or_insert(index);
+        }
+    }
+
+    pub fn reserved_paths(
+        &self,
+        removing: &HashSet<String>,
+        include_completed: bool,
+    ) -> ReservedPaths {
+        self.tasks
+            .iter()
+            .filter(|task| {
+                include_completed
+                    || task.status != TaskStatus::Completed
+                    || removing.contains(&task.id)
+            })
+            .filter(|task| {
+                task.media_selection.deferred.is_none() || task.media_selection.post.is_some()
+            })
+            .flat_map(DownloadTask::file_paths)
+            .collect()
     }
 
     pub fn get_task(&self, id: &str) -> Option<&DownloadTask> {
@@ -140,98 +196,63 @@ impl TaskQueue {
 
 pub(crate) fn prepare_duplicate_copies(
     tasks: Vec<DownloadTask>,
-    existing: &[DownloadTask],
+    existing: &TaskQueue,
 ) -> BdlResult<Vec<DownloadTask>> {
-    let mut used_ids = existing
+    let mut used_ids = tasks
         .iter()
         .map(|task| task.id.clone())
-        .chain(tasks.iter().map(|task| task.id.clone()))
         .collect::<HashSet<_>>();
-    let mut reserved_paths = existing
-        .iter()
-        .flat_map(DownloadTask::file_paths)
-        .collect::<ReservedPaths>();
     let mut prepared = Vec::with_capacity(tasks.len());
     for task in tasks {
-        if !existing
-            .iter()
-            .any(|candidate| candidate.logical_id() == task.id)
-        {
-            if task.media_selection.deferred.is_none() {
-                reserved_paths.insert(task.output_path.clone());
-            }
+        if !existing.first.contains_key(&task.id) {
             prepared.push(task);
             continue;
         }
         let mut copy_index = 1;
-        while !used_ids.insert(format!("{}:copy:{copy_index}", task.logical_id())) {
+        loop {
+            let copy_id = format!("{}:copy:{copy_index}", task.logical_id());
+            if existing.get_task(&copy_id).is_none() && used_ids.insert(copy_id) {
+                break;
+            }
             copy_index += 1;
         }
-        if task.media_selection.deferred.is_some() {
-            let mut copy = task;
-            copy.id = format!("{}:copy:{copy_index}", copy.logical_id());
-            prepared.push(copy);
-            continue;
-        }
-        let output_path = unique_path_with_stem_limit(
-            task.output_path.clone(),
-            &mut reserved_paths,
-            task.file_stem_byte_limit()?,
-        );
-        prepared.push(task.into_duplicate_copy(copy_index, output_path)?);
+        prepared.push(task.with_copy_id(copy_index)?);
     }
     Ok(prepared)
 }
 
-/// A separate planning call must not reuse an unfinished task's files. As with
-/// collisions within one plan, suffix live reservations even in overwrite mode;
-/// completed outputs remain subject to the planner's selected naming policy.
+/// A requested copy reserves completed names too. Other tasks in a mixed
+/// submission keep their naming policy. Both sets see all new reservations.
 pub(crate) fn reserve_queued_paths(
     tasks: Vec<DownloadTask>,
-    existing: &[DownloadTask],
+    queue: &TaskQueue,
+    removing: &HashSet<String>,
     strategy: DuplicateNamingStrategy,
 ) -> BdlResult<Vec<DownloadTask>> {
-    let mut reserved = existing
+    let mut active = queue.reserved_paths(removing, false);
+    let mut all = tasks
         .iter()
-        .filter(|task| task.status != TaskStatus::Completed)
-        .flat_map(DownloadTask::file_paths)
-        .collect::<ReservedPaths>();
+        .any(|task| task.media_selection.deferred.is_none() && task.is_copy())
+        .then(|| queue.reserved_paths(removing, true));
     let mut prepared = Vec::with_capacity(tasks.len());
     for task in tasks {
         if task.media_selection.deferred.is_some() {
             prepared.push(task);
             continue;
         }
-        if task.media_selection.workflow.is_some() {
-            if let Some(task) =
-                bdl_core::workflow::reserve_task_paths(task, &mut reserved, strategy)?
-            {
-                prepared.push(task);
-            }
-            continue;
-        }
-        let path = if reserved.contains(&task.output_path) {
-            Some(unique_path_with_stem_limit(
-                task.output_path.clone(),
-                &mut reserved,
-                task.file_stem_byte_limit()?,
-            ))
-        } else {
-            // Recheck disk under the enqueue lock: an earlier download may have
-            // completed since the planner inspected its destination.
-            resolve_duplicate_path_with_stem_limit(
-                task.output_path.clone(),
-                &mut reserved,
-                strategy,
-                task.file_stem_byte_limit()?,
-            )
+        let (reserved, other, naming) = match all.as_mut() {
+            Some(all) if task.is_copy() => (
+                all,
+                Some(&mut active),
+                DuplicateNamingStrategy::AppendSuffix,
+            ),
+            other => (&mut active, other, strategy),
         };
-        if let Some(path) = path {
-            prepared.push(if path == task.output_path {
-                task
-            } else {
-                task.with_output_path(path)?
-            });
+        if let Some(task) = bdl_core::workflow::reserve_task_paths(task, reserved, naming)? {
+            if let Some(other) = other {
+                other.extend(task.file_paths());
+            }
+            prepared.push(task);
         }
     }
     Ok(prepared)
@@ -240,8 +261,11 @@ pub(crate) fn reserve_queued_paths(
 pub(crate) fn prepare_startup_recovery(
     queue: &mut [DownloadTask],
     auto_recovery_enabled: bool,
-) -> StartupRecoverySnapshot {
+    persist: impl FnOnce(&[DownloadTask], &[DownloadTask]) -> BdlResult<()>,
+) -> BdlResult<StartupRecoverySnapshot> {
     let mut task_ids = Vec::new();
+    let mut before = Vec::new();
+    let mut after = Vec::new();
     for task in queue {
         if task.status == TaskStatus::Waiting && task.scheduled_at.is_some() {
             continue;
@@ -257,6 +281,7 @@ pub(crate) fn prepare_startup_recovery(
             continue;
         }
         task_ids.push(task.id.clone());
+        let original = task.clone();
         task.status = if auto_recovery_enabled {
             TaskStatus::Waiting
         } else {
@@ -271,11 +296,18 @@ pub(crate) fn prepare_startup_recovery(
                     .filter(|resource| resource.status != ResourceStatus::Completed),
             );
         }
+        if original != *task {
+            before.push(original);
+            after.push(task.clone());
+        }
     }
-    StartupRecoverySnapshot {
+    if !after.is_empty() {
+        persist(&before, &after)?;
+    }
+    Ok(StartupRecoverySnapshot {
         task_ids,
         auto_recovery_enabled,
-    }
+    })
 }
 
 pub(crate) fn reset_interrupted_resources(resources: &mut [DownloadResource]) {
@@ -301,8 +333,9 @@ pub(crate) fn clear_media_urls<'a>(resources: impl IntoIterator<Item = &'a mut D
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum ManualRetry {
+    FailedOnly,
     ReuseUrls,
     RefreshUrls,
 }
@@ -339,6 +372,22 @@ impl RetryReservations {
     }
 
     pub(crate) fn restart(&mut self, task: &mut DownloadTask, mode: ManualRetry) -> BdlResult<()> {
+        if task.status == TaskStatus::Completed {
+            for part in task.file_parts() {
+                for path in part
+                    .resource_paths()
+                    .filter(|path| !part.retains_path(path))
+                {
+                    use bdl_core::error::IoResultExt;
+                    if path.try_exists().path_context("check_retry_input", &path)? {
+                        return Err(bdl_core::BdlError::classified(
+                            bdl_core::public_error::ErrorCode::QueueTransitionBlocked,
+                            "临时素材路径已有文件，请先移走该文件或创建新任务。",
+                        ));
+                    }
+                }
+            }
+        }
         let paths: Vec<_> = retry_paths(task).collect();
         if paths.iter().any(|path| {
             self.active.contains(path)
