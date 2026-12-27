@@ -122,8 +122,7 @@ describe('update preferences', () => {
     sources: [
       { id: 'github', kind: 'github', label: 'GitHub', delivery: { mode: 'file', authenticationRequired: false, url: 'https://github.com/Yuelioi/bdl/releases/download/v1.2.4/BDL.exe' } },
       { id: 'mirror', kind: 'external_link', label: '加速', delivery: { mode: 'file', authenticationRequired: false, url: 'https://mirror.test/https://github.com/Yuelioi/bdl/releases/download/v1.2.4/BDL.exe' } },
-      { id: 'quark', kind: 'cloud_drive', label: '夸克', delivery: { mode: 'browser', authenticationRequired: false, url: 'https://pan.quark.cn/s/test' } },
-      { id: 'fast', kind: 'external_link', label: 'GHFast', delivery: { mode: 'file', authenticationRequired: false, url: 'https://fast.test/github.com/Yuelioi/bdl/releases/download/v1.2.4/BDL.exe' } },
+      { id: 'path', kind: 'external_link', label: 'Path mirror', delivery: { mode: 'file', authenticationRequired: false, url: 'https://path-mirror.test/github.com/Yuelioi/bdl/releases/download/v1.2.4/BDL.exe' } },
     ],
   }
   it('uses the native updater for official and custom mirrors with saved network settings', async () => {
@@ -134,7 +133,7 @@ describe('update preferences', () => {
     await update.initialize()
     await update.loadSources()
     const mirrors = update.sourceOptions.filter(option => option.value.startsWith('official:'))
-    expect(mirrors.map(option => option.value)).toEqual(['official:https://mirror.test/{url}', 'official:https://fast.test/{path}'])
+    expect(mirrors.map(option => option.value)).toEqual(['official:https://mirror.test/{url}', 'official:https://path-mirror.test/{path}'])
     update.setSource(mirrors[0]!.value)
     await update.checkForUpdate()
     expect(checkUpdate).not.toHaveBeenCalled()
@@ -149,14 +148,15 @@ describe('update preferences', () => {
     await update.checkForUpdate()
     await update.install()
     await update.install()
-    expect(openUpdateDownload).toHaveBeenLastCalledWith(site.sources[3]!.delivery.url, {
-      template: 'https://fast.test/{path}', officialUrl: site.sources[0]!.delivery.url,
+    expect(openUpdateDownload).toHaveBeenLastCalledWith(site.sources[2]!.delivery.url, {
+      template: 'https://path-mirror.test/{path}', officialUrl: site.sources[0]!.delivery.url,
     })
-    vi.mocked(distributionUpdate).mockResolvedValue({ ...site, sources: site.sources.filter(source => source.id !== 'fast') })
+    vi.mocked(distributionUpdate).mockResolvedValue({ ...site, sources: site.sources.filter(source => source.id !== 'path') })
     await update.checkForUpdate()
     expect(update.hasUpdate).toBe(false)
     expect(update.error).toBeTruthy()
     expect(update.source).toBe(mirrors[1]!.value)
+    expect(update.selectedSource).toBeUndefined()
     update.setSource('mirror')
     await update.checkForUpdate()
     expect(update.error).toBeTruthy()
@@ -171,19 +171,19 @@ describe('update preferences', () => {
     expect(restored.source).toBe('mirror')
     expect(restored.customMirror).toBe('https://custom.test/{url}')
   })
-  it('opens Quark manually and invalidates previous installation on source change', async () => {
-    vi.mocked(distributionUpdate).mockResolvedValue(site)
+  it('invalidates a pending browser download when the source changes', async () => {
     const update = useUpdateStore()
     await update.initialize()
-    update.setSource('quark')
     await update.checkForUpdate()
     await update.install()
-    expect(openUpdateDownload).toHaveBeenCalledWith('https://pan.quark.cn/s/test', undefined)
-    expect(check).not.toHaveBeenCalled()
-    expect(relaunch).not.toHaveBeenCalled()
-    update.setSource('github')
+    expect(update.manualDownloadUrl).toBe(site.sources[0]!.delivery.url)
+    update.setSource('mirror')
     expect(update.hasUpdate).toBe(false)
     expect(update.checked).toBe(false)
+    expect(update.manualDownloadUrl).toBeNull()
+    await update.install()
+    expect(openUpdateDownload).not.toHaveBeenCalled()
+    expect(relaunch).not.toHaveBeenCalled()
   })
   it('offers explicit manual download if the signed service fails', async () => {
     vi.mocked(distributionUpdate).mockResolvedValue(site)
@@ -196,35 +196,62 @@ describe('update preferences', () => {
     expect(update.manualDownloadUrl).toBe(site.sources[0]!.delivery.url)
     expect(relaunch).not.toHaveBeenCalled()
   })
-  it('opens Quark without checking or requiring a newer version, on desktop and Android', async () => {
-    vi.mocked(distributionUpdate).mockResolvedValue(site)
+  it.each(['quark', 'official:https://retired.test/{path}'])('requires a new choice for withdrawn source %s', async source => {
+    localStorage.setItem('bdl.update-source', JSON.stringify({ source, customMirror: 'https://custom.test/' }))
     const update = useUpdateStore()
-    update.currentVersion = '99.0.0'
-    for (const android of [false, true]) {
-      update.android = android
-      await update.openQuark()
-      expect(update.quarkError).toBeNull()
-      expect(update.hasUpdate).toBe(false)
-      expect(update.checked).toBe(false)
-    }
-    expect(openUpdateDownload).toHaveBeenCalledTimes(2)
-    expect(openUpdateDownload).toHaveBeenCalledWith('https://pan.quark.cn/s/test')
-    expect(check).not.toHaveBeenCalled()
-  })
-  it('reports unavailable Quark sources and allows retry after failure', async () => {
-    const update = useUpdateStore()
-    vi.mocked(distributionUpdate).mockRejectedValue(new Error('site offline'))
-    await update.openQuark()
-    expect(update.quarkError).toBe('site offline')
-    expect(update.openingQuark).toBe(false)
-    vi.mocked(distributionUpdate).mockResolvedValue({ ...site, sources: [] })
-    await update.openQuark()
-    expect(update.quarkError).toBeTruthy()
+    await update.initialize()
+    await update.loadSources()
+    expect(update.selectedSource).toBeUndefined()
+    expect(update.sourceOptions.some(option => option.value === source)).toBe(false)
+    await update.checkForUpdate()
+    await update.install()
+    expect(update.error).toBeTruthy()
+    expect(update.hasUpdate).toBe(false)
+    expect(update.checked).toBe(false)
     expect(openUpdateDownload).not.toHaveBeenCalled()
-    vi.mocked(distributionUpdate).mockResolvedValue(site)
-    await update.openQuark()
-    expect(update.quarkError).toBeNull()
-    expect(openUpdateDownload).toHaveBeenCalledOnce()
+    expect(check).not.toHaveBeenCalled()
+    update.setSource('github')
+    await update.checkForUpdate()
+    expect(update.error).toBeNull()
+    expect(update.packageUrl).toBe(site.sources[0]!.delivery.url)
+    const restored = useUpdateStore(createPinia())
+    await restored.initialize()
+    expect(restored.selectedSource).toBe('github')
+    expect(restored.customMirror).toBe('https://custom.test/')
+  })
+  it('restores a saved official mirror only after it is available from the site', async () => {
+    const source = 'official:https://mirror.test/{url}'
+    localStorage.setItem('bdl.update-source', JSON.stringify({ source }))
+    const update = useUpdateStore()
+    await update.initialize()
+    vi.mocked(distributionUpdate).mockRejectedValueOnce(new Error('site offline'))
+    await update.loadSources()
+    expect(update.sourcesError).toBe('site offline')
+    expect(update.loadingSources).toBe(false)
+    expect(update.selectedSource).toBeUndefined()
+    expect(openUpdateDownload).not.toHaveBeenCalled()
+    await update.loadSources()
+    expect(update.sourcesError).toBeNull()
+    expect(update.selectedSource).toBe(source)
+    await update.checkForUpdate()
+    expect(update.packageUrl).toBe(site.sources[1]!.delivery.url)
+  })
+  it('discards a pending update if the site withdraws the selected mirror', async () => {
+    const update = useUpdateStore()
+    await update.initialize()
+    update.setSource('official:https://mirror.test/{url}')
+    await update.checkForUpdate()
+    expect(update.hasUpdate).toBe(true)
+    vi.mocked(distributionUpdate).mockResolvedValue({ ...site, sources: [site.sources[0]!] })
+    await update.loadSources()
+    expect(update.selectedSource).toBeUndefined()
+    expect(update.hasUpdate).toBe(false)
+    expect(update.checked).toBe(false)
+    expect(update.packageUrl).toBeNull()
+    expect(update.downloadMirror).toBeUndefined()
+    await update.install()
+    expect(check).not.toHaveBeenCalled()
+    expect(openUpdateDownload).not.toHaveBeenCalled()
   })
   it('does not report latest after a silent failure or retain stale update', async () => {
     const update = useUpdateStore()

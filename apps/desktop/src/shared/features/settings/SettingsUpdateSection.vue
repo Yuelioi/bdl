@@ -20,7 +20,7 @@ onMounted(() => { void update.loadSources(); });
         </div>
         <UiButton
           variant="secondary"
-          :disabled="update.loadingSources || update.checking || update.installing"
+          :disabled="!update.selectedSource || update.loadingSources || update.checking || update.installing"
           @click="update.checkForUpdate(false)"
         >
           {{ update.checking ? '检测中' : '检测更新' }}
@@ -33,7 +33,7 @@ onMounted(() => { void update.loadSources(); });
         <div class="flex flex-wrap items-center justify-between gap-2">
           <strong class="min-w-0 wrap-anywhere">发现新版本 v{{ update.availableVersion }}</strong>
           <UiButton :disabled="update.installing" @click="update.install">
-            {{ update.installing ? `更新中 ${update.progress}%` : update.source === 'quark' ? '打开夸克网盘' : update.manualDownloadUrl ? '浏览器下载' : update.android ? '下载 APK' : '下载并安装' }}
+            {{ update.installing ? `更新中 ${update.progress}%` : update.manualDownloadUrl ? '浏览器下载' : update.android ? '下载 APK' : '下载并安装' }}
           </UiButton>
         </div>
         <p v-if="update.notes" class="mt-2 mb-0 whitespace-pre-line wrap-anywhere text-sm text-(--color-muted)">{{ update.notes }}</p>
@@ -47,7 +47,7 @@ onMounted(() => { void update.loadSources(); });
     </SettingsCard>
     <SettingsCard title="更新偏好" icon="i-tabler-adjustments-horizontal">
       <UFormField label="下载来源">
-        <USelect :model-value="update.source" :items="update.sourceOptions" class="w-full" :loading="update.loadingSources" :disabled="update.loadingSources || update.checking || update.installing" @update:model-value="(value: string) => update.setSource(value as typeof update.source)" />
+        <USelect :model-value="update.selectedSource" :items="update.sourceOptions" class="w-full" placeholder="请选择下载来源" :loading="update.loadingSources" :disabled="update.loadingSources || update.checking || update.installing" @update:model-value="update.setSource" />
       </UFormField>
       <UiInlineNotice v-if="update.sourcesError" tone="danger">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -55,17 +55,13 @@ onMounted(() => { void update.loadSources(); });
           <UiButton variant="secondary" :disabled="update.loadingSources || update.checking" @click="update.loadSources">重试</UiButton>
         </div>
       </UiInlineNotice>
+      <UiInlineNotice v-else-if="!update.loadingSources && !update.selectedSource && !update.error" tone="info">
+        原下载来源已停用，请重新选择后再检测更新。
+      </UiInlineNotice>
       <UiTextField
         v-if="update.source === 'mirror'" label="自定义加速地址" :model-value="update.customMirror"
         placeholder="https://你的加速站/" helper="支持地址前缀、{url}（完整链接）或 {path}（不含 https:// 的链接）模板。"
         :disabled="update.checking || update.installing" @update:model-value="value => update.setSource('mirror', value)" />
-      <div v-if="update.source === 'quark'" class="grid justify-items-start gap-3">
-        <p class="m-0 text-xs leading-5 text-(--color-muted)">打开夸克目录后，按版本与系统选择安装包，下载后手动安装。</p>
-        <UiButton variant="secondary" :disabled="update.openingQuark" @click="update.openQuark">
-          {{ update.openingQuark ? '正在打开…' : '打开夸克网盘' }}
-        </UiButton>
-        <UiInlineNotice v-if="update.quarkError" tone="danger">{{ update.quarkError }}</UiInlineNotice>
-      </div>
       <div class="settings-update-heading update-preference-row">
         <label for="settings-check-updates">启动时检测更新</label>
         <USwitch id="settings-check-updates" :model-value="update.autoCheck" @update:model-value="update.setAutoCheck" />

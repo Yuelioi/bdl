@@ -88,11 +88,8 @@ fn download_url(value: &str, mirror: Option<&DownloadMirror>) -> CommandResult<U
         if mirrored(mirror.template.trim(), &mirror.official_url)? == url {
             return Ok(url);
         }
-    } else if (url.host_str() == Some("github.com")
-        && url.path().starts_with("/Yuelioi/bdl/releases/"))
-        || (url.host_str() == Some("pan.quark.cn")
-            && url.path().starts_with("/s/")
-            && url.path().len() > 3)
+    } else if url.host_str() == Some("github.com")
+        && url.path().starts_with("/Yuelioi/bdl/releases/")
     {
         return Ok(url);
     }
@@ -273,13 +270,13 @@ mod tests {
             generated
         );
         assert!(download_url(official, None).is_ok());
-        assert!(download_url("https://pan.quark.cn/s/test", None).is_ok());
         for rejected in [
             "https://arbitrary.test/file.exe",
-            "https://pan.quark.cn.evil.test/s/test",
-            "https://pan.quark.cn/other",
-            "https://user@pan.quark.cn/s/test",
-            "http://pan.quark.cn/s/test",
+            "https://pan.quark.cn/s/test",
+            "https://github.com.evil.test/Yuelioi/bdl/releases/download/v1.0.0/BDL.exe",
+            "https://github.com/other/app/releases/download/v1.0.0/BDL.exe",
+            "https://user@github.com/Yuelioi/bdl/releases/download/v1.0.0/BDL.exe",
+            "http://github.com/Yuelioi/bdl/releases/download/v1.0.0/BDL.exe",
         ] {
             assert!(download_url(rejected, None).is_err());
         }

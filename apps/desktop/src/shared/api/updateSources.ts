@@ -28,7 +28,8 @@ export async function distributionUpdate(): Promise<DistributionUpdate> {
   newer(result.release.version, '0.0.0')
   if (!Array.isArray(result.sources)) throw new Error('下载来源响应无效。')
   result.sources = result.sources.filter(s => {
-    try { return !s.delivery.authenticationRequired && new URL(s.delivery.url ?? '').protocol === 'https:' }
+    if (s.kind !== 'github' && s.kind !== 'external_link') return false
+    try { return s.delivery.mode === 'file' && !s.delivery.authenticationRequired && new URL(s.delivery.url ?? '').protocol === 'https:' }
     catch { return false }
   })
   return result

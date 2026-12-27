@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlencode
 
+from release_channels import CHANNELS, public_sources
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,6 +23,8 @@ def latest_release(publisher):
     release = publisher.request_json(f"https://api.github.com/repos/{publisher.REPO}/releases/latest")
     if release["draft"] or release["prerelease"] or not release["tag_name"].startswith("v"):
         raise ValueError("Expected a published stable BDL release")
+    if not (release.get("body") or "").strip():
+        raise ValueError("Expected published BDL release notes")
     version_number(release["tag_name"][1:])
     return release
 
@@ -28,10 +32,12 @@ def latest_release(publisher):
 def release_identity(release):
     # GitHub increments download counters when checking routes.
     assets = sorted((item["id"], item["name"], item["digest"], item["size"]) for item in release["assets"])
-    return release["id"], release["tag_name"], assets
+    return release["id"], release["tag_name"], release["body"], assets
 
 
-def site_matches(publisher, slots, version, directory_url):
+def site_matches(publisher, slots, release):
+    version = release["tag_name"][1:]
+    notes = release["body"].strip().splitlines()
     matches = True
     for slot in slots:
         query = urlencode({key: slot[key] for key in ("platform", "architecture")})
@@ -48,17 +54,14 @@ def site_matches(publisher, slots, version, directory_url):
             slot["sha256"], slot["size"], slot["primary"]
         ):
             raise ValueError(f"Same version has different package data: {query}")
-        official = slot["github_url"]
-        expected = {
-            ("github", official),
-            ("external_link", "https://ghfast.top/" + official.removeprefix("https://")),
-            ("external_link", "https://gh-proxy.com/" + official),
-        }
-        if slot["quark"]:
-            expected.add(("cloud_drive", directory_url))
-        public = {(s["kind"], s["delivery"].get("url")) for s in site["sources"]
-                  if not s["delivery"]["authenticationRequired"]}
-        if not expected.issubset(public) or not any(s["kind"] == "hosted" for s in site["sources"]):
+        expected = public_sources(slot["github_url"])
+        sources = site["sources"]
+        public = {(s["kind"], s["delivery"].get("url")) for s in sources
+                  if s["delivery"]["mode"] == "file" and not s["delivery"]["authenticationRequired"]}
+        hosted = [s for s in sources if s["kind"] == "hosted" and s["delivery"]["mode"] == "session"
+                  and s["delivery"]["authenticationRequired"]]
+        if (public != expected or len(hosted) != 1 or len(sources) != len(expected) + 1
+                or site["releaseNotes"].strip().splitlines() != notes):
             matches = False
     return matches
 
@@ -70,12 +73,11 @@ def sync(publisher, releases_dir, apply, expected_tag):
         raise ValueError(f"Requested {expected_tag}, but GitHub's latest published release is {tag}")
     version = tag[1:]
     slots = publisher.render_slots(version, release)
-    directory = publisher.load_json(publisher.CONFIG_PATH)["quarkDirectory"]["shareUrl"]
-    if site_matches(publisher, slots, version, directory):
+    if site_matches(publisher, slots, release):
         print(f"BDL {tag}: all five public download configurations are up to date.")
         return
     if not apply:
-        print(f"BDL {tag}: software site update required (five packages, three GitHub routes).")
+        print(f"BDL {tag}: software site update required ({len(slots)} packages, {', '.join(CHANNELS)}).")
         return
     work = releases_dir / version
     work.mkdir(exist_ok=True)
@@ -86,12 +88,10 @@ def sync(publisher, releases_dir, apply, expected_tag):
                     "--release-json", str(metadata)], check=True)
     if release_identity(latest_release(publisher)) != release_identity(release):
         raise ValueError("Latest release changed during verification")
-    if not site_matches(publisher, slots, version, directory):
+    if not site_matches(publisher, slots, release):
         # Use the same pinned release object for verification and publication.
-        config = publisher.load_json(publisher.CONFIG_PATH)
-        publisher.apply(version, release, slots, work, publisher.DEFAULT_SECRETS,
-                        directory=config["quarkDirectory"])
-    if not site_matches(publisher, slots, version, directory):
+        publisher.publish_packages(version, release, slots, work, publisher.DEFAULT_SECRETS)
+    if not site_matches(publisher, slots, release):
         raise ValueError("The public download configurations do not yet match all verified routes")
     print(f"BDL {tag}: published and verified all five public download configurations.")
 
@@ -100,7 +100,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", help="require this exact deployment tag to be the latest published release")
     parser.add_argument("--apply", action="store_true", help="publish verified updates")
-    parser.add_argument("--releases-dir", type=Path, default=Path("D:/coding/bdl/releases"))
+    parser.add_argument("--releases-dir", type=Path, default=Path("E:/codding/bdl/releases"))
     args = parser.parse_args()
     publisher_dir = ROOT / "local-release"
     if not (publisher_dir / "publish_bdl.py").is_file():

@@ -46,8 +46,12 @@ for (const theme of ['light', 'dark'] as const) {
             releaseNotes: '手机端更新与速度显示\n[安装指引](https://github.com/Yuelioi/bdl/' + 'a'.repeat(128) + ')',
             sources: [
               {
+                id: 'github',
                 kind: 'github',
+                label: 'GitHub',
                 delivery: {
+                  mode: 'file',
+                  authenticationRequired: false,
                   url: 'https://github.com/Yuelioi/bdl/releases/download/v0.8.3/BDL-v0.8.3-android-arm64.apk',
                 },
               },
@@ -150,7 +154,16 @@ test('desktop update sends the advertised version to the native updater', async 
             release: { version: '0.8.3', fileName: 'BDL.exe' },
             releaseNotes: '桌面更新',
             sources: [
-              { kind: 'github', delivery: { url: 'https://github.com/Yuelioi/bdl/releases/download/v0.8.3/BDL.exe' } },
+              {
+                id: 'github',
+                kind: 'github',
+                label: 'GitHub',
+                delivery: {
+                  mode: 'file',
+                  authenticationRequired: false,
+                  url: 'https://github.com/Yuelioi/bdl/releases/download/v0.8.3/BDL.exe',
+                },
+              },
             ],
           }
         : command === 'plugin:app|version'
@@ -181,6 +194,8 @@ for (const [width, theme] of [
     await installTauriMock(page, theme);
     await page.addInitScript(() => {
       const file = navigator.userAgent.includes('Android') ? 'BDL-v99.0.0-android-arm64.apk' : 'BDL.exe';
+      const source = navigator.userAgent.includes('Android') ? 'quark' : 'official:https://retired.test/{path}';
+      localStorage.setItem('bdl.update-source', JSON.stringify({ source }));
       const target = window as unknown as {
         __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
         __UPDATE_TEMPLATE__?: string;
@@ -216,20 +231,10 @@ for (const [width, theme] of [
                 },
               },
               {
-                id: 'fast',
-                kind: 'external_link',
-                label: 'GitHub 加速 · GHFast',
-                delivery: {
-                  mode: 'file',
-                  authenticationRequired: false,
-                  url: 'https://ghfast.top/github.com/Yuelioi/bdl/releases/download/v99.0.0/' + file,
-                },
-              },
-              {
-                id: 'quark',
+                id: 'retired',
                 kind: 'cloud_drive',
-                label: '夸克',
-                delivery: { mode: 'browser', authenticationRequired: false, url: 'https://pan.quark.cn/s/test' },
+                label: 'Retired share',
+                delivery: { mode: 'browser', authenticationRequired: false, url: 'https://drive.test/s/test' },
               },
             ],
           };
@@ -261,19 +266,21 @@ for (const [width, theme] of [
       await page.getByRole('button', { name: '返回我的', exact: true }).click();
       await page.getByRole('button', { name: /应用更新/ }).click();
     } else await page.getByRole('button', { name: '关于 版本与链接' }).click();
+    await expect(page.getByRole('button', { name: '检测更新', exact: true })).toBeDisabled();
     await page.getByRole('combobox', { name: '下载来源' }).click();
-    await page.getByRole('option', { name: 'GitHub 加速 · GHFast' }).click();
+    await expect(page.getByRole('option', { name: 'Retired share' })).toHaveCount(0);
+    await page.getByRole('option', { name: 'GitHub 加速 · GH-Proxy' }).click();
     await page.getByRole('button', { name: '检测更新', exact: true }).click();
     if (width === 390) {
       await page.getByRole('button', { name: '下载 APK' }).click();
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { __UPDATE_URL__: string }).__UPDATE_URL__))
-        .toBe('https://ghfast.top/github.com/Yuelioi/bdl/releases/download/v99.0.0/BDL-v99.0.0-android-arm64.apk');
+        .toBe('https://gh-proxy.com/https://github.com/Yuelioi/bdl/releases/download/v99.0.0/BDL-v99.0.0-android-arm64.apk');
     } else {
       await page.getByRole('button', { name: '下载并安装' }).click();
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { __UPDATE_TEMPLATE__: string }).__UPDATE_TEMPLATE__))
-        .toBe('https://ghfast.top/{path}');
+        .toBe('https://gh-proxy.com/{url}');
     }
     await page.getByRole('combobox', { name: '下载来源' }).click();
     await page.getByRole('option', { name: '自定义加速', exact: true }).click();
@@ -291,12 +298,19 @@ for (const [width, theme] of [
     }
     await page.getByRole('combobox', { name: '下载来源' }).focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('option', { name: '夸克手动下载' }).click();
+    await page.getByRole('option', { name: 'GitHub 下载', exact: true }).click();
     await expect(page.getByRole('button', { name: width === 390 ? '下载 APK' : '下载并安装' })).toHaveCount(0);
-    await page.getByRole('button', { name: '打开夸克网盘' }).focus();
+    await page.getByRole('button', { name: '检测更新', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __UPDATE_URL__: string }).__UPDATE_URL__))
-      .toBe('https://pan.quark.cn/s/test');
+    await page.getByRole('button', { name: width === 390 ? '下载 APK' : '下载并安装' }).click();
+    if (width === 390) {
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { __UPDATE_URL__: string }).__UPDATE_URL__))
+        .toBe('https://github.com/Yuelioi/bdl/releases/download/v99.0.0/BDL-v99.0.0-android-arm64.apk');
+    } else {
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { __UPDATE_TEMPLATE__?: string }).__UPDATE_TEMPLATE__))
+        .toBeUndefined();
+    }
   });
 }

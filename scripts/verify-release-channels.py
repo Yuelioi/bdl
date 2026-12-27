@@ -11,12 +11,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+from release_channels import CHANNELS
 
-CHANNELS = {
-    "GitHub": "https://github.com/",
-    "GHFast": "https://ghfast.top/github.com/",
-    "GH-Proxy": "https://gh-proxy.com/https://github.com/",
-}
+
 HEADERS = {"User-Agent": "BDL-release-check", "Accept-Encoding": "identity"}
 
 

@@ -6,12 +6,16 @@ import { defineStore } from 'pinia'
 import { useSettingsStore } from './settings'
 import { distributionUpdate, checkUpdate, openUpdateDownload, mirrorTemplate, mirrorUrl, newer, type DistributionUpdate } from '../api/updateSources'
 
-type UpdateSource = 'github' | 'mirror' | 'quark' | `official:${string}`
+type UpdateSource = 'github' | 'mirror' | `official:${string}`
+
+function isUpdateSource(value: string): value is UpdateSource {
+  return value === 'github' || value === 'mirror' || value.startsWith('official:')
+}
 
 export const useUpdateStore = defineStore('update', {
   state: () => ({
     supported: true,
-    source: 'github' as UpdateSource,
+    source: 'github' as UpdateSource | undefined,
     customMirror: '',
     distribution: null as DistributionUpdate | null,
     loadingSources: false,
@@ -24,8 +28,6 @@ export const useUpdateStore = defineStore('update', {
     currentVersion: packageVersion,
     autoCheck: false,
     checking: false,
-    openingQuark: false,
-    quarkError: null as string | null,
     checked: false,
     installing: false,
     progress: 0,
@@ -35,70 +37,58 @@ export const useUpdateStore = defineStore('update', {
   }),
   getters: {
     hasUpdate: (state) => Boolean(state.availableVersion),
-    sourceOptions(state): { label: string; value: UpdateSource; disabled?: boolean }[] {
-      const options: { label: string; value: UpdateSource; disabled?: boolean }[] = [{ label: 'GitHub 下载', value: 'github' }]
-      const github = state.distribution?.sources.find(s => s.kind === 'github')?.delivery.url
+    sourceOptions(state) {
+      const options: { label: string; value: UpdateSource }[] = [{ label: 'GitHub 下载', value: 'github' }]
+      const sources = state.distribution?.sources ?? []
+      const github = sources.find(s => s.kind === 'github')?.delivery.url
       if (github) {
-        for (const source of state.distribution!.sources) {
+        for (const source of sources) {
           const template = mirrorTemplate(source, github)
           if (template) options.push({ label: source.label, value: `official:${template}` })
         }
       }
-      if (state.source.startsWith('official:') && !options.some(option => option.value === state.source)) {
-        options.push({ label: '所选加速源（当前未提供）', value: state.source, disabled: true })
-      }
-      if (state.source === 'quark' || state.distribution?.sources.some(s => s.kind === 'cloud_drive' && s.delivery.url?.startsWith('https://pan.quark.cn/'))) {
-        options.push({ label: '夸克手动下载', value: 'quark' })
-      }
       options.push({ label: '自定义加速', value: 'mirror' })
       return options
     },
+    selectedSource(): UpdateSource | undefined {
+      return this.sourceOptions.find(option => option.value === this.source)?.value
+    },
   },
   actions: {
+    clearUpdate() {
+      this.packageUrl = null
+      this.manualDownloadUrl = null
+      this.downloadMirror = undefined
+      this.availableVersion = null
+      this.notes = null
+      this.checked = false
+      this.error = null
+      this.warning = null
+    },
     async loadSources() {
-      if (this.loadingSources || this.checking) return
+      if (this.loadingSources || this.checking || this.installing) return
       this.loadingSources = true
       this.sourcesError = null
       try {
         this.distribution = await distributionUpdate()
+        if (!this.selectedSource) this.clearUpdate()
       } catch (error) {
         this.sourcesError = error instanceof Error ? error.message : String(error)
       } finally {
         this.loadingSources = false
       }
     },
-    async openQuark() {
-      if (this.openingQuark) return
-      this.openingQuark = true
-      this.quarkError = null
-      try {
-        const site = await distributionUpdate()
-        const url = site.sources.find(s => s.kind === 'cloud_drive' && s.delivery.url?.startsWith('https://pan.quark.cn/'))?.delivery.url
-        if (!url) throw new Error('当前平台尚未提供夸克下载，请选择其他来源。')
-        await openUpdateDownload(url)
-      } catch (error) {
-        this.quarkError = error instanceof Error ? error.message : String(error)
-      } finally {
-        this.openingQuark = false
-      }
-    },
     setSource(source: UpdateSource, customMirror?: string) {
       if (this.checking || this.installing) return
       this.source = source
       this.customMirror = (customMirror ?? this.customMirror).trim()
-      this.packageUrl = null
-      this.manualDownloadUrl = null
-      this.downloadMirror = undefined
-      this.availableVersion = null
-      this.checked = false
-      this.error = null
-      this.warning = null
+      this.clearUpdate()
       try { localStorage.setItem('bdl.update-source', JSON.stringify({ source, customMirror: this.customMirror })) } catch { /* Storage may be unavailable. */ }
     },
     async initialize(supported = true, android = false) {
       try {
         const saved = JSON.parse(localStorage.getItem('bdl.update-source') ?? '{}')
-        if (typeof saved.source === 'string' && (['github', 'mirror', 'quark'].includes(saved.source) || saved.source.startsWith('official:'))) this.source = saved.source as UpdateSource
+        if (typeof saved.source === 'string') this.source = isUpdateSource(saved.source) ? saved.source : undefined
         if (typeof saved.customMirror === 'string') this.customMirror = saved.customMirror
       } catch { /* Ignore invalid preferences. */ }
       this.android = android
@@ -123,17 +113,13 @@ export const useUpdateStore = defineStore('update', {
       if (!this.supported) return
       if (this.checking || this.installing) return
       this.checking = true
-      this.error = null
-      this.warning = null
-      this.checked = false
-      this.packageUrl = null
-      this.manualDownloadUrl = null
-      this.downloadMirror = undefined
-      this.availableVersion = null
+      this.clearUpdate()
       try {
+        if (!this.source) throw new Error('原下载来源已停用，请重新选择下载来源。')
         const site = await distributionUpdate()
         this.distribution = site
         this.sourcesError = null
+        if (!this.selectedSource) throw new Error('软件站已不再提供所选加速源，请重新选择下载来源。')
         if (!newer(site.release.version, this.currentVersion)) {
           this.checked = true
           return
@@ -141,31 +127,21 @@ export const useUpdateStore = defineStore('update', {
         const github = site.sources.find(s => s.kind === 'github')?.delivery.url
         let template: string | undefined
         if (this.source.startsWith('official:')) {
-          const selected = this.source.slice('official:'.length)
-          if (!github || !site.sources.some(s => mirrorTemplate(s, github) === selected)) {
-            throw new Error('软件站已不再提供所选加速源，请重新选择更新来源。')
-          }
-          template = selected
+          template = this.source.slice('official:'.length)
         } else if (this.source === 'mirror') {
           template = this.customMirror
           if (!template) throw new Error('请填写自定义加速地址，或选择软件站提供的更新来源。')
         }
-        if (this.source === 'quark') {
-          const quark = site.sources.find(s => s.kind === 'cloud_drive' && s.delivery.url?.startsWith('https://pan.quark.cn/s/'))
-          if (!quark?.delivery.url) throw new Error('当前平台尚未提供夸克下载，请选择其他来源。')
-          this.manualDownloadUrl = quark.delivery.url
-        } else {
-          const { version, fileName } = site.release
-          if (!github || !fileName || github !== `https://github.com/Yuelioi/bdl/releases/download/v${version}/${encodeURIComponent(fileName)}`) {
-            throw new Error('软件站尚未提供此版本的官方下载地址。')
-          }
-          if (this.android && fileName !== `BDL-v${version}-android-arm64.apk`) {
-            throw new Error('新版本的 Android 安装包尚未就绪，请稍后重试。')
-          }
-          this.packageUrl = template ? mirrorUrl(template, github) : github
-          if (template) this.downloadMirror = { template, officialUrl: github }
+        const { version, fileName } = site.release
+        if (!github || !fileName || github !== `https://github.com/Yuelioi/bdl/releases/download/v${version}/${encodeURIComponent(fileName)}`) {
+          throw new Error('软件站尚未提供此版本的官方下载地址。')
         }
-        this.availableVersion = site.release.version
+        if (this.android && fileName !== `BDL-v${version}-android-arm64.apk`) {
+          throw new Error('新版本的 Android 安装包尚未就绪，请稍后重试。')
+        }
+        this.packageUrl = template ? mirrorUrl(template, github) : github
+        if (template) this.downloadMirror = { template, officialUrl: github }
+        this.availableVersion = version
         this.notes = site.releaseNotes
         this.checked = true
       } catch (error) {
@@ -175,7 +151,7 @@ export const useUpdateStore = defineStore('update', {
       }
     },
     async install() {
-      if (!this.supported || this.installing || !this.availableVersion) return
+      if (!this.supported || this.installing || !this.availableVersion || !this.selectedSource) return
       this.installing = true
       this.error = null
       this.progress = 0

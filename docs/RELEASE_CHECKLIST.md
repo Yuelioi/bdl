@@ -27,10 +27,10 @@
 
 ## Windows 部署与软件站同步
 
-收到 BDL 部署请求时，等本次 GitHub 正式 Release 公开，在 Windows 发布机运行 `python scripts/sync-software-site.py --tag vX.Y.Z --apply`。将 `vX.Y.Z` 换成本次部署标签。脚本核对标签与 GitHub 最新正式版一致，完成后报告软件站和夸克的同步结果。
+收到 BDL 部署请求时，等本次 GitHub 正式 Release 公开，在 Windows 发布机运行 `python scripts/sync-software-site.py --tag vX.Y.Z --apply`。将 `vX.Y.Z` 换成本次部署标签。脚本核对标签与 GitHub 最新正式版一致，完成后报告五个平台的托管和公开下载来源。
 
-- [ ] Windows 同步脚本先从 GitHub、GHFast、GH-Proxy 读取本次标签的 `latest.json` 和五个主安装包，逐个核对大小和 SHA-256。校验失败时，查看命令输出里的线路和文件；可运行 `python scripts/verify-release-channels.py vX.Y.Z` 单独复查。
-- [ ] 只读预检可省略 `--apply`。正式部署通过本机专用发布器及夸克官方 Skill 同步，再读回客户端使用的五个公开下载配置。已同步的版本会直接结束。
+- [ ] Windows 同步脚本按 `scripts/release_channels.py` 从 GitHub 和 GH-Proxy 读取本次标签的 `latest.json` 和五个主安装包，逐个核对大小和 SHA-256。可运行 `python scripts/verify-release-channels.py vX.Y.Z` 单独复查。
+- [ ] 只读预检省略 `--apply`。正式部署使用本机专用发布器的 `publish_packages` 上传安装包并保留站点人工资料。每个平台只提供本站托管、GitHub 和 GH-Proxy。核对五个公开下载配置的版本、文件名、大小、摘要、来源和更新说明。已同步的版本会直接结束。
 
 ## macOS distribution
 

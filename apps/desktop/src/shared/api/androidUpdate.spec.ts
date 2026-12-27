@@ -29,7 +29,7 @@ describe('Android release checks', () => {
   it('offers the site-selected APK through GitHub and both mirror formats', async () => {
     const update = useUpdateStore()
     const config = release()
-    const mirrors = [`https://gh-proxy.com/${url}`, `https://ghfast.top/${url.slice(8)}`]
+    const mirrors = [`https://gh-proxy.com/${url}`, `https://path-mirror.test/${url.slice(8)}`]
     for (const mirror of mirrors) {
       config.sources.push({ id: mirror, label: mirror, kind: 'external_link', delivery: {mode: 'file', url: mirror, authenticationRequired: false} })
     }

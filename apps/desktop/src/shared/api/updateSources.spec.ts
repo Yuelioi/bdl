@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
-import { mirrorTemplate, mirrorUrl, newer, openUpdateDownload } from './updateSources'
+import { distributionUpdate, mirrorTemplate, mirrorUrl, newer, openUpdateDownload } from './updateSources'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
 
@@ -31,7 +31,23 @@ describe('update transport', () => {
     const mirror = { template, officialUrl: official }
     await openUpdateDownload(url, mirror)
     expect(invoke).toHaveBeenLastCalledWith('update_open_download', { url, mirror })
-    await openUpdateDownload('https://pan.quark.cn/s/test')
-    expect(invoke).toHaveBeenLastCalledWith('update_open_download', { url: 'https://pan.quark.cn/s/test', mirror: undefined })
+    await openUpdateDownload(official)
+    expect(invoke).toHaveBeenLastCalledWith('update_open_download', { url: official, mirror: undefined })
+  })
+  it('only offers public file transports for app updates', async () => {
+    const file = { mode: 'file', url: official, authenticationRequired: false }
+    const github = { id: 'original', kind: 'github', label: 'GitHub', delivery: file }
+    const mirror = { id: 'proxy', kind: 'external_link', label: 'Proxy', delivery: { ...file, url: `https://proxy.test/${official}` } }
+    vi.mocked(invoke).mockResolvedValueOnce({
+      release: { version: '1.2.3', fileName: 'BDL.exe' },
+      releaseNotes: '',
+      sources: [
+        github, mirror, { ...github, kind: 'cloud_drive' }, { ...github, kind: 'hosted' },
+        { ...mirror, delivery: { ...file, mode: 'browser' } },
+        { ...mirror, delivery: { ...file, authenticationRequired: true } },
+        { ...mirror, delivery: { ...file, url: 'http://proxy.test' } },
+      ],
+    })
+    expect((await distributionUpdate()).sources).toEqual([github, mirror])
   })
 })
