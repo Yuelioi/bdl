@@ -1370,6 +1370,40 @@ fn parse_client_reuses_session_and_invalidates_after_account_change() {
 }
 
 #[test]
+fn imported_session_persists_only_login_fields_across_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state_with_tasks(dir.path(), Vec::new());
+    let store = state.session.secure_store.clone();
+    let header = "DedeUserID=42; SESSDATA=fixture==; bili_jct=fixture; buvid3=device";
+    let raw = format!(
+        "Cookie: settings={}; {header}; preference=local",
+        "x".repeat(4096)
+    );
+    let summary = state.import_cookie(&raw).unwrap();
+    assert_eq!(summary.mid.as_deref(), Some("42"));
+    assert_eq!(store.load_cookie().unwrap().as_deref(), Some(header));
+    assert_eq!(
+        state.account_credentials().unwrap().1.as_deref(),
+        Some(header)
+    );
+    drop(state);
+
+    let state =
+        AppState::new_with_secure_store(dir.path(), dir.path().join("downloads"), store.clone())
+            .unwrap();
+    assert_eq!(state.account().unwrap(), summary);
+    assert_eq!(
+        state.account_credentials().unwrap().1.as_deref(),
+        Some(header)
+    );
+    assert!(state.import_cookie("SESSDATA=missing-csrf").is_err());
+    assert_eq!(state.account().unwrap(), summary);
+    assert_eq!(store.load_cookie().unwrap().as_deref(), Some(header));
+    state.logout().unwrap();
+    assert!(store.load_cookie().unwrap().is_none());
+}
+
+#[test]
 fn failed_account_persistence_keeps_current_credentials_and_pending_qr() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state_with_tasks(dir.path(), Vec::new());

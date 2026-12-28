@@ -124,6 +124,49 @@ test('native browser context menu is suppressed', async ({ page }) => {
   expect(contextMenuAllowed).toBe(false);
 });
 
+test('Cookie login keeps the dialog open until the session is verified', async ({ page }) => {
+  await installTauriMock(page, 'light');
+  await page.addInitScript(() => {
+    const target = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
+    };
+    const invoke = target.__TAURI_INTERNALS__.invoke;
+    let attempts = 0;
+    target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === 'account_import_cookie') {
+        attempts += 1;
+        if (attempts === 1) {
+          const code = 'bdl.account.cookie_csrf_missing';
+          throw { code, problem: { code, traceId: 'c'.repeat(32) }, message: '账号操作失败' };
+        }
+        return { logged_in: true, mid: '42' };
+      }
+      if (command === 'account_verify' && attempts > 0) {
+        return attempts === 2 ? { logged_in: false, mid: null } : { logged_in: true, mid: '42', name: '测试登录' };
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('menuitem', { name: '登录' }).click();
+  const dialog = page.getByRole('dialog', { name: '登录' });
+  await dialog.getByText('Cookie', { exact: true }).click();
+  const input = dialog.getByRole('textbox');
+  const submit = dialog.getByRole('button', { name: '导入 Cookie' });
+
+  await input.fill('SESSDATA=fixture');
+  await submit.click();
+  await expect(dialog.getByText(/bili_jct/).filter({ visible: true })).toBeVisible();
+  await input.fill('Cookie: SESSDATA=expired; bili_jct=test');
+  await submit.click();
+  await expect(dialog.getByText(/重新登录/)).toBeVisible();
+  await input.fill('{"SESSDATA":"current","bili_jct":"test"}');
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: /测试登录/ })).toBeVisible();
+});
+
 test('refreshing QR login switches polling to the new session', async ({ page }) => {
   await installTauriMock(page, 'light');
   await page.goto('/');

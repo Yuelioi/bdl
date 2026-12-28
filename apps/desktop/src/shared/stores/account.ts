@@ -130,6 +130,11 @@ export const useAccountStore = defineStore('account', {
         if (generation !== this.sessionGeneration) return false
         this.profile = account
         await this.verify()
+        if (generation !== this.sessionGeneration) return false
+        if (!this.profile.logged_in) {
+          this.cookieError = '哔哩哔哩未确认登录。请在浏览器中重新登录后复制新的 Cookie，或改用扫码登录。'
+          return false
+        }
         return true
       } catch (error) {
         if (generation === this.sessionGeneration) this.cookieError = errorMessage(error)

@@ -153,13 +153,17 @@ impl CredentialBackend for KeyringCredentialBackend {
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn keyring_error(action: &str, error: keyring::Error) -> BdlError {
+    use bdl_core::public_error::ErrorCode;
+    let code = if matches!(error, keyring::Error::TooLong(..)) {
+        ErrorCode::AccountCredentialTooLong
+    } else {
+        ErrorCode::AccountCredentialStorage
+    };
     #[cfg(target_os = "linux")]
     let hint = "。请确认桌面会话的 Secret Service 凭据服务（例如 GNOME Keyring）已启动且已解锁。";
     #[cfg(not(target_os = "linux"))]
     let hint = "";
-    BdlError::Account {
-        message: format!("{action}失败：{error}{hint}"),
-    }
+    BdlError::classified(code, format!("{action}失败：{error}{hint}"))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]

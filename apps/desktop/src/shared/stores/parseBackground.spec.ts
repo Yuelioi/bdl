@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import { api, sourceTree } from './parse.fixture'
 import { useParseStore } from './parse'
 import { useSettingsStore } from './settings'
+import { problemMessage } from '../utils/publicError'
 
 const enqueued = (ids: string[], options: Partial<Awaited<ReturnType<typeof api.selectionEnqueueBatch>>> = {}) => ({
   created: [], skipped: ids.length, processed_part_ids: ids, failures: [], blocked: null, ...options,
@@ -161,7 +162,7 @@ describe('background parse and download', () => {
     api.selectionEnqueueBatch.mockImplementation(async (request) => {
       return enqueued(request.part_ids, {
         skipped: 2,
-        failures: [{ part_id: 'part:bad', error: { code: 'core_error', message: '缺少视频流' } }],
+        failures: [{ part_id: 'part:bad', title: 'bad', error: { code: 'core_error', message: '缺少视频流' } }],
       })
     })
     await parse.startBackgroundDownload(tree.source.id)
@@ -175,20 +176,84 @@ describe('background parse and download', () => {
     expect(parse.backgroundJob).toMatchObject({ status: 'completed', processed: 3, skipped: 3, failures: [] })
   })
 
+  it('shows the public error for a blocked batch and keeps its diagnostic only with the batch', async () => {
+    const parse = useParseStore()
+    const tree = sourceTree('source:blocked', '收藏夹')
+    parse.upsertSource(tree)
+    const blocked = {
+      problem: { code: 'bdl.parse.upstream_failed', traceId: 'a'.repeat(32) },
+      code: 'bilibili_api_error', message: '操作失败', detail: 'upstream failed; SESSDATA=fixture-cookie',
+    }
+    api.selectionEnqueueBatch.mockResolvedValueOnce(enqueued([], { blocked }))
+    await parse.startBackgroundDownload(tree.source.id)
+    expect(parse.backgroundJob).toMatchObject({ status: 'failed', error: problemMessage(blocked) })
+    expect(parse.backgroundJob?.detail).toContain(blocked.problem.traceId)
+    expect(parse.backgroundJob?.detail).toContain('upstream failed')
+    expect(parse.backgroundJob?.detail).not.toContain('fixture-cookie')
+    expect(parse.errorsBySource[tree.source.id]).toBeNull()
+    expect(parse.errorDetailsBySource[tree.source.id]).toBeNull()
+  })
+
+  it('keeps unavailable videos separate from pending work when a retry hits a restriction', async () => {
+    const parse = useParseStore()
+    const tree = sourceTree('favorite:batch', '收藏夹')
+    tree.source.kind = 'favorite'
+    const first = tree.groups[0].items[0]
+    tree.groups[0].items = ['before', 'hidden', 'private', 'after', 'blocked', 'last'].map(name => ({
+      ...first, id: `item:${name}`, parts: [{ ...first.parts[0], id: name, title: name }],
+    }))
+    parse.upsertSource(tree)
+    const error = {
+      problem: { code: 'bdl.parse.video_unavailable', traceId: 'e'.repeat(32) },
+      code: 'bdl.parse.video_unavailable', message: '操作失败', detail: 'code=62002; SESSDATA=fixture-secret',
+    }
+    const blocked = { code: 'bdl.source.rate_limited', message: 'HTTP 429' }
+    api.selectionEnqueueBatch.mockResolvedValueOnce(enqueued(['before', 'hidden', 'private', 'after'], {
+      skipped: 2, failures: [{ part_id: 'hidden', title: '旅行记录', error }, { part_id: 'private', title: '日出', error }], blocked,
+    }))
+    const attempted = () => api.selectionEnqueueBatch.mock.calls.flatMap(([request]) => request.part_ids)
+    await parse.startBackgroundDownload(tree.source.id)
+    expect(attempted()).toEqual(['before', 'hidden', 'private', 'after', 'blocked', 'last'])
+    expect(api.selectionEnqueueBatch).toHaveBeenCalledTimes(1)
+    expect(parse.backgroundJob).toMatchObject({ status: 'failed', processed: 4, skipped: 2, blockedTitle: 'blocked' })
+    expect(parse.backgroundJob?.failures[0].message).toBe(problemMessage(error))
+    expect(parse.backgroundJob?.failures[0].title).toBe('旅行记录')
+    expect(parse.backgroundJob?.failures[0].detail).not.toContain('fixture-secret')
+    api.selectionEnqueueBatch.mockClear().mockResolvedValueOnce(enqueued([], { blocked }))
+    await parse.startBackgroundDownload(tree.source.id, true)
+    expect(attempted()).toEqual(['hidden', 'private'])
+    expect(parse.backgroundJob?.donePartIds).toEqual(['before', 'hidden', 'private', 'after'])
+    api.selectionEnqueueBatch.mockClear().mockImplementation(async request => enqueued(request.part_ids))
+    await parse.startBackgroundDownload(tree.source.id)
+    expect(attempted()).toEqual(['blocked', 'last'])
+    expect(parse.backgroundJob).toMatchObject({ status: 'completed', processed: 6, skipped: 4 })
+    api.selectionEnqueueBatch.mockClear()
+    await parse.startBackgroundDownload(tree.source.id, { partId: 'after' })
+    await parse.startBackgroundDownload(tree.source.id, { partId: 'private' })
+    expect(attempted()).toEqual(['private'])
+    expect(parse.backgroundJob).toMatchObject({ processed: 6, skipped: 5, failures: [{ partId: 'hidden' }] })
+    await parse.startBackgroundDownload(tree.source.id, true)
+    expect(attempted()).toEqual(['private', 'hidden'])
+    expect(parse.backgroundJob).toMatchObject({ status: 'completed', processed: 6, skipped: 6, failures: [] })
+  })
+
   it.each(['源站限制了请求，至少暂停60秒。HTTP 429', '登录状态可能已失效，请重新登录后重试。'])('stops on %s and resumes without replaying successful parts', async (message) => {
     const parse = useParseStore()
     const tree = sourceTree('source:restricted', '收藏夹')
     const first = tree.groups[0].items[0]
-    tree.groups[0].items = ['first', 'blocked', 'last'].map((name, index) => ({ ...first, id: `item:${name}`, parts: [{ ...first.parts[0], id: `part:${name}`, cid: index + 1 }] }))
+    tree.groups[0].items = ['first', 'blocked', 'last'].map((name, index) => ({
+      ...first, id: `item:${name}`, parts: [{ ...first.parts[0], id: `part:${name}`, title: name, cid: index + 1 }],
+    }))
     parse.upsertSource(tree)
     api.selectionEnqueueBatch.mockResolvedValueOnce(enqueued(['part:first'], { blocked: { code: 'login_required', message } }))
     await parse.startBackgroundDownload(tree.source.id)
-    expect(parse.backgroundJob).toMatchObject({ status: 'failed', processed: 1, failures: [] })
+    expect(parse.backgroundJob).toMatchObject({ status: 'failed', processed: 1, failures: [], error: message, blockedTitle: 'blocked' })
     expect(api.selectionEnqueueBatch).toHaveBeenCalledTimes(1)
     api.selectionEnqueueBatch.mockClear().mockImplementation(async request => enqueued(request.part_ids))
     await parse.startBackgroundDownload(tree.source.id)
     expect(api.selectionEnqueueBatch.mock.calls.map(([r]) => r.part_ids)).toEqual([['part:blocked', 'part:last']])
     expect(parse.backgroundJob).toMatchObject({ status: 'completed', processed: 3 })
+    expect(parse.backgroundJob?.blockedTitle).toBeUndefined()
   })
 
   it('keeps hydrated multi-part IDs in its checkpoint when resuming', async () => {
@@ -220,7 +285,7 @@ describe('background parse and download', () => {
     parse.upsertSource(tree)
     api.selectionEnqueueBatch.mockResolvedValueOnce(enqueued(['part:source:retry-paused'], {
       skipped: 0,
-      failures: [{ part_id: 'part:source:retry-paused', error: { code: 'core_error', message: '缺少视频流' } }],
+      failures: [{ part_id: 'part:source:retry-paused', title: '待重试', error: { code: 'core_error', message: '缺少视频流' } }],
       blocked: { code: 'source_rate_limited', message: 'HTTP 429' },
     }))
     await parse.startBackgroundDownload(tree.source.id)
@@ -258,6 +323,30 @@ describe('background parse and download', () => {
     expect(parse.activeSource).toBeNull()
     expect(parse.backgroundJob).toBeNull()
     expect(parse.loadingBySource).toEqual({})
+  })
+
+  it('keeps a paging error with the background job and resumes from the last completed page', async () => {
+    const parse = useParseStore()
+    const first = sourceTree('source:background-pages', '收藏夹')
+    first.source.has_more = true
+    parse.upsertSource(first)
+    const id = first.source.id
+    const part = first.groups[0].items[0].parts[0]
+    api.parseLoadMore.mockRejectedValueOnce(new Error('HTTP 412'))
+    await parse.startBackgroundDownload(id)
+    expect(parse.backgroundJob).toMatchObject({ status: 'failed', processed: 1, donePartIds: [part.id] })
+    expect(parse.backgroundJob?.detail).toContain('HTTP 412')
+    expect(parse.errorsBySource[id]).toBeNull()
+    expect(parse.errorDetailsBySource[id]).toBeNull()
+
+    const next = structuredClone(first)
+    next.source.has_more = false
+    next.groups[0].items[0].parts.push({ ...part, id: 'part:next' })
+    api.parseLoadMore.mockResolvedValueOnce(next)
+    await parse.startBackgroundDownload(id)
+    expect(api.selectionEnqueueBatch.mock.calls.map(([request]) => request.part_ids)).toEqual([[part.id], ['part:next']])
+    expect(parse.backgroundJob).toMatchObject({ status: 'completed', processed: 2, error: null })
+    expect(parse.backgroundJob?.detail).toBeUndefined()
   })
 
   it('retains completed pages and stops on a pagination error', async () => {

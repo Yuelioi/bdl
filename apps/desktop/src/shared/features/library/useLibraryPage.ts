@@ -2,7 +2,8 @@ import type { RunDownloadOptions } from '../parse/runDownloadOptions';
 import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue';
 import type { LibraryBrowseItem, LibraryContentSource, LibraryCategory, NormalizedSourceTree } from '../../api/dto';
 import { useVideoNavigation } from '../parse/useVideoNavigation';
-import { parseCreateSource, type ParseCancelReason } from '../../api/tauri';
+import { BdlCommandError, parseCreateSource, type ParseCancelReason } from '../../api/tauri';
+import { blocksPreparation, videoUnavailable } from '../../utils/preparationErrors';
 import { useAccountStore } from '../../stores/account';
 import { useLibraryStore } from '../../stores/library';
 import { taskRequest, useParseStore, type DetailLocation } from '../../stores/parse';
@@ -72,8 +73,9 @@ export function useLibraryPage(shortLabels: () => boolean) {
     try {
       const defaults = settings.saved;
       const failures: string[] = [];
+      let unavailable = 0;
       if (items.length > 1) libraryBatch.value = { total: items.length, processed: 0, paused: false };
-      for (const item of items) {
+      for (const [index, item] of items.entries()) {
         if (libraryBatch.value?.paused && epoch === selectionEpoch) await new Promise<void>(resolve => { wakeBatch = resolve; });
         if (epoch !== selectionEpoch) return;
         try {
@@ -95,11 +97,23 @@ export function useLibraryPage(shortLabels: () => boolean) {
         } catch (error) {
           if (epoch !== selectionEpoch) return;
           selectedVideos.value.set(item.media_id, item);
+          if (error instanceof BdlCommandError && error.problem && items.length > 1) {
+            if (blocksPreparation(error.problem.code)) {
+              for (const pending of items.slice(index + 1)) selectedVideos.value.set(pending.media_id, pending);
+              ui.pushToast(`${error.message} 已停止添加，未添加的视频已保留勾选。`, 'danger');
+              return;
+            }
+            if (error.problem.code === videoUnavailable) unavailable++;
+          }
           failures.push(error instanceof Error ? error.message : String(error));
         }
         if (libraryBatch.value) libraryBatch.value.processed++;
       }
-      if (failures.length) ui.pushToast(failures.length === 1 ? failures[0]! : `有 ${failures.length} 个视频添加失败，已保留勾选。`, 'danger');
+      if (unavailable && unavailable === failures.length) {
+        ui.pushToast(`已跳过 ${unavailable} 个不可见视频，已保留勾选。确认能播放后可重新下载所选视频。`, 'warning');
+      } else if (failures.length) {
+        ui.pushToast(failures.length === 1 ? failures[0]! : `有 ${failures.length} 个视频添加失败，已保留勾选。`, 'danger');
+      }
     } catch (error) { ui.pushToast(error instanceof Error ? error.message : String(error), 'danger'); }
     finally { libraryBatch.value = null; submitting.value = false; }
   };

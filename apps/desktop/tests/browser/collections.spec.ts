@@ -1,6 +1,54 @@
 import { expect, test } from '@playwright/test';
 import { installTauriMock, holdNextParsePage, confirmDownload } from './fixtures';
 
+test('watch later continues after an invisible video but retains the rest on a login failure', async ({ page }) => {
+  await installTauriMock(page, 'light', true, true);
+  await page.addInitScript(() => {
+    const target = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: { request?: { input: string } }) => Promise<unknown> };
+      lookups: string[];
+      retry: boolean;
+    };
+    target.lookups = [];
+    const invoke = target.__TAURI_INTERNALS__.invoke;
+    target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command !== 'parse_create_source') return invoke(command, args);
+      const input = args!.request!.input;
+      if (input.includes('watchlater')) {
+        return {
+          source: { id: 'watch_later:fixture', title: '稍后再看', kind: 'watch_later', input, loaded_count: 5, has_more: false },
+          groups: [{
+            id: 'watch', kind: 'watch_later', title: '稍后再看',
+            items: Array.from({ length: 5 }, (_, index) => ({
+              id: `item:${index}`, title: `待看 ${index}`, parts: [{ id: `part:${index}`, bvid: `BV1xx411c8m${index}` }],
+            })),
+          }],
+        };
+      }
+      const name = input.slice(-1);
+      target.lookups.push(name);
+      if (!target.retry && ['1', '3'].includes(name)) {
+        const code = name === '1' ? 'bdl.parse.video_unavailable' : 'bdl.account.login_required';
+        throw { problem: { code, traceId: 'b'.repeat(32) }, code, message: '操作失败' };
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^收藏/ }).click();
+  await page.getByRole('tab', { name: /^稍后再看/ }).click();
+  await page.getByRole('button', { name: '全部下载', exact: true }).click();
+  await confirmDownload(page);
+  await expect(page.getByRole('button', { name: '下载所选 (3)' })).toBeEnabled();
+  const lookups = () => page.evaluate(() => (window as unknown as { lookups: string[] }).lookups);
+  expect(await lookups()).toEqual(['0', '1', '2', '3']);
+  await page.evaluate(() => { Object.assign(window, { retry: true, lookups: [] }); });
+  await page.getByRole('button', { name: '下载所选 (3)' }).click();
+  await confirmDownload(page);
+  await expect.poll(lookups).toEqual(['1', '3', '4']);
+  await expect(page.getByRole('button', { name: '下载所选', exact: true })).toBeDisabled();
+});
+
 for (const device of ['desktop', 'android'] as const) {
   test(`issue10 watch later, card selection and clipboard on ${device}`, async ({ page }) => {
     await page.setViewportSize(device === 'desktop' ? { width: 1280, height: 850 } : { width: 390, height: 844 });

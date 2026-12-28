@@ -22,10 +22,13 @@ use crate::command_error::{CommandError, CommandResult};
 use crate::download_resolution::SelectionPreparation;
 use crate::parse_owned::PreparationContext;
 use crate::selection::{
-    BackgroundEnqueueFailure, BackgroundEnqueueResult, DuplicateTaskMatch,
-    SelectionCreateTasksRequest, SelectionCreateTasksResult,
+    BackgroundEnqueueResult, DuplicateTaskMatch, PreparationFailure, SelectionCreateTasksRequest,
+    SelectionCreateTasksResult,
 };
 use crate::state::{AppState, DuplicateTaskEnqueueResult};
+
+mod retry;
+use retry::{RetryPlan, register_retry};
 
 fn preparation_blocking_codes() -> &'static [ErrorCode] {
     static CODES: std::sync::OnceLock<Vec<ErrorCode>> = std::sync::OnceLock::new();
@@ -83,8 +86,26 @@ pub struct PreparationJob {
     pub created_task_ids: Option<Vec<String>>,
     pub skipped_existing: usize,
     pub duplicates: Vec<DuplicateTaskMatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<PreparationFailure>,
+    // This capability is derived from the live entry, never restored from disk.
+    #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub can_retry: bool,
     pub error: Option<CommandError>,
     pub created_at: String,
+}
+
+impl PreparationJob {
+    fn mark_failed(&mut self, error: CommandError, requested_parts: usize) {
+        // The resolver records the failing target. The full selection could
+        // displace the original error from a bounded diagnostic.
+        let context = format!(
+            "[stage=task_preparation] job_id={} origin={} source_id={} input={} requested_parts={requested_parts} processed={}/{}",
+            self.id, self.origin, self.source_id, self.input, self.processed, self.total
+        );
+        self.status = PreparationStatus::Failed;
+        self.error = Some(error.with_context(&context));
+    }
 }
 
 pub(crate) struct PreparationInput {
@@ -102,6 +123,14 @@ struct PendingPlan {
     tasks: Vec<DownloadTask>,
     strategy: bdl_core::naming::DuplicateNamingStrategy,
     account_revision: u64,
+    recovered: HashSet<String>,
+}
+
+// Failure removal is part of the queue transaction. If preparation is blocked
+// or a duplicate still needs confirmation, the old failure remains actionable.
+struct PreparationStep {
+    processed: usize,
+    recovered: HashSet<String>,
 }
 
 struct Entry {
@@ -109,6 +138,18 @@ struct Entry {
     token: FetchCancelToken,
     pause: watch::Sender<bool>,
     plan: Option<PendingPlan>,
+    retry: Option<Box<RetryPlan>>,
+}
+
+impl Entry {
+    fn can_retry(&self) -> bool {
+        self.retry.is_some()
+            && !self.job.failures.is_empty()
+            && matches!(
+                self.job.status,
+                PreparationStatus::Completed | PreparationStatus::Failed
+            )
+    }
 }
 
 pub(crate) struct PreparationRegistry {
@@ -164,6 +205,7 @@ impl PreparationRegistry {
                     token: FetchCancelToken::new(),
                     pause: watch::channel(false).0,
                     plan: None,
+                    retry: None,
                 },
             );
         }
@@ -258,21 +300,35 @@ pub(crate) fn build_input(
     })
 }
 
+pub(crate) struct PlannedSelection {
+    pub tasks: Vec<DownloadTask>,
+    pub skipped: usize,
+    pub unavailable: Vec<PreparationFailure>,
+}
+
+pub(crate) enum SelectionReport<'a, 'registry> {
+    Job(&'a mut PreparationTurn<'registry>),
+    Immediate(&'a mut Vec<PreparationFailure>),
+}
+
 pub(crate) async fn plan_input(
     state: &AppState,
-    input: PreparationInput,
+    input: &PreparationInput,
     progress: Option<&mut PreparationTurn<'_>>,
-) -> CommandResult<(Vec<DownloadTask>, usize, PreparationInput)> {
-    let (tasks, skipped) = plan_selection(
-        state,
-        input.tree.clone(),
-        &input.selected,
-        &input,
-        0,
-        progress,
-    )
-    .await?;
-    Ok((tasks, skipped, input))
+) -> CommandResult<PlannedSelection> {
+    let mut unavailable = Vec::new();
+    let report = match progress {
+        Some(turn) => Some(SelectionReport::Job(turn)),
+        None if input.selected.len() > 1 => Some(SelectionReport::Immediate(&mut unavailable)),
+        None => None,
+    };
+    let (tasks, skipped) =
+        plan_selection(state, input.tree.clone(), &input.selected, input, 0, report).await?;
+    Ok(PlannedSelection {
+        tasks,
+        skipped,
+        unavailable,
+    })
 }
 
 pub(crate) async fn plan_selection(
@@ -281,7 +337,7 @@ pub(crate) async fn plan_selection(
     selected: &[PartId],
     input: &PreparationInput,
     item_index_offset: usize,
-    progress: Option<&mut PreparationTurn<'_>>,
+    progress: Option<SelectionReport<'_, '_>>,
 ) -> BdlResult<(Vec<DownloadTask>, usize)> {
     let (selected, mode) = if tree.source.kind.prepares_list_parts() {
         (
@@ -428,15 +484,30 @@ pub(crate) async fn plan_background_batch(
                 }
             }
             Err(error) => {
-                let code = error.public_condition().code;
-                let blocked = preparation_blocking_codes().contains(&code);
-                let command_error = CommandError::from(error);
+                let blocked = preparation_blocking_codes().contains(&error.public_condition().code);
+                let command_error = crate::events::journal_runtime_error(
+                    state,
+                    "selection_enqueue_batch",
+                    CommandError::from(error).with_context(&format!(
+                        "[stage=enqueue_batch] operation_id={} part_id={part_id}",
+                        input.context.operation_id
+                    )),
+                )
+                .await;
                 if blocked {
                     result.blocked = Some(command_error);
                     break;
                 }
-                result.failures.push(BackgroundEnqueueFailure {
+                let title = selected
+                    .first()
+                    .and_then(|id| {
+                        let (_, _, item) = locations.get(id)?;
+                        item.parts.iter().find(|part| part.id == *id)
+                    })
+                    .map_or(part_id.as_str(), |part| part.title.as_str());
+                result.failures.push(PreparationFailure {
                     part_id: part_id.clone(),
+                    title: bdl_core::account::redact_sensitive(title),
                     error: command_error,
                 });
             }
@@ -558,6 +629,7 @@ fn selection_result(
 ) -> SelectionCreateTasksResult {
     SelectionCreateTasksResult {
         created: outcome.inserted,
+        unavailable: Vec::new(),
         skipped_existing: skipped + outcome.skipped_existing,
         duplicates: outcome
             .duplicates
@@ -584,9 +656,9 @@ fn commit_prepared_job(
     skipped: usize,
     policy: DuplicateTaskPolicy,
     strategy: DuplicateNamingStrategy,
-    processed: Option<usize>,
+    step: &PreparationStep,
 ) -> CommandResult<SelectionCreateTasksResult> {
-    let processed = processed.unwrap_or(job.total);
+    let processed = step.processed;
     let confirming = job.status == PreparationStatus::AwaitingConfirmation;
     let previous_skipped = job.skipped_existing;
     let skipped_total = |outcome: &DuplicateTaskEnqueueResult| {
@@ -600,6 +672,11 @@ fn commit_prepared_job(
             }
     };
     let apply = |updated: &mut PreparationJob, outcome: &DuplicateTaskEnqueueResult| {
+        if !outcome.requires_confirmation && !step.recovered.is_empty() {
+            updated
+                .failures
+                .retain(|failure| !step.recovered.contains(&failure.part_id));
+        }
         updated.created += outcome.inserted.len();
         updated
             .created_task_ids
@@ -624,7 +701,7 @@ fn commit_prepared_job(
         updated.error = None;
     };
     let outcome = state.enqueue_prepared_tasks(tasks, policy, strategy, &job.id, |outcome| {
-        if processed < job.total {
+        if processed < job.total && step.recovered.is_empty() {
             return Ok(PreparationWrite::Batch {
                 processed,
                 skipped_existing: skipped_total(outcome),
@@ -697,6 +774,8 @@ pub(crate) fn register(
         created_task_ids: None,
         skipped_existing: 0,
         duplicates: vec![],
+        failures: vec![],
+        can_retry: false,
         error: None,
         created_at: Utc::now().to_rfc3339(),
     };
@@ -707,8 +786,29 @@ fn register_job(
     state: &AppState,
     job: PreparationJob,
 ) -> CommandResult<(PreparationJob, FetchCancelToken)> {
-    let id = &job.id;
     let token = FetchCancelToken::new();
+    register_attempt(state, &job.id, |entries| {
+        persist(state, &job)?;
+        entries.insert(
+            job.id.clone(),
+            Entry {
+                job: job.clone(),
+                token: token.clone(),
+                pause: watch::channel(false).0,
+                plan: None,
+                retry: None,
+            },
+        );
+        Ok(())
+    })?;
+    Ok((job, token))
+}
+
+fn register_attempt<T>(
+    state: &AppState,
+    lease: &str,
+    register: impl FnOnce(&mut HashMap<String, Entry>) -> CommandResult<T>,
+) -> CommandResult<T> {
     let _registration = state
         .preparations
         .registration
@@ -730,24 +830,14 @@ fn register_job(
         }
     }
     let execution = state.task_execution();
-    execution.set_preparation_active(id, true)?;
-    if let Err(error) = persist(state, &job) {
-        let mut error = CommandError::from(error);
-        if let Err(release) = execution.set_preparation_active(id, false) {
+    execution.set_preparation_active(lease, true)?;
+    let result = register(&mut state.preparations.entries.lock().unwrap());
+    result.map_err(|mut error| {
+        if let Err(release) = execution.set_preparation_active(lease, false) {
             error = error.with_context(&format!("[stage=release_preparation] {release}"));
         }
-        return Err(error);
-    }
-    state.preparations.entries.lock().unwrap().insert(
-        id.clone(),
-        Entry {
-            job: job.clone(),
-            token: token.clone(),
-            pause: watch::channel(false).0,
-            plan: None,
-        },
-    );
-    Ok((job, token))
+        error
+    })
 }
 
 #[tauri::command]
@@ -761,12 +851,18 @@ pub async fn selection_submit_tasks(
     let id = uuid::Uuid::new_v4().to_string();
     let input = build_input(&state, request, snapshot, id.clone())?;
     let (job, token) = register(&state, &input, origin)?;
-    let selected_ids = input
-        .selected
-        .iter()
-        .map(|id| id.0.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
+    spawn_preparation(app, input, token, id);
+    Ok(job)
+}
+
+fn spawn_preparation(
+    app: AppHandle,
+    input: PreparationInput,
+    token: FetchCancelToken,
+    lease: String,
+) {
+    let id = input.context.operation_id.clone();
+    let requested_parts = input.selected.len();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let handle = &app;
@@ -775,28 +871,12 @@ pub async fn selection_submit_tasks(
             publish(handle, shared, &outcome).await;
         })
         .await;
-        if let Err(error) = result {
-            let report = {
-                let mut entries = state.preparations.entries.lock().unwrap();
-                if let Some(entry) = entries.get_mut(&id) {
-                    if entry.job.status != PreparationStatus::Cancelled {
-                        entry.job.status = PreparationStatus::Failed;
-                        entry.job.error = Some(error.with_context(&format!("[stage=task_preparation] job_id={id} origin={} source_id={} input={} requested_part_ids=[{selected_ids}] processed={}/{}", entry.job.origin, entry.job.source_id, entry.job.input, entry.job.processed, entry.job.total)));
-                    }
-                    entry.plan = None;
-                    if entry.job.error.is_some() {
-                        save_failure(&state, &mut entry.job);
-                    }
-                    entry.job.error.clone()
-                } else {
-                    None
-                }
-            };
-            if let Some(error) = report {
-                crate::events::report_runtime_error(&app, &state, "task_preparation", error).await;
-            }
+        if let Err(error) = result
+            && let Some(error) = fail_attempt(&state, &id, error, requested_parts)
+        {
+            crate::events::report_runtime_error(&app, &state, "task_preparation", error).await;
         }
-        if let Err(error) = state.task_execution().set_preparation_active(&id, false) {
+        if let Err(error) = state.task_execution().set_preparation_active(&lease, false) {
             crate::events::report_runtime_error(
                 &app,
                 &state,
@@ -806,19 +886,106 @@ pub async fn selection_submit_tasks(
             .await;
         }
     });
-    Ok(job)
+}
+
+fn fail_attempt(
+    state: &AppState,
+    id: &str,
+    error: CommandError,
+    requested_parts: usize,
+) -> Option<CommandError> {
+    let mut entries = state.preparations.entries.lock().unwrap();
+    let entry = entries
+        .get_mut(id)
+        .filter(|entry| entry.job.status.active())?;
+    entry.job.mark_failed(error, requested_parts);
+    entry.plan = None;
+    save_failure(state, &mut entry.job);
+    entry.job.error.clone()
 }
 
 // A paused batch yields its slot between items while keeping the hydrated tree.
 pub(crate) struct PreparationTurn<'a> {
     checkpoint_every: usize,
+    batch: bool,
+    processed_before: usize,
+    retrying: bool,
+    recovered: HashSet<String>,
     registry: &'a PreparationRegistry,
     id: &'a str,
     pause: watch::Receiver<bool>,
     permit: Option<SemaphorePermit<'a>>,
 }
 
+impl SelectionReport<'_, '_> {
+    pub(crate) async fn record_unavailable(
+        &mut self,
+        state: &AppState,
+        tree: &NormalizedSourceTree,
+        part_id: &PartId,
+        error: BdlError,
+    ) -> BdlResult<()> {
+        // A generic upstream failure can be account-wide. Only a definitive
+        // video-view response is safe to remove from a submitted list.
+        if error.public_condition().code != ErrorCode::ParseVideoUnavailable
+            || matches!(self, Self::Job(turn) if !turn.batch)
+        {
+            return Err(error);
+        }
+        let title = crate::parse_session::find_part(tree, part_id)
+            .map_or(part_id.0.as_str(), |part| part.title.as_str());
+        let (command, error) = match self {
+            Self::Job(turn) => (
+                "task_preparation",
+                CommandError::from(error).with_context(&format!(
+                    "[stage=task_preparation] job_id={} part_id={}",
+                    turn.id, part_id.0
+                )),
+            ),
+            Self::Immediate(_) => ("selection_create_tasks", CommandError::from(error)),
+        };
+        let failure = PreparationFailure {
+            part_id: part_id.0.clone(),
+            title: bdl_core::account::redact_sensitive(title),
+            error: crate::events::journal_runtime_error(state, command, error).await,
+        };
+        match self {
+            Self::Job(turn) => turn.record_failure(failure).await,
+            Self::Immediate(failures) => {
+                failures.push(failure);
+                Ok(())
+            }
+        }
+    }
+}
+
 impl PreparationTurn<'_> {
+    fn step(&mut self, processed: usize) -> PreparationStep {
+        PreparationStep {
+            processed: self.processed_before + processed,
+            recovered: std::mem::take(&mut self.recovered),
+        }
+    }
+
+    async fn record_failure(&mut self, failure: PreparationFailure) -> BdlResult<()> {
+        self.recovered.remove(&failure.part_id);
+        self.with_entry(|entry| {
+            if entry.retry.is_some()
+                && let Some(previous) = entry
+                    .job
+                    .failures
+                    .iter_mut()
+                    .find(|prior| prior.part_id == failure.part_id)
+            {
+                *previous = failure;
+            } else {
+                entry.job.failures.push(failure);
+            }
+            Ok(())
+        })
+        .await
+    }
+
     pub(crate) async fn progress(
         &mut self,
         state: &AppState,
@@ -826,11 +993,14 @@ impl PreparationTurn<'_> {
         total: usize,
     ) -> BdlResult<()> {
         let checkpoint_every = self.checkpoint_every;
+        let starting = processed == 0;
+        let processed = self.processed_before + processed;
+        let total = self.processed_before + total;
         self.with_entry(|entry| {
             entry.job.status = PreparationStatus::Preparing;
             entry.job.processed = processed;
             entry.job.total = total.max(entry.job.total);
-            if processed == 0 || (processed < total && processed.is_multiple_of(checkpoint_every)) {
+            if starting || (processed < total && processed.is_multiple_of(checkpoint_every)) {
                 persist(state, &entry.job)?;
             }
             Ok(())
@@ -878,7 +1048,7 @@ fn commit_selection(
     input: &PreparationInput,
     tasks: Vec<DownloadTask>,
     skipped: usize,
-    processed: Option<usize>,
+    step: PreparationStep,
 ) -> CommandResult<SelectionCreateTasksResult> {
     let account_revision = input.context.account_revision;
     state.check_account_revision(account_revision)?;
@@ -890,7 +1060,7 @@ fn commit_selection(
         skipped,
         input.policy,
         strategy,
-        processed,
+        &step,
     )?;
     // Hold only videos that need a decision. Confirm them together after the last video.
     if result.requires_confirmation {
@@ -898,10 +1068,30 @@ fn commit_selection(
             tasks: Vec::new(),
             strategy,
             account_revision,
+            recovered: HashSet::new(),
         });
         plan.tasks.extend(tasks);
+        plan.recovered.extend(step.recovered);
+    }
+    if entry.job.processed == entry.job.total {
+        entry.retry = (!entry.job.failures.is_empty())
+            .then(|| Box::new(RetryPlan::capture(input, &entry.job.failures)));
     }
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn preparation_retry(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    job_id: String,
+    part_id: Option<String>,
+) -> CommandResult<PreparationJob> {
+    // A previous run may still be publishing the last queue update.
+    let lease = uuid::Uuid::new_v4().to_string();
+    let (job, input, token) = register_retry(&state, &job_id, part_id.as_deref(), &lease)?;
+    spawn_preparation(app, input, token, lease);
+    Ok(job)
 }
 
 pub(crate) async fn run<F: Future<Output = ()>>(
@@ -911,12 +1101,16 @@ pub(crate) async fn run<F: Future<Output = ()>>(
     publish_batch: impl Fn(SelectionCreateTasksResult) -> F,
 ) -> CommandResult<()> {
     let id = input.context.operation_id.clone();
-    let pause = {
+    let (pause, total, retrying) = {
         let entries = state.preparations.entries.lock().unwrap();
         let Some(entry) = entries.get(&id) else {
             return Ok(());
         };
-        entry.pause.subscribe()
+        (
+            entry.pause.subscribe(),
+            entry.job.total,
+            entry.retry.is_some(),
+        )
     };
     let checkpoint_every = input
         .tree
@@ -925,7 +1119,12 @@ pub(crate) async fn run<F: Future<Output = ()>>(
         .filter_map(|group| group.page.as_ref())
         .find(|page| page.page_size > 0)
         .map_or(20, |page| page.page_size as usize);
+    let processed_before = total.saturating_sub(input.selected.len());
     let mut turn = PreparationTurn {
+        batch: total > 1,
+        processed_before,
+        retrying,
+        recovered: HashSet::new(),
         registry: &state.preparations,
         id: &id,
         pause,
@@ -943,11 +1142,31 @@ pub(crate) async fn run<F: Future<Output = ()>>(
                     turn.with_entry(|_| Ok::<_, BdlError>(())).await?;
                 }
                 let (tasks, skipped) =
-                    plan_item(state, &input, &locations, std::slice::from_ref(id), 0).await?;
+                    match plan_item(state, &input, &locations, std::slice::from_ref(id), 0).await {
+                        Ok(planned) => {
+                            if turn.retrying {
+                                turn.recovered.insert(id.0.clone());
+                            }
+                            planned
+                        }
+                        Err(error) => {
+                            SelectionReport::Job(&mut turn)
+                                .record_unavailable(state, &input.tree, id, error)
+                                .await?;
+                            if index + 1 < input.selected.len() {
+                                turn.progress(state, index + 1, input.selected.len())
+                                    .await?;
+                                return Ok::<_, CommandError>(None);
+                            }
+                            (Vec::new(), 0)
+                        }
+                    };
+                let step = turn.step(index + 1);
                 turn.with_entry(|entry| {
-                    commit_selection(state, entry, &input, tasks, skipped, Some(index + 1))
+                    commit_selection(state, entry, &input, tasks, skipped, step)
                 })
                 .await
+                .map(Some)
             };
             let result = tokio::select! {
                 biased;
@@ -955,14 +1174,23 @@ pub(crate) async fn run<F: Future<Output = ()>>(
                 result = work => result?,
             };
             // Once committed, the queue must be notified even if the remaining preparation is stopped.
-            publish_batch(result).await;
+            if let Some(result) = result {
+                publish_batch(result).await;
+            }
         }
     } else {
         let work = async {
             turn.with_entry(|_| Ok::<_, BdlError>(())).await?;
-            let (tasks, skipped, input) = plan_input(state, input, Some(&mut turn)).await?;
-            turn.with_entry(|entry| commit_selection(state, entry, &input, tasks, skipped, None))
-                .await
+            if turn.retrying {
+                turn.recovered
+                    .extend(input.selected.iter().map(|id| id.0.clone()));
+            }
+            let planned = plan_input(state, &input, Some(&mut turn)).await?;
+            let step = turn.step(input.selected.len());
+            turn.with_entry(|entry| {
+                commit_selection(state, entry, &input, planned.tasks, planned.skipped, step)
+            })
+            .await
         };
         let result = tokio::select! {
             biased;
@@ -1027,7 +1255,15 @@ impl AppState {
         }
         let mut jobs = entries
             .values()
-            .map(|entry| entry.job.clone())
+            .map(|entry| {
+                let mut job = entry.job.clone();
+                job.can_retry = entry.can_retry();
+                if let Some(plan) = &entry.plan {
+                    job.failures
+                        .retain(|failure| !plan.recovered.contains(&failure.part_id));
+                }
+                job
+            })
             .collect::<Vec<_>>();
         jobs.sort_by(|left, right| right.created_at.cmp(&left.created_at));
         jobs
@@ -1043,6 +1279,7 @@ impl AppState {
             persist(self, &updated)?;
             entry.job = updated;
             entry.plan = None;
+            entry.retry = None;
             entry.token.cancel();
             self.cancel_parse(id, crate::parse_control::CancelReason::StopRequested);
         }
@@ -1050,10 +1287,11 @@ impl AppState {
     }
     pub(crate) fn cancel_account_preparations(&self) {
         let mut entries = self.preparations.entries.lock().unwrap();
-        for entry in entries
-            .values_mut()
-            .filter(|entry| entry.job.status.active())
-        {
+        for entry in entries.values_mut() {
+            entry.retry = None;
+            if !entry.job.status.active() {
+                continue;
+            }
             entry.token.cancel();
             self.cancel_parse(
                 &entry.job.id,
@@ -1114,6 +1352,10 @@ pub(crate) fn confirm_prepared(
         .into());
     }
     state.check_account_revision(plan.account_revision)?;
+    let step = PreparationStep {
+        processed: entry.job.total,
+        recovered: plan.recovered.clone(),
+    };
     let result = commit_prepared_job(
         state,
         &mut entry.job,
@@ -1121,9 +1363,12 @@ pub(crate) fn confirm_prepared(
         0,
         policy,
         plan.strategy,
-        None,
+        &step,
     )?;
     entry.plan = None;
+    if entry.job.failures.is_empty() {
+        entry.retry = None;
+    }
     Ok(result)
 }
 
@@ -1148,12 +1393,89 @@ pub fn preparation_dismiss(state: tauri::State<'_, AppState>, job_id: String) ->
 }
 
 #[cfg(test)]
-mod activity_tests {
+mod batch_tests;
+
+#[cfg(test)]
+mod tests {
     use super::*;
     use crate::task_execution::{
         NotificationPermissionState, TaskExecutionBackend, TaskExecutionBackendImpl,
     };
     use std::sync::{Arc, OnceLock, Weak};
+
+    fn queued_job() -> PreparationJob {
+        PreparationJob {
+            id: "job".into(),
+            source_id: "fixture".into(),
+            title: "fixture".into(),
+            input: String::new(),
+            origin: String::new(),
+            created_at: Utc::now().to_rfc3339(),
+            status: PreparationStatus::Queued,
+            processed: 0,
+            total: 1,
+            created: 0,
+            created_task_ids: None,
+            skipped_existing: 0,
+            duplicates: vec![],
+            failures: vec![],
+            can_retry: false,
+            error: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_video_keeps_its_cause_and_progress_after_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(bdl_core::storage::TaskStorage::open(dir.path().join("tasks.sqlite")).unwrap());
+        let open = || {
+            AppState::new_with_secure_store(
+                dir.path(),
+                dir.path().join("downloads"),
+                crate::secure_store::SecureStore::in_memory(),
+            )
+            .unwrap()
+        };
+        let mut job = PreparationJob {
+            origin: "library".into(),
+            processed: 2,
+            total: 5_000,
+            ..queued_job()
+        };
+        {
+            let state = open();
+            let operation = state.parse_control.begin(&job.id, "prepare_selection");
+            operation.target("part_id=blocked item=3/5000".into());
+            let error = operation
+                .run(async {
+                    Err::<(), _>(BdlError::classified(
+                        ErrorCode::ParseVideoUnavailable,
+                        "video view returned code=62002: 稿件不可见",
+                    ))
+                })
+                .await
+                .unwrap_err();
+            job.mark_failed(error.into(), 5_000);
+            save_failure(&state, &mut job);
+        }
+        let restored = open().preparation_jobs().pop().unwrap();
+        assert_eq!(restored.status, PreparationStatus::Failed);
+        assert_eq!(
+            (restored.processed, restored.total, restored.created),
+            (2, 5_000, 0)
+        );
+        assert_eq!(restored.error, job.error);
+        let error = restored.error.unwrap();
+        assert_eq!(
+            error.problem.unwrap().condition.code,
+            ErrorCode::ParseVideoUnavailable
+        );
+        let detail = error.detail.unwrap();
+        assert!(detail.contains("part_id=blocked"));
+        assert!(detail.contains("code=62002"));
+        assert!(detail.contains("requested_parts=5000"));
+        assert!(detail.contains("processed=2/5000"));
+    }
 
     struct Probe {
         state: Arc<OnceLock<Weak<AppState>>>,
@@ -1203,23 +1525,7 @@ mod activity_tests {
             .unwrap(),
         );
         shared.set(Arc::downgrade(&state)).unwrap();
-        let job = PreparationJob {
-            id: "job".into(),
-            source_id: "fixture".into(),
-            title: "fixture".into(),
-            input: String::new(),
-            origin: String::new(),
-            created_at: Utc::now().to_rfc3339(),
-            status: PreparationStatus::Queued,
-            processed: 0,
-            total: 1,
-            created: 0,
-            created_task_ids: None,
-            skipped_existing: 0,
-            duplicates: vec![],
-            error: None,
-        };
-        register_job(&state, job).unwrap();
+        register_job(&state, queued_job()).unwrap();
         assert!(!state.sync_download_activity().unwrap());
         state.register_task_cancel_token("download").unwrap();
         assert!(state.sync_download_activity().unwrap());

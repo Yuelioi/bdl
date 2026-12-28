@@ -4,6 +4,31 @@ import { useParseStore } from './parse'
 import { useSettingsStore } from './settings'
 
 describe('selection and download requests', () => {
+  it('reports inaccessible items separately from whole-source failures and existing tasks', async () => {
+    const parse = useParseStore()
+    useSettingsStore().loaded = true
+    const tree = sourceTree('favorite:direct', '收藏夹')
+    tree.source.kind = 'favorite'
+    const item = tree.groups[0].items[0]
+    tree.groups[0].items.push({ ...item, id: 'second', parts: [{ ...item.parts[0], id: 'hidden' }] })
+    parse.upsertSource(tree)
+    const error = {
+      code: 'bdl.parse.video_unavailable', problem: { code: 'bdl.parse.video_unavailable', traceId: 'b'.repeat(32) },
+      message: '操作失败', detail: 'code=62002; SESSDATA=fixture-secret',
+    }
+    api.selectionCreateTasks.mockResolvedValue({
+      created: [], skipped_existing: 1, duplicates: [], requires_confirmation: false,
+      unavailable: [{ part_id: 'hidden', title: '不可见视频', error }],
+    })
+    const result = await parse.createTasksForSelection(tree.source.id, {
+      partIdsBySource: { [tree.source.id]: [item.parts[0].id, 'hidden'] },
+    })
+    expect(result).toMatchObject({ failedSourceIds: [], skipped_existing: 1, unavailable: [{ part_id: 'hidden' }] })
+    expect(result?.failures).toMatchObject([{ stopBackground: false, detail: expect.stringContaining('62002') }])
+    expect(result?.failures[0].detail).not.toContain('fixture-secret')
+    expect(parse.notice?.tone).toBe('warning')
+  })
+
   it('aggregates duplicate confirmation across selected sources', async () => {
     const parse = useParseStore()
     const settings = useSettingsStore()

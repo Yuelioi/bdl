@@ -1,5 +1,5 @@
 import type { VideoSort } from '../features/parse/videoList'
-import preparationBlockingCodes from '../../../../../crates/bdl-tauri/src/preparation-blocking-codes.json'
+import { blocksPreparation } from '../utils/preparationErrors'
 import { problemMessage } from '../utils/publicError'
 import { defineStore } from 'pinia'
 import { markRaw, watch } from 'vue'
@@ -21,6 +21,7 @@ import type {
   SelectionSizeEstimate,
 } from '../api/dto'
 import {
+  BdlCommandError,
   parseCreateSource,
   parseLoadMore,
   parseLoadPage,
@@ -55,8 +56,9 @@ interface BackgroundParseJob {
   created: number
   skipped: number
   error: string | null
+  blockedTitle?: string
   detail?: string
-  failures: Array<{ partId: string; title: string; message: string; detail?: string }>
+  failures: Array<{ partId: string; title: string; message: string; detail?: string; code?: string }>
   donePartIds: string[]
   request?: SelectionCreateTasksRequest
 }
@@ -549,7 +551,7 @@ export const useParseStore = defineStore('parse', {
         }
       }
     },
-    async loadNextPage(sourceId: string): Promise<boolean> {
+    async loadNextPage(sourceId: string, owner: 'source' | 'background' = 'source'): Promise<boolean> {
       const current = this.sources[sourceId]
       if (!current?.source.has_more || this.loadingBySource[sourceId]) return false
       const epoch = this.sourceEpochById[sourceId]
@@ -574,6 +576,7 @@ export const useParseStore = defineStore('parse', {
         this.upsertSource(tree)
         return true
       } catch (error) {
+        if (owner === 'background') throw error
         if (this.sourceEpochById[sourceId] === epoch && !this.pacedParsingStopRequestedBySource[sourceId]) this.recordSourceFailure(sourceId, error)
         return false
       } finally {
@@ -636,17 +639,21 @@ export const useParseStore = defineStore('parse', {
         if (this.sourceEpochById[sourceId] === epoch) this.pacedParsingBySource[sourceId] = false
       }
     },
-    async startBackgroundDownload(sourceId: string, retryFailed = false, confirmedOptions?: CreateTaskOptions): Promise<void> {
+    async startBackgroundDownload(sourceId: string, retryFailed: boolean | { partId: string } = false, confirmedOptions?: CreateTaskOptions): Promise<void> {
       if (this.backgroundJob?.status === 'running' || this.pacedParsingBySource[sourceId] || this.loadingBySource[sourceId]) return
       const source = this.sources[sourceId]
       if (!source) return
       // Only continuation and explicit failure retries can reuse a checkpoint.
       const previous = !confirmedOptions && this.backgroundJob?.sourceId === sourceId &&
         (retryFailed || this.backgroundJob.status !== 'completed') ? this.backgroundJob : null
-      if (retryFailed && !previous?.failures.length) return
+      const retryIds = retryFailed ? previous?.failures
+        .filter(failure => retryFailed === true || failure.partId === retryFailed.partId)
+        .map(failure => failure.partId) : undefined
+      if (retryFailed && !retryIds?.length) return
       let job: BackgroundParseJob = previous ?? { sourceId, title: source.source.title, status: 'running', processed: 0, created: 0, skipped: 0, error: null, failures: [], donePartIds: [] }
       job.status = 'running'
       job.error = null
+      job.blockedTitle = undefined
       job.detail = undefined
       this.backgroundJob = job
       job = this.backgroundJob
@@ -655,8 +662,8 @@ export const useParseStore = defineStore('parse', {
       this.errorsBySource[sourceId] = null
       this.errorDetailsBySource[sourceId] = null
       const done = new Set(job.donePartIds)
-      const retryIds = retryFailed ? job.failures.map((failure) => failure.partId) : null
-      retryIds?.forEach((id) => done.delete(id))
+      const alreadyCreated = retryFailed ? job.created : 0
+      const alreadySkipped = retryFailed ? job.skipped : 0
       const epoch = this.sourceEpochById[sourceId]
       const owns = () => this.backgroundJob === job && this.sourceEpochById[sourceId] === epoch
       const stopped = () => !owns() || Boolean(this.pacedParsingStopRequestedBySource[sourceId])
@@ -678,7 +685,8 @@ export const useParseStore = defineStore('parse', {
           const latestPosition = !retryIds && byPost && tree.source.has_more && page
             ? page.page_number * batchSize
             : Infinity
-          const pending = (retryIds ?? [...parts.keys()]).filter(id =>
+          // A retry never rewinds normal progress, even if it is stopped before the first result.
+          const pending = retryIds ?? [...parts.keys()].filter(id =>
             !done.has(id) && (parts.get(id)?.item.nfo_metadata?.index ?? 0) <= latestPosition,
           )
           for (let start = 0; start < pending.length && !stopped();) {
@@ -723,16 +731,14 @@ export const useParseStore = defineStore('parse', {
             job.created += result.created.length
             job.skipped += result.skipped
             const processed = new Set(result.processed_part_ids)
-            const previousFailures = new Map(job.failures.map(failure => [failure.partId, failure]))
             const failed = new Set(result.failures.map(failure => failure.part_id))
             job.failures = job.failures.filter(failure => !processed.has(failure.partId))
-            for (const { part_id: partId, error } of result.failures) {
-              const title = parts.get(partId)?.part.title ?? previousFailures.get(partId)?.title ?? partId
-              job.failures.push({ partId, title, message: problemMessage(error), detail: commandDiagnostic(error, `来源: ${source.source.title}\n条目: ${title}`) })
+            for (const { part_id: partId, title, error } of result.failures) {
+              job.failures.push({ partId, title, code: error.problem?.code, message: problemMessage(error), detail: commandDiagnostic(error, `来源: ${source.source.title}\n条目: ${title}`) })
             }
             for (const id of processed) {
+              if (!done.has(id)) job.processed++
               done.add(id)
-              if (!previousFailures.has(id)) job.processed++
             }
             if (this.sources[sourceId] !== tree) {
               const expandedItems = new Set(result.processed_part_ids.filter(id => !failed.has(id)).map(id => parts.get(id)?.item.id))
@@ -740,16 +746,21 @@ export const useParseStore = defineStore('parse', {
                 if (expandedItems.has(item.id)) item.parts.filter(part => !parts.has(part.id)).forEach(part => done.add(part.id))
               }
             }
-            if (result.blocked) throw result.blocked
+            if (result.blocked) {
+              // plan_background_batch stops before recording the blocked part as processed.
+              const blockedId = ids[result.processed_part_ids.length]
+              job.blockedTitle = parts.get(blockedId)?.part.title
+              throw new BdlCommandError(result.blocked)
+            }
           }
           if (retryFailed || stopped() || !this.sources[sourceId]?.source.has_more) break
-          const progressed = await this.loadNextPage(sourceId)
-          if (!progressed && !stopped()) throw Object.assign(new Error(this.errorsBySource[sourceId] ?? '没有加载到更多内容，已停止添加'), { detail: this.errorDetailsBySource[sourceId] })
+          const progressed = await this.loadNextPage(sourceId, 'background')
+          if (!progressed && !stopped()) throw new Error('没有加载到更多内容，已停止添加')
         }
         const remaining = retryFailed && this.sources[sourceId] && (this.sources[sourceId].source.has_more || collectPartIds(this.sources[sourceId]).some((id) => !done.has(id)))
         if (owns()) {
           job.status = stopped() || remaining ? 'stopped' : 'completed'
-          if (job.status === 'completed' && !job.failures.length) useUiStore().notifyQueued(job.created, job.skipped)
+          if (job.status === 'completed' && !job.failures.length) useUiStore().notifyQueued(job.created - alreadyCreated, job.skipped - alreadySkipped)
         }
       } catch (error) {
         if (owns()) {
@@ -757,7 +768,6 @@ export const useParseStore = defineStore('parse', {
           job.error = stopped() ? null : errorMessage(error)
           job.detail = stopped() ? undefined : commandDiagnostic(error, `操作: 后台解析下载\n来源: ${source.source.title}`)
         }
-        if (!stopped()) this.recordSourceFailure(sourceId, error)
       } finally {
         if (owns()) {
           job.donePartIds = [...done]
@@ -1088,6 +1098,16 @@ export const useParseStore = defineStore('parse', {
             aggregate.created.push(...result.created)
             aggregate.duplicates.push(...result.duplicates)
             aggregate.skipped_existing += result.skipped_existing
+            if (result.unavailable?.length) {
+              aggregate.unavailable ??= []
+              aggregate.unavailable.push(...result.unavailable)
+              for (const failure of result.unavailable) {
+                aggregate.failures.push({
+                  sourceId, message: problemMessage(failure.error), stopBackground: false,
+                  detail: commandDiagnostic(failure.error, `操作: 创建下载任务\n来源: ${snapshot.source.title}\n条目: ${failure.title}`),
+                })
+              }
+            }
             if (result.requires_confirmation) {
               aggregate.requires_confirmation = true
               aggregate.pendingSourceIds.push(sourceId)
@@ -1106,7 +1126,13 @@ export const useParseStore = defineStore('parse', {
         if (options.silent) return aggregate
         const duplicateSuffix = aggregate.duplicates.length > 0 ? `，处理 ${aggregate.duplicates.length} 个重复项` : ''
         const skippedSuffix = aggregate.skipped_existing > 0 ? `，跳过 ${aggregate.skipped_existing} 个已有文件` : ''
-        if (aggregate.created.length > 0) {
+        if (aggregate.unavailable?.length) {
+          this.setNotice(
+            `已入队 ${aggregate.created.length} 个任务，已跳过 ${aggregate.unavailable.length} 个不可见视频${skippedSuffix}${duplicateSuffix}`,
+            'warning', aggregate.created.length ? '查看传输' : undefined,
+            aggregate.failures.map(failure => failure.detail).filter(Boolean).join('\n\n'),
+          )
+        } else if (aggregate.created.length > 0) {
           this.setNotice(
             `已创建 ${aggregate.created.length} 个任务${skippedSuffix}${duplicateSuffix}`,
             'success',
@@ -1333,7 +1359,7 @@ const shouldStopBackgroundParsing = (error: unknown): boolean => {
   if (error && typeof error === 'object' && 'problem' in error) {
     const problem = error.problem
     if (problem && typeof problem === 'object' && 'code' in problem && typeof problem.code === 'string') {
-      return preparationBlockingCodes.includes(problem.code)
+      return blocksPreparation(problem.code)
     }
   }
   const message = errorCause(error)

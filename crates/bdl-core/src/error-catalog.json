@@ -15,6 +15,26 @@
       "zh-CN": "请确认当前账号后重新准备任务。"
     }
   },
+  "bdl.account.cookie_csrf_missing": {
+    "message": {
+      "en": "The cookie has no usable bili_jct.",
+      "zh-CN": "Cookie 缺少有效的 bili_jct。"
+    },
+    "advice": {
+      "en": "Sign in to Bilibili in your browser, reload the page and copy the entire Cookie request header.",
+      "zh-CN": "请在浏览器中登录哔哩哔哩，刷新页面后重新复制完整的 Cookie 请求头。"
+    }
+  },
+  "bdl.account.cookie_format": {
+    "message": {
+      "en": "The cookie format is invalid.",
+      "zh-CN": "Cookie 格式有误。"
+    },
+    "advice": {
+      "en": "Paste only the Cookie request header, name=value pairs separated by semicolons or newlines, or a JSON object with string values.",
+      "zh-CN": "请只粘贴 Cookie 请求头、用分号或换行分隔的名称=值，或值为字符串的 JSON 对象。"
+    }
+  },
   "bdl.account.cookie_invalid": {
     "message": {
       "en": "The cookie has no usable SESSDATA.",
@@ -33,6 +53,26 @@
     "advice": {
       "en": "Set BDL_COOKIE or pass --cookie-file <path>.",
       "zh-CN": "请设置 BDL_COOKIE 或使用 --cookie-file <路径>。"
+    }
+  },
+  "bdl.account.credential_storage": {
+    "message": {
+      "en": "The system credential store is unavailable.",
+      "zh-CN": "无法访问系统凭据存储。"
+    },
+    "advice": {
+      "en": "Check that the credential service is running and unlocked, then try again.",
+      "zh-CN": "请确认系统凭据服务已启动并解锁，然后重试。"
+    }
+  },
+  "bdl.account.credential_too_long": {
+    "message": {
+      "en": "The login fields exceed the system credential size limit.",
+      "zh-CN": "登录字段超过了系统凭据的长度限制。"
+    },
+    "advice": {
+      "en": "Check the separators between fields or sign in using the QR code.",
+      "zh-CN": "请检查各字段之间是否缺少分号或换行，也可以改用扫码登录。"
     }
   },
   "bdl.account.failed": {
@@ -599,6 +639,16 @@
     "message": {
       "en": "The Bilibili API request failed.",
       "zh-CN": "哔哩哔哩接口请求失败。"
+    }
+  },
+  "bdl.parse.video_unavailable": {
+    "message": {
+      "en": "Bilibili reports that this video is not visible.",
+      "zh-CN": "哔哩哔哩提示“稿件不可见”。"
+    },
+    "advice": {
+      "en": "Check whether you can play it with this account. Retry once it is available.",
+      "zh-CN": "请用当前账号在哔哩哔哩打开视频，确认能播放后再重试。"
     }
   },
   "bdl.platform": {

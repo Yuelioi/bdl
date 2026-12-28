@@ -399,9 +399,14 @@ test('pagination and background keep real causes from transport to controls', as
   await expect(page.locator('pre')).toContainText('HTTP 429');
   await downloadAll(page);
   const status = page.getByRole('region', { name: '后台添加下载' });
-  await status.getByText('错误详情', { exact: true }).click();
-  await expect(status.locator('pre')).toContainText('HTTP 429');
-  await expect(status.locator('pre')).not.toContainText('hidden-cookie');
+  await status.getByRole('button', { name: '查看详情' }).click();
+  const dialog = page.getByRole('dialog', { name: '添加下载任务' });
+  await dialog.getByText('错误详情', { exact: true }).click();
+  await expect(dialog.locator('pre')).toContainText('HTTP 429');
+  await expect(dialog.locator('pre')).not.toContainText('hidden-cookie');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('错误详情', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { attempts: number }).attempts)).toBe(1);
 });
 

@@ -76,7 +76,7 @@ const feedback = async () => {
       {{ guidance.label }}
     </UiButton>
     <details>
-      <summary>错误详情</summary>
+      <summary :class="mobile ? 'min-h-12 content-center' : 'min-h-6'">错误详情</summary>
       <pre>{{ detail }}</pre>
     </details>
     <div class="error-actions">

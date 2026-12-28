@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue';
 import { useUiStore } from '../shared/stores/ui';
-import BackgroundParseStatus from '../shared/ui/BackgroundParseStatus.vue';
 import PreparationStatus from '../shared/ui/PreparationStatus.vue';
 const { mobile = false } = defineProps<{ mobile?: boolean }>();
 const ui = useUiStore();
@@ -19,7 +18,6 @@ const pages = {
   <section class="main-region workspace-canvas" :data-page="ui.activeTab">
     <div class="workspace-status">
       <PreparationStatus :show-active="['parse', 'library', 'transfer'].includes(ui.activeTab)" />
-      <BackgroundParseStatus />
     </div>
     <Suspense>
       <Transition name="workspace" mode="out-in">

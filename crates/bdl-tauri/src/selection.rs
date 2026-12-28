@@ -77,6 +77,8 @@ pub struct SelectionCreateTasksResult {
     pub created: Vec<DownloadTask>,
     pub duplicates: Vec<DuplicateTaskMatch>,
     pub skipped_existing: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unavailable: Vec<PreparationFailure>,
     pub requires_confirmation: bool,
 }
 
@@ -86,13 +88,14 @@ pub struct BackgroundEnqueueResult {
     pub created: Vec<DownloadTask>,
     pub skipped: usize,
     pub processed_part_ids: Vec<String>,
-    pub failures: Vec<BackgroundEnqueueFailure>,
+    pub failures: Vec<PreparationFailure>,
     pub blocked: Option<CommandError>,
 }
 
-#[derive(Serialize)]
-pub struct BackgroundEnqueueFailure {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreparationFailure {
     pub part_id: String,
+    pub title: String,
     pub error: CommandError,
 }
 

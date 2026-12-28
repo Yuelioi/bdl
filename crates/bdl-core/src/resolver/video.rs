@@ -430,10 +430,14 @@ struct VideoViewResponse {
 impl VideoViewResponse {
     fn into_snapshot(self) -> BdlResult<VideoViewSnapshot> {
         if self.code != 0 {
-            return Err(BdlError::Bpi(format!(
-                "video view returned code={}: {}",
-                self.code, self.message
-            )));
+            let detail = format!("video view returned code={}: {}", self.code, self.message);
+            return Err(match self.code {
+                62002 => BdlError::classified(
+                    crate::public_error::ErrorCode::ParseVideoUnavailable,
+                    detail,
+                ),
+                _ => BdlError::Bpi(detail),
+            });
         }
 
         let data = self
@@ -882,6 +886,26 @@ fn non_empty(value: String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::VideoViewResponse;
+
+    #[test]
+    fn video_view_identifies_invisible_videos_by_response_code_only() {
+        for (code, message, expected) in [
+            (62002, "稿件不可见", "bdl.parse.video_unavailable"),
+            (62002, "", "bdl.parse.video_unavailable"),
+            (-1, "code=62002: 稿件不可见", "bdl.parse.upstream_failed"),
+        ] {
+            let error = VideoViewResponse {
+                code,
+                message: message.into(),
+                data: None,
+            }
+            .into_snapshot()
+            .unwrap_err();
+            assert_eq!(error.public_condition().code.as_str(), expected);
+            assert!(error.to_string().contains(&format!("code={code}")));
+            assert!(error.to_string().contains(message));
+        }
+    }
 
     #[test]
     fn media_preferences_request_all_supported_video_formats() {

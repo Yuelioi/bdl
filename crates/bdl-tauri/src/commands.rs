@@ -41,8 +41,8 @@ use crate::queue_worker::start as start_queue_worker;
 #[cfg(test)]
 use crate::selection::download_options_from_request;
 pub use crate::selection::{
-    BackgroundEnqueueFailure, BackgroundEnqueueResult, DuplicateTaskMatch,
-    SelectionCreateTasksRequest, SelectionCreateTasksResult, SelectionEstimateSizeRequest,
+    BackgroundEnqueueResult, DuplicateTaskMatch, PreparationFailure, SelectionCreateTasksRequest,
+    SelectionCreateTasksResult, SelectionEstimateSizeRequest,
 };
 use crate::selection::{
     estimate_download_options, parse_future_schedule, parse_speed_limit, preset_workflow,
@@ -186,7 +186,7 @@ pub struct ParseLoadAllRequest {
     pub limit: Option<usize>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Deserialize)]
 pub struct AccountImportCookieRequest {
     pub cookie: String,
 }
@@ -381,15 +381,16 @@ pub async fn selection_create_tasks(
         .task_execution()
         .set_preparation_active(&operation_id, true)?;
     let result = async {
-        let (tasks, skipped, input) = crate::preparation::plan_input(&state, input, None).await?;
+        let plan = crate::preparation::plan_input(&state, &input, None).await?;
         state.check_account_revision(input.context.account_revision)?;
-        let result = crate::preparation::commit(
+        let mut result = crate::preparation::commit(
             &state,
-            tasks,
-            skipped,
+            plan.tasks,
+            plan.skipped,
             input.policy,
             input.options.duplicate_naming_strategy,
         )?;
+        result.unavailable = plan.unavailable;
         crate::preparation::publish(&app, &state, &result).await;
         Ok(result)
     }
@@ -1365,7 +1366,15 @@ pub async fn diagnostic_report(
             .into_iter()
             .map(|mut job| {
                 job.input = bdl_core::account::redact_diagnostic(&job.input);
-                if let Some(error) = &mut job.error {
+                for failure in &mut job.failures {
+                    failure.title = bdl_core::account::redact_diagnostic(&failure.title);
+                    failure.part_id = bdl_core::account::redact_diagnostic(&failure.part_id);
+                }
+                for error in job
+                    .error
+                    .iter_mut()
+                    .chain(job.failures.iter_mut().map(|failure| &mut failure.error))
+                {
                     error.message = bdl_core::account::redact_diagnostic(&error.message);
                     error.detail = error
                         .detail

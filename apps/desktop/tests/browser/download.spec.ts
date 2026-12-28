@@ -2,6 +2,66 @@ import { expect, test } from '@playwright/test';
 import type { DownloadPreset } from '../../src/shared/api/dto';
 import { installTauriMock, confirmDownload, selectSettingsSection } from './fixtures';
 
+test('a partial favorite batch offers individual and remaining retries without resubmitting its successes', async ({ page }) => {
+  await installTauriMock(page, 'dark');
+  await page.addInitScript(() => {
+    const target = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+      retries: unknown[];
+    };
+    target.retries = [];
+    const invoke = target.__TAURI_INTERNALS__.invoke;
+    const failures = ['甲', '乙'].map((name, index) => ({
+      part_id: `part:${index}`, title: `不可见的视频${name}`,
+      error: {
+        problem: { code: 'bdl.parse.video_unavailable', traceId: String(index).repeat(32) },
+        code: 'bdl.parse.video_unavailable', message: '操作失败',
+        detail: `[stage=parse_resolve] item=${index + 2}/6 code=62002; SESSDATA=fixture-secret`,
+      },
+    }));
+    const job = {
+      id: 'batch', title: '示例收藏夹', origin: 'library', input: 'fixture', source_id: 'fixture',
+      status: 'completed', created: 3, skipped_existing: 1, processed: 6, total: 6, duplicates: [],
+      created_at: new Date().toISOString(), failures, can_retry: true, error: null,
+    };
+    target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === 'preparation_list') return [structuredClone(job)];
+      if (command === 'preparation_retry') {
+        target.retries.push(args);
+        const acknowledgement = { ...job, status: 'queued', can_retry: false };
+        const pending = job.failures.filter(failure => args?.partId && args.partId !== failure.part_id);
+        job.created += job.failures.length - pending.length;
+        job.failures = pending;
+        return acknowledgement;
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto('/');
+  const status = page.getByRole('region', { name: '下载任务准备' });
+  await expect(status).toContainText('已入队 3 个任务');
+  await expect(status).toContainText('2 项不可见');
+  const details = status.getByRole('button', { name: '查看详情' });
+  await details.click();
+  const dialog = page.getByRole('dialog', { name: '添加下载任务' });
+  await dialog.getByRole('combobox', { name: '查看失败项' }).click();
+  await page.getByRole('option', { name: /不可见的视频乙/ }).click();
+  await dialog.getByText('错误详情', { exact: true }).click();
+  await expect(dialog.locator('pre')).toContainText('item=3/6');
+  await expect(dialog.locator('pre')).not.toContainText('fixture-secret');
+  await dialog.getByRole('button', { name: '重试此项' }).click();
+  await expect(status).toContainText('已入队 4 个任务');
+  await expect(status).toContainText('1 项不可见');
+  await details.click();
+  await expect(dialog).toContainText('不可见的视频甲');
+  await dialog.getByRole('button', { name: '重试失败项' }).click();
+  await expect(status).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as { retries: unknown[] }).retries)).toEqual([
+    { jobId: 'batch', partId: 'part:1' }, { jobId: 'batch' },
+  ]);
+  await expect(page.getByRole('status').filter({ hasText: '已加入队列 1 项' })).toBeVisible();
+});
+
 test('confirmed defaults download and reuse startup environment health', async ({ page }) => {
   await installTauriMock(page, 'light');
   await page.addInitScript(() => {
@@ -121,6 +181,49 @@ test('confirmed defaults download and reuse startup environment health', async (
   await expect(page.getByRole('status').filter({ hasText: '已加入队列 1 项' })).toBeVisible();
   await page.getByRole('button', { name: '查看队列' }).click();
   await expect(page.getByRole('region', { name: '传输', exact: true })).toBeVisible();
+});
+
+test('a long list of duplicate tasks stays readable before confirming a batch', async ({ page }) => {
+  await installTauriMock(page, 'light');
+  await page.addInitScript(() => {
+    const target = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+      confirmed?: Record<string, unknown>;
+    };
+    const invoke = target.__TAURI_INTERNALS__.invoke;
+    const duplicates = Array.from({ length: 70 }, (_, index) => ({
+      title: `重复视频 ${index + 1}`,
+      proposed_task_id: `task-${index}`,
+    }));
+    target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === 'preparation_list') {
+        return target.confirmed ? [] : [{
+          id: 'batch', title: '收藏夹', status: 'awaiting_confirmation', duplicates,
+          processed: duplicates.length, total: duplicates.length, created: 0, skipped_existing: 0,
+        }];
+      }
+      if (command === 'preparation_confirm') {
+        target.confirmed = args;
+        return;
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto('/');
+  const region = page.getByRole('region', { name: '下载任务准备' });
+  await region.getByRole('button', { name: '查看详情' }).click();
+  const dialog = page.getByRole('dialog', { name: '添加下载任务' });
+  const items = dialog.getByRole('list', { name: '重复任务' });
+  await expect(items.getByText('重复视频 1', { exact: true })).toBeVisible();
+  const last = items.getByText('重复视频 70', { exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeVisible();
+  await dialog.getByRole('button', { name: '跳过重复项' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(region).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as { confirmed: unknown }).confirmed)).toMatchObject({
+    jobId: 'batch', policy: 'skip',
+  });
 });
 
 test('single video opens its Bilibili link and offers direct download', async ({ page }) => {

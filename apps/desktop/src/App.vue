@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { useAccountStore } from './shared/stores/account'
+import { usePreparationsStore } from './shared/stores/preparations'
 import { useQueueStore } from './shared/stores/queue'
 import { useParseStore } from './shared/stores/parse'
 import { useLibraryStore } from './shared/stores/library'
@@ -274,6 +275,8 @@ watch(
   [() => account.profile.mid, () => account.profile.logged_in],
   (_, [, wasLoggedIn]) => {
     library.clear()
+    const preparations = usePreparationsStore()
+    if (preparations.jobs.some(job => job.can_retry)) void preparations.load()
     const parse = useParseStore()
     parse.resetSourceCache()
     if (wasLoggedIn && parse.activeSource) void parse.clearWorkspace('account_changed')
@@ -283,7 +286,8 @@ watch(
 watch(
   () => account.profile.logged_in,
   (loggedIn) => {
-    if (loggedIn && loginDialogOpen.value) {
+    // Cookie imports still need to check the session with Bilibili.
+    if (loggedIn && !account.saving && loginDialogOpen.value) {
       loginDialogOpen.value = false
     }
   },
@@ -360,15 +364,16 @@ watch(
             label="B 站登录 Cookie"
             placeholder="粘贴从浏览器复制的内容"
             :error="account.cookieError || undefined"
+            :disabled="account.saving"
             :rows="4"
           />
-          <p class="text-(length:--font-12) text-muted">Cookie 包含你的 B 站账号登录凭证，请勿分享给他人。</p>
+          <p class="text-(length:--font-12) text-muted">可粘贴整行 Cookie，BDL 只保存登录所需字段。请勿分享原文或截图。</p>
           <details class="text-(length:--font-13)">
             <summary class="cursor-pointer py-1 font-medium">使用帮助</summary>
             <ol class="mt-2 list-decimal space-y-3 ps-5 leading-relaxed">
               <li>
                 <strong class="font-medium">必填字段</strong>
-                <p><code>SESSDATA</code> 和 <code>bili_jct</code> 都必须有值。其他字段可以保留。</p>
+                <p><code>SESSDATA</code> 和 <code>bili_jct</code> 都必须有值。建议复制完整的 Cookie，以保留收藏夹需要的账号信息。</p>
               </li>
               <li>
                 <strong class="font-medium">支持的格式</strong>

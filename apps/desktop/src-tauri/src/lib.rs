@@ -170,6 +170,7 @@ pub fn run() {
             bdl_tauri::preparation::preparation_cancel,
             bdl_tauri::preparation::preparation_set_paused,
             bdl_tauri::preparation::preparation_confirm,
+            bdl_tauri::preparation::preparation_retry,
             bdl_tauri::preparation::preparation_dismiss,
             bdl_tauri::commands::inspect_media_streams,
             bdl_tauri::commands::selection_estimate_size,

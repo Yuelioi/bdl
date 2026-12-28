@@ -1,5 +1,9 @@
 [
+  "bdl.account.cookie_csrf_missing",
+  "bdl.account.cookie_format",
   "bdl.account.cookie_invalid",
+  "bdl.account.credential_storage",
+  "bdl.account.credential_too_long",
   "bdl.account.failed",
   "bdl.account.login_required",
   "bdl.download.forbidden",

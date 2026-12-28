@@ -134,21 +134,29 @@ pub(crate) async fn record_runtime_error(
     )
 }
 
+// A batch already presents its own errors. Journal each cause without also
+// opening a separate notification for every inaccessible video.
+pub(crate) async fn journal_runtime_error(
+    state: &AppState,
+    command: &str,
+    error: CommandError,
+) -> CommandError {
+    match record_runtime_error(state, command, &error).await {
+        Ok(id) => error.with_context(&format!("operation_error_id={id} command={command}")),
+        Err(journal_error) => error.with_context(&format!(
+            "[stage=diagnostic_persist] 操作错误未能写入日志: {}",
+            bdl_core::account::redact_diagnostic(&journal_error.to_string()),
+        )),
+    }
+}
+
 pub(crate) async fn report_runtime_error(
     app: &AppHandle,
     state: &AppState,
     command: &str,
-    mut error: CommandError,
+    error: CommandError,
 ) {
-    match record_runtime_error(state, command, &error).await {
-        Ok(id) => error = error.with_context(&format!("operation_error_id={id} command={command}")),
-        Err(journal_error) => {
-            error = error.with_context(&format!(
-                "[stage=diagnostic_persist] 操作错误未能写入日志: {}",
-                bdl_core::account::redact_diagnostic(&journal_error.to_string()),
-            ))
-        }
-    }
+    let error = journal_runtime_error(state, command, error).await;
     if let Err(notify_error) = emit(
         app,
         OPERATION_ERROR,

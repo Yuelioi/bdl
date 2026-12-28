@@ -67,7 +67,6 @@ impl AccountSession {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 enum AccountCookieCache {
     Unloaded,
     Loaded(Option<String>),
@@ -91,7 +90,7 @@ impl AppState {
         let imported = ImportedCookie::parse(raw_cookie)?;
         let _resolver = VideoResolver::from_cookie(imported.as_header())?;
         let account = AccountSummary::from_imported_cookie(&imported);
-        self.replace_session(writer, account, Some(imported.as_header().to_owned()))
+        self.replace_session(writer, account, Some(imported.into_header()))
     }
 
     pub fn logout(&self) -> BdlResult<AccountSnapshot> {
@@ -191,7 +190,7 @@ impl AppState {
         let cookie = cookie.ok_or_else(|| BdlError::Account {
             message: "请先登录，再浏览账号内容。".to_owned(),
         })?;
-        let mid = ImportedCookie::parse(cookie.clone())?
+        let mid = ImportedCookie::parse(&cookie)?
             .dede_user_id()
             .and_then(|value| value.parse::<u64>().ok())
             .ok_or_else(|| BdlError::Account {
@@ -319,7 +318,7 @@ fn load_persisted_account_cookie(secure_store: &SecureStore) -> BdlResult<Option
     };
 
     match ImportedCookie::parse(&raw_cookie) {
-        Ok(_) => Ok(Some(raw_cookie)),
+        Ok(imported) => Ok(Some(imported.into_header())),
         Err(_) => {
             secure_store.clear_cookie()?;
             Ok(None)

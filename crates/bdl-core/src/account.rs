@@ -14,27 +14,50 @@ use qrcode::render::svg;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{BdlError, BdlResult};
+use crate::public_error::ErrorCode;
 
 const MAX_REDACTED_TEXT_CHARS: usize = 4000;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+// Only the authentication cookies used by bpi-rs belong in the saved session.
+// Browser preferences and tracking cookies can dwarf a Windows credential.
+const LOGIN_COOKIES: [&str; 5] = [
+    "DedeUserID",
+    "DedeUserID__ckMd5",
+    "SESSDATA",
+    "bili_jct",
+    "buvid3",
+];
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct ImportedCookie {
     raw: String,
-    pairs: BTreeMap<String, String>,
+    dede_user_id: Option<String>,
+}
+
+impl std::fmt::Debug for ImportedCookie {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportedCookie").finish_non_exhaustive()
+    }
 }
 
 impl ImportedCookie {
-    pub fn parse(raw: impl Into<String>) -> BdlResult<Self> {
-        let raw = raw.into();
-        let entries = parse_cookie_pairs(raw.trim())?;
-        let pairs = entries
-            .iter()
-            .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
-            .collect();
-        require_cookie(&pairs, "SESSDATA")?;
-        require_cookie(&pairs, "bili_jct")?;
-        let raw = format_cookie_pairs(&entries);
-        Ok(Self { raw, pairs })
+    pub fn parse(raw: impl AsRef<str>) -> BdlResult<Self> {
+        let pairs = parse_login_cookies(raw.as_ref().trim())?;
+        if !pairs.contains_key("SESSDATA") {
+            return Err(BdlError::classified(
+                ErrorCode::AccountCookieInvalid,
+                "Cookie 缺少有效的 SESSDATA。",
+            ));
+        }
+        if !pairs.contains_key("bili_jct") {
+            return Err(BdlError::classified(
+                ErrorCode::AccountCookieCsrfMissing,
+                "Cookie 缺少有效的 bili_jct。",
+            ));
+        }
+        let dede_user_id = pairs.get("DedeUserID").cloned();
+        let raw = format_cookie_pairs(&pairs.into_iter().collect::<Vec<_>>());
+        Ok(Self { raw, dede_user_id })
     }
 
     pub fn as_header(&self) -> &str {
@@ -42,7 +65,11 @@ impl ImportedCookie {
     }
 
     pub fn dede_user_id(&self) -> Option<&str> {
-        self.pairs.get("dedeuserid").map(String::as_str)
+        self.dede_user_id.as_deref()
+    }
+
+    pub fn into_header(self) -> String {
+        self.raw
     }
 }
 
@@ -596,47 +623,53 @@ fn cookie_header_from_pairs(pairs: &[(String, String)]) -> BdlResult<String> {
     Ok(format_cookie_pairs(pairs))
 }
 
-fn parse_cookie_pairs(raw: &str) -> BdlResult<Vec<(String, String)>> {
-    let invalid_format = || BdlError::Account {
-        message: "Cookie 格式有误。请粘贴名称=值（用分号或换行分隔），或值为字符串的 JSON 对象。"
-            .to_owned(),
+fn parse_login_cookies(raw: &str) -> BdlResult<BTreeMap<String, String>> {
+    let invalid_format =
+        || BdlError::classified(ErrorCode::AccountCookieFormat, "Cookie 格式有误。");
+    let mut login = BTreeMap::new();
+    let mut keep_login_field = |name: &str, value: Option<&str>| {
+        let Some(key) = LOGIN_COOKIES
+            .iter()
+            .find(|key| key.eq_ignore_ascii_case(name))
+        else {
+            return Ok(());
+        };
+        let value = value.ok_or_else(invalid_format)?;
+        if value.contains(';') || !value.bytes().all(|b| matches!(b, b' '..=b'~')) {
+            return Err(invalid_format());
+        }
+        // Match the resolver's last-value semantics, including a cleared field.
+        let value = value.trim();
+        if value.is_empty() {
+            login.remove(*key);
+        } else {
+            login.insert((*key).to_owned(), value.to_owned());
+        }
+        Ok(())
     };
-    let entries: Vec<(String, String)> = if raw.starts_with('{') {
-        serde_json::from_str::<BTreeMap<String, String>>(raw)
-            .map_err(|_| invalid_format())?
-            .into_iter()
-            .collect()
+    if raw.starts_with('{') {
+        let fields = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw)
+            .map_err(|_| invalid_format())?;
+        for (name, value) in fields {
+            keep_login_field(&name, value.as_str())?;
+        }
     } else {
         let header = raw
             .split_once(':')
             .filter(|(name, _)| name.eq_ignore_ascii_case("cookie"))
             .map_or(raw, |(_, value)| value);
-        parse_cookie_header(&header.lines().collect::<Vec<_>>().join("; "))
-            .map_err(|_| invalid_format())?
-    };
-    for (name, value) in &entries {
-        if reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err()
-            || value.contains(';')
-            || !value.bytes().all(|b| matches!(b, b' '..=b'~'))
-        {
-            return Err(invalid_format());
+        let pairs = parse_cookie_header(&header.lines().collect::<Vec<_>>().join("; "))
+            .map_err(|_| invalid_format())?;
+        for (name, value) in pairs {
+            if reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err()
+                || value.contains(['\r', '\n', '\0'])
+            {
+                return Err(invalid_format());
+            }
+            keep_login_field(&name, Some(&value))?;
         }
     }
-    Ok(entries)
-}
-
-fn require_cookie(pairs: &BTreeMap<String, String>, name: &str) -> BdlResult<()> {
-    let normalized = name.to_ascii_lowercase();
-    if pairs
-        .get(&normalized)
-        .is_some_and(|value| !value.is_empty())
-    {
-        return Ok(());
-    }
-
-    Err(BdlError::Account {
-        message: format!("Cookie 缺少 `{name}`，请重新导入完整登录 Cookie。"),
-    })
+    Ok(login)
 }
 
 fn redact_key_value(input: &str, key: &str) -> String {

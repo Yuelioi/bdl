@@ -392,7 +392,7 @@ fn tools() -> Value {
         },
         {
             "name": "bdl_download",
-            "description": "Queue selected part IDs from one bdl_parse page (pass the same input and page). Use the default download preset or a preset_id returned by bdl_presets. Uses BDL's configured folder.",
+            "description": "Queue selected part IDs from one bdl_parse page (pass the same input and page). Use the default download preset or a preset_id returned by bdl_presets. Uses BDL's configured folder. In a list batch, unavailable contains videos Bilibili reports as invisible. Retry only those part IDs after access is restored.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "properties": { "input": input, "part_ids": ids, "page": page, "preset_id": { "type": "string", "minLength": 1 } }, "required": ["input", "part_ids"]
@@ -629,7 +629,11 @@ async fn download(app: &AppHandle, args: &Value) -> Result<Value, String> {
     Ok(json!({
         "created": result.created.iter().map(TaskOverview::from).map(task_summary).collect::<Vec<_>>(),
         "existing": result.duplicates.into_iter().map(|task| json!({ "id": task.existing_task_id, "title": task.title, "status": task.existing_status })).collect::<Vec<_>>(),
-        "skipped_existing": result.skipped_existing
+        "skipped_existing": result.skipped_existing,
+        "unavailable": result.unavailable.into_iter().map(|failure| json!({
+            "part_id": failure.part_id, "title": failure.title,
+            "code": failure.error.code, "message": failure.error.message
+        })).collect::<Vec<_>>()
     }))
 }
 

@@ -57,7 +57,10 @@ export const sourceTree = (id: string, title: string): NormalizedSourceTree => (
   ],
 })
 
-vi.mock('../api/tauri', () => api)
+vi.mock('../api/tauri', async (importOriginal) => {
+  const { BdlCommandError } = await importOriginal<typeof import('../api/tauri')>()
+  return { ...api, BdlCommandError }
+})
 
 beforeEach(() => {
   setActivePinia(createPinia())

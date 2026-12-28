@@ -6,6 +6,7 @@ import { boundedDiagnostic } from '../utils/commandDiagnostic'
 
 import type {
   AccountSummary,
+  CommandErrorShape,
   OperationErrorRecord,
   AccountLibraryFolderKind,
   AccountLibraryPage,
@@ -34,6 +35,7 @@ import type {
   DownloadMediaMode,
   SettingsSnapshot,
   SelectionCreateTasksResult,
+  PreparationFailure,
   PreparationJob,
   SelectionSizeEstimate,
   StreamFormat,
@@ -42,12 +44,7 @@ import type {
   VideoCodecPreference,
 } from './dto'
 
-export interface CommandErrorShape {
-  problem?: PublicError | null
-  code: string
-  message: string
-  detail?: string
-}
+export type { CommandErrorShape } from './dto'
 
 export class BdlCommandError extends Error {
   readonly problem?: PublicError | null
@@ -186,7 +183,7 @@ interface BackgroundEnqueueResult {
   created: DownloadTask[]
   skipped: number
   processed_part_ids: string[]
-  failures: { part_id: string; error: CommandErrorShape }[]
+  failures: PreparationFailure[]
   blocked: CommandErrorShape | null
 }
 
@@ -200,6 +197,7 @@ export const preparationSetPaused = (jobId: string, paused: boolean) =>
   invokeCommand<void>('preparation_set_paused', { jobId, paused })
 export const preparationCancel = (jobId: string) => invokeCommand<void>('preparation_cancel', { jobId })
 export const preparationConfirm = (jobId: string, policy: DuplicateTaskPolicy) => invokeCommand<void>('preparation_confirm', { jobId, policy })
+export const preparationRetry = (jobId: string, partId?: string) => invokeCommand<PreparationJob>('preparation_retry', { jobId, partId })
 export const preparationDismiss = (jobId: string) => invokeCommand<void>('preparation_dismiss', { jobId })
 
 export const inspectMediaStreams = (snapshot: NormalizedSourceTree, partId: string, operationId: string) =>

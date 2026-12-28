@@ -48,6 +48,18 @@ describe('account profile after login', () => {
     expect(account.profile).toEqual(imported)
   })
 
+  it('does not accept an imported session that Bilibili reports as logged out', async () => {
+    const account = useAccountStore()
+    vi.mocked(accountVerify).mockResolvedValueOnce({ ...imported, logged_in: false, mid: null })
+    expect(await account.importCookie('SESSDATA=fixture; bili_jct=test')).toBe(false)
+    expect(account.profile.logged_in).toBe(false)
+    expect(account.cookieError).toBeTruthy()
+    expect(account.cookieError).not.toContain('fixture')
+    expect(await account.importCookie('SESSDATA=again; bili_jct=test')).toBe(true)
+    expect(account.cookieError).toBe('')
+    expect(account.profile).toEqual(verified)
+  })
+
   it('ignores a profile verification that finishes after logout', async () => {
     let finish!: (value: typeof verified) => void
     vi.mocked(accountVerify).mockImplementation(() => new Promise(resolve => { finish = resolve }))

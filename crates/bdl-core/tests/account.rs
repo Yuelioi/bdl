@@ -3,6 +3,7 @@ use bdl_core::account::{
     AccountLibraryFolderKind, AccountLibraryPage, AccountSummary, ImportedCookie, QrLoginStatus,
     redact_sensitive,
 };
+use bdl_core::public_error::ErrorCode;
 use bpi_rs::fav::info::{
     CollectedFolderItem, CollectedFolderUpper, CreatedFolderItem, CreatedFolderListData,
 };
@@ -28,6 +29,58 @@ fn imported_cookie_accepts_required_bilibili_login_cookies() -> BdlResult<()> {
 }
 
 #[test]
+fn browser_cookie_formats_keep_only_complete_login_fields() -> BdlResult<()> {
+    let padding = "x".repeat(4096);
+    let account =
+        "DedeUserID=42; DedeUserID__ckMd5=check; SESSDATA=a%2Fb==; bili_jct=csrf; buvid3=device";
+    let raw = format!("preference={padding}; {account}; not_SESSDATA=unrelated; other=theme");
+    for input in [
+        format!("Cookie: {raw}"),
+        raw.replace("; ", "\r\n"),
+        serde_json::json!({
+            "buvid3": "device", "SESSDATA": "a%2Fb==", "bili_jct": "csrf",
+            "DedeUserID": "42", "DedeUserID__ckMd5": "check", "preference": padding,
+            "other": "unrelated", "expires": 123, "metadata": {"secure": true}
+        })
+        .to_string(),
+    ] {
+        let parsed = ImportedCookie::parse(input)?;
+        assert_eq!(parsed.as_header(), account);
+        assert_eq!(parsed.dede_user_id(), Some("42"));
+        assert!(!format!("{parsed:?}").contains("a%2Fb"));
+        assert_eq!(ImportedCookie::parse(parsed.as_header())?, parsed);
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_cookie_matches_the_validated_values_and_rejects_cleared_fields() -> BdlResult<()> {
+    let parsed = ImportedCookie::parse(
+        "cookie: SESSDATA=old; sessdata=new==; BILI_JCT=csrf; Buvid3=; theme=dark",
+    )?;
+    assert_eq!(parsed.as_header(), "SESSDATA=new==; bili_jct=csrf");
+    for (sample, expected) in [
+        (
+            "SESSDATA=fixture; bili_jct=csrf; SESSDATA=",
+            ErrorCode::AccountCookieInvalid,
+        ),
+        (
+            r#"{"SESSDATA":"fixture","bili_jct":" "}"#,
+            ErrorCode::AccountCookieCsrfMissing,
+        ),
+        (
+            "SESSDATA=fixture; bili_jct=csrf\nAuthorization: not-cookie",
+            ErrorCode::AccountCookieFormat,
+        ),
+    ] {
+        let error = ImportedCookie::parse(sample).unwrap_err();
+        assert_eq!(error.public_condition().code, expected);
+        assert!(!error.to_string().contains("fixture"));
+    }
+    Ok(())
+}
+
+#[test]
 fn imported_cookie_rejects_missing_session_cookie() {
     let error =
         ImportedCookie::parse("DedeUserID=42; bili_jct=csrf-value").expect_err("missing SESSDATA");
@@ -43,6 +96,7 @@ fn imported_cookie_rejects_missing_csrf_cookie() {
     assert!(error.to_string().contains("bili_jct"));
     for raw in [
         r#"{"SESSDATA":"session","bili_jct":{}}"#,
+        r#"{"SESSDATA":"session","bili_jct":"csrf","buvid3":null}"#,
         r#"{"SESSDATA":"session; other=value","bili_jct":"csrf"}"#,
         r#"{"SESSDATA":"session\nother=value","bili_jct":"csrf"}"#,
         "SESSDATA=session; bili_jct=csrf\nAuthorization: Bearer private",

@@ -175,10 +175,24 @@ export interface DuplicateTaskMatch {
   existing_status: TaskStatus;
 }
 
+export interface CommandErrorShape {
+  problem?: PublicError | null;
+  code: string;
+  message: string;
+  detail?: string;
+}
+
+export interface PreparationFailure {
+  part_id: string;
+  title: string;
+  error: CommandErrorShape;
+}
+
 export interface SelectionCreateTasksResult {
   created: DownloadTask[];
   duplicates: DuplicateTaskMatch[];
   skipped_existing: number;
+  unavailable?: PreparationFailure[];
   requires_confirmation: boolean;
 }
 
@@ -196,7 +210,9 @@ export interface PreparationJob {
   created_task_ids?: string[] | null;
   skipped_existing: number;
   duplicates: DuplicateTaskMatch[];
-  error: { problem?: PublicError | null; code: string; message: string; detail?: string } | null;
+  failures?: PreparationFailure[];
+  can_retry?: boolean;
+  error: CommandErrorShape | null;
   created_at: string;
 }
 

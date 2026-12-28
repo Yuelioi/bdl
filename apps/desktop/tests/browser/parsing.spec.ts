@@ -208,6 +208,7 @@ for (const theme of ['light', 'dark'] as const) {
               .filter((id) => id === target.__FAILED_PART__ && !target.__RETRY_ALLOWED__)
               .map((part_id) => ({
                 part_id,
+                title: '旅行记录',
                 error: {
                   code: 'core_error',
                   message: 'planning error: `长标题' + '测试'.repeat(70) + '` 缺少视频流，请重新解析后再试。',
@@ -237,21 +238,24 @@ for (const theme of ['light', 'dark'] as const) {
       await downloadAll(page);
       await expect(page.getByRole('dialog', { name: '下载设置' })).toHaveCount(0);
       const status = page.getByRole('region', { name: '后台添加下载' });
-      await expect(status.getByText(/失败.*展开查看/)).toBeVisible({ timeout: 15000 });
+      await expect(status.getByText(/1 项失败/)).toBeVisible({ timeout: 15000 });
       const before = await page.evaluate(
         () => (window as unknown as { __TASK_ATTEMPTS__: string[] }).__TASK_ATTEMPTS__.length,
       );
       expect(before).toBeGreaterThan(1);
-      await status.getByText('1 项失败，展开查看', { exact: true }).focus();
+      await status.getByRole('button', { name: '查看详情' }).focus();
       await page.keyboard.press('Enter');
+      const failures = page.getByRole('dialog', { name: '添加下载任务' });
+      await expect(failures.getByText(/缺少视频流/).first()).toBeVisible();
       for (const width of [1280, 375, 568]) {
         await page.setViewportSize({ width, height: width === 568 ? 356 : 844 });
       }
       await page.evaluate(() => {
         (window as unknown as { __RETRY_ALLOWED__: boolean }).__RETRY_ALLOWED__ = true;
       });
-      await status.getByRole('button', { name: '重试失败项' }).focus();
+      await failures.getByRole('button', { name: '重试失败项' }).focus();
       await page.keyboard.press('Enter');
+      await expect(failures).toBeHidden();
       await expect(page.getByRole('status').filter({ hasText: /已加入队列 [1-9]/ })).toBeVisible();
       await expect(status).toBeHidden();
       expect(
@@ -336,4 +340,79 @@ test('preparation errors remain globally accessible after leaving the parse page
   await dialog.getByRole('button', { name: '关闭记录', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '关闭记录' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '下载任务准备' })).toHaveCount(0);
+});
+
+test('a blocked download and a previous preparation share details without discarding a settings draft', async ({ page }) => {
+  await installTauriMock(page, 'light');
+  await page.addInitScript(() => {
+    const target = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+      copiedDiagnostic: string;
+    };
+    const invoke = target.__TAURI_INTERNALS__.invoke;
+    const error = {
+      problem: { code: 'bdl.parse.video_unavailable', traceId: 'a'.repeat(32) },
+      code: 'bdl.parse.video_unavailable',
+      message: '操作失败',
+      detail: 'video view returned code=62002; SESSDATA=fixture-cookie',
+    };
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { target.copiedDiagnostic = text; } },
+    });
+    const previous = {
+      id: 'previous', title: '收藏记录', origin: 'library', input: 'favorite:previous', source_id: 'favorite:previous',
+      status: 'failed', created: 0, skipped_existing: 0, processed: 1, total: 3, duplicates: [],
+      created_at: new Date().toISOString(), error,
+    };
+    target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === 'preparation_list') return [previous];
+      if (command === 'selection_enqueue_batch')
+        return {
+          created: [], skipped: 0, processed_part_ids: [], failures: [],
+          blocked: {
+            problem: { code: 'bdl.parse.upstream_failed', traceId: 'b'.repeat(32) },
+            code: 'bilibili_api_error', message: '操作失败', detail: 'upstream failure; SESSDATA=fixture-cookie',
+          },
+        };
+      return invoke(command, args);
+    };
+  });
+  await page.goto('/');
+  await page.getByLabel('链接或 BV / AV').fill('favorite:fixture');
+  await page.getByRole('button', { name: '开始解析' }).click();
+  await downloadAll(page);
+  await page.getByRole('button', { name: '设置 偏好与维护' }).click();
+  await selectSettingsSection(page, '高级');
+  await page.getByText('FFmpeg', { exact: true }).click();
+  const draft = page.getByRole('textbox', { name: 'FFmpeg 路径', exact: true });
+  await draft.fill('E:/fixture/ffmpeg.exe');
+  const status = page.getByRole('region', { name: '后台添加下载' });
+  await expect(status).not.toContainText('[object Object]');
+  await expect(page.getByRole('region', { name: '下载任务准备' })).toHaveCount(0);
+  await status.getByRole('button', { name: '查看详情' }).click();
+  const dialog = page.getByRole('dialog', { name: '添加下载任务' });
+  await expect(dialog.getByRole('button', { name: '继续添加' })).toBeEnabled();
+  await expect(dialog).not.toContainText('[object Object]');
+  await expect(dialog).toContainText('分页视频 1');
+  await expect(dialog.getByText(/哔哩哔哩接口请求失败/).first()).toBeVisible();
+  await dialog.getByText('错误详情', { exact: true }).click();
+  await expect(dialog.locator('pre')).toContainText('bdl.parse.upstream_failed');
+  await dialog.getByRole('button', { name: '复制诊断信息' }).click();
+  const copied = () => page.evaluate(() => (window as unknown as { copiedDiagnostic: string }).copiedDiagnostic);
+  await expect.poll(copied).toContain('upstream failure');
+  expect(await copied()).not.toContain('fixture-cookie');
+  await dialog.getByRole('combobox', { name: '选择准备批次' }).click();
+  await page.getByRole('option', { name: /收藏记录/ }).click();
+  await expect(dialog.getByRole('article', { name: '收藏记录' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '继续添加' })).toHaveCount(0);
+  await expect(dialog.getByText(/稿件不可见/).first()).toBeVisible();
+  await dialog.getByText('错误详情', { exact: true }).click();
+  await expect(dialog.locator('pre')).toContainText('bdl.parse.video_unavailable');
+  await dialog.getByRole('button', { name: '复制诊断信息' }).click();
+  await expect.poll(copied).toContain('video view returned code=62002');
+  expect(await copied()).not.toContain('fixture-cookie');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(draft).toHaveValue('E:/fixture/ffmpeg.exe');
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
 });
