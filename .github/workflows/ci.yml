@@ -56,7 +56,8 @@ jobs:
   check:
     name: Windows workspace checks
     runs-on: windows-latest
-    timeout-minutes: 30
+    # A cold runner compiles both the test and release profiles before WebView startup.
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository
@@ -93,6 +94,9 @@ jobs:
 
       - name: Run workspace checks
         shell: pwsh
+        env:
+          # check.ps1 builds the frontend before Playwright runs.
+          BDL_BROWSER_PRODUCTION: "1"
         run: ./scripts/check.ps1
 
       - name: Build Windows application for startup smoke test
