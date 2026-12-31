@@ -51,7 +51,8 @@ impl<'a> LiveClient<'a> {
         color: Option<u32>,
         font_size: Option<u32>,
     ) -> BpiResult<SendDanmuData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let now = Utc::now().timestamp();
 
         // 使用 Form 构建 application/x-www-form-urlencoded 请求体
@@ -77,7 +78,7 @@ impl<'a> LiveClient<'a> {
             form = form.text("fontsize", "25"); // 默认 25
         }
 
-        self.client
+        session
             .post("https://api.live.bilibili.com/msg/send")
             .multipart(form)
             .send_bpi_payload("live.danmu.send")

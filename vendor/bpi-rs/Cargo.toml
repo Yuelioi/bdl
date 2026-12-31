@@ -13,16 +13,19 @@
 edition = "2024"
 rust-version = "1.88"
 name = "bpi-rs"
-version = "0.3.0"
+version = "0.4.1"
 authors = ["YUELI <yuelioi1210@gmail.com>"]
 build = false
 exclude = [
     ".github",
+    ".githooks",
     ".vscode",
+    "AGENTS.md",
     "assets",
     "flightdeck",
+    ".task",
 ]
-publish = true
+publish = false
 autolib = false
 autobins = false
 autoexamples = false
@@ -56,22 +59,37 @@ rustdoc-args = [
 
 [features]
 activity = []
+api = ["reqwest/multipart"]
 article = []
 audio = []
 bangumi = []
 cheese = []
 clientinfo = []
 comment = []
-creativecenter = []
+creativecenter = [
+    "dep:futures-util",
+    "dep:aws-lc-rs",
+    "tokio/fs",
+    "tokio/io-util",
+    "reqwest/multipart",
+    "dep:base64",
+]
 danmaku = [
     "dep:quick-xml",
     "dep:flate2",
+    "dep:prost",
 ]
 default = ["full"]
-dynamic = ["reqwest/multipart"]
+dynamic = [
+    "reqwest/multipart",
+    "reqwest/stream",
+    "tokio/fs",
+    "dep:tokio-util",
+]
 electric = []
 fav = []
 full = [
+    "api",
     "activity",
     "article",
     "audio",
@@ -101,7 +119,16 @@ full = [
     "web_widget",
 ]
 historytoview = []
-live = []
+live = [
+    "reqwest/multipart",
+    "dep:base64",
+    "dep:tokio-tungstenite",
+    "dep:futures-util",
+    "dep:flate2",
+    "dep:brotli",
+    "tokio/time",
+    "tokio/net",
+]
 login = []
 manga = []
 message = ["dep:uuid"]
@@ -109,8 +136,8 @@ misc = []
 note = []
 opus = []
 search = []
-user = []
-video = []
+user = ["reqwest/multipart"]
+video = ["reqwest/multipart"]
 video_ranking = []
 vip = []
 wallet = []
@@ -120,15 +147,23 @@ web_widget = ["video"]
 name = "bpi_rs"
 path = "src/lib.rs"
 
-[[bin]]
-name = "bpi-probe"
-path = "src/bin/bpi-probe.rs"
+[dependencies.aws-lc-rs]
+version = "1"
+optional = true
 
 [dependencies.base64]
-version = "0.22"
+version = "0.23"
+optional = true
 
 [dependencies.bitflags]
 version = "2.9"
+
+[dependencies.brotli]
+version = "8"
+optional = true
+
+[dependencies.webpki-root-certs]
+version = "1"
 
 [dependencies.bytes]
 version = "1.8"
@@ -147,31 +182,45 @@ version = "0.15"
 version = "1.1"
 optional = true
 
+[dependencies.futures-util]
+version = "0.3"
+features = [
+    "std",
+    "sink",
+]
+optional = true
+default-features = false
+
 [dependencies.hex]
 version = "0.4"
 
 [dependencies.hmac]
-version = "0.12"
+version = "0.13"
 
 [dependencies.md5]
 version = "0.8"
 
+[dependencies.prost]
+version = "0.14"
+optional = true
+
 [dependencies.quick-xml]
-version = "0.38"
+version = "0.42"
 features = ["serialize"]
 optional = true
 
 [dependencies.reqwest]
-version = "0.12"
+version = "0.13"
 features = [
+    "system-proxy",
     "json",
     "cookies",
     "gzip",
     "deflate",
     "brotli",
-    "stream",
-    "multipart",
-    "rustls-tls",
+    "query",
+    "form",
+    "rustls",
 ]
 default-features = false
 
@@ -182,11 +231,8 @@ features = ["derive"]
 [dependencies.serde_json]
 version = "1"
 
-[dependencies.serde_with]
-version = "3.14"
-
 [dependencies.sha2]
-version = "0.10"
+version = "0.11"
 
 [dependencies.thiserror]
 version = "2.0"
@@ -199,9 +245,15 @@ features = [
     "sync",
 ]
 
+[dependencies.tokio-tungstenite]
+version = "0.28"
+features = ["rustls-tls-webpki-roots"]
+optional = true
+
 [dependencies.tokio-util]
 version = "0.7"
 features = ["codec"]
+optional = true
 
 [dependencies.tracing]
 version = "0.1"
@@ -220,3 +272,19 @@ features = [
 version = "1.18"
 features = ["v4"]
 optional = true
+
+[dev-dependencies.base64]
+version = "0.23"
+
+[dev-dependencies.tokio]
+version = "1.35"
+features = [
+    "net",
+    "time",
+    "io-util",
+]
+
+[lints.clippy]
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"

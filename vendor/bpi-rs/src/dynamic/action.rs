@@ -81,10 +81,11 @@ impl DynamicTopParams {
 impl<'a> DynamicClient<'a> {
     /// 点赞或取消点赞动态条目，并返回标准 payload 结果。
     pub async fn like(&self, params: DynamicLikeParams) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let json_body = params.json_body();
 
-        self.client
+        session
             .post(LIKE_ENDPOINT)
             .query(&[("csrf", csrf)])
             .json(&json_body)
@@ -97,9 +98,10 @@ impl<'a> DynamicClient<'a> {
         &self,
         params: DynamicDraftDeleteParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(REMOVE_DRAFT_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("dynamic.draft.delete")
@@ -108,10 +110,11 @@ impl<'a> DynamicClient<'a> {
 
     /// 将动态条目设为置顶，并返回标准 payload 结果。
     pub async fn set_top(&self, params: DynamicTopParams) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let json_body = params.json_body();
 
-        self.client
+        session
             .post(SET_TOP_ENDPOINT)
             .query(&[("csrf", csrf)])
             .json(&json_body)
@@ -124,10 +127,11 @@ impl<'a> DynamicClient<'a> {
         &self,
         params: DynamicTopParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let json_body = params.json_body();
 
-        self.client
+        session
             .post(REMOVE_TOP_ENDPOINT)
             .query(&[("csrf", csrf)])
             .json(&json_body)

@@ -3,7 +3,9 @@ use super::error::BpiError;
 // 从reqwest错误转换
 impl From<reqwest::Error> for BpiError {
     fn from(err: reqwest::Error) -> Self {
-        BpiError::Transport { source: err }
+        BpiError::Transport {
+            source: err.without_url(),
+        }
     }
 }
 

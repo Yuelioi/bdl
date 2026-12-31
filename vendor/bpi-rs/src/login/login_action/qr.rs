@@ -12,16 +12,17 @@ const QR_GENERATE_ENDPOINT: &str =
 const QR_POLL_ENDPOINT: &str = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll";
 
 /// 生成 QRCode 数据
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct GenerateQrCodeData {
     /// 调用方渲染的 QR 登录 URL。
     pub url: String,
     /// 用于轮询 QR 登录状态的临时 key。
     pub qrcode_key: String,
 }
+private_debug!(GenerateQrCodeData);
 
 /// 二维码状态数据
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct CheckQrCodeStatusData {
     pub url: String,           // 游戏分站跨域登录 url
     pub refresh_token: String, // 刷新令牌
@@ -33,17 +34,31 @@ pub struct CheckQrCodeStatusData {
     #[serde(default)]
     pub cookies: Vec<(String, String)>,
 }
+private_debug!(CheckQrCodeStatusData);
 
 /// 二维码图片数据
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QrcodeImageData {
     pub qr_image: String, // base64 编码的二维码图片
     pub expires_in: u64,  // 过期时间（秒）
 }
+private_debug!(QrcodeImageData);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_debug_hides_session_material() {
+        let result = CheckQrCodeStatusData {
+            url: "private-link".into(),
+            refresh_token: "private-token".into(),
+            cookies: vec![("SESSDATA".into(), "private-cookie".into())],
+            ..Default::default()
+        };
+        assert!(!format!("{result:?}").contains("private-"));
+    }
+
     use crate::ApiEnvelope;
     use crate::probe::contract::HttpMethod;
     use crate::probe::endpoint_contract::EndpointContract;
@@ -190,12 +205,16 @@ mod tests {
     async fn test_send_qrcode() {
         use tokio::time::{Duration, sleep};
 
+        if std::env::var("BPI_LIVE_TEST").as_deref() != Ok("1")
+            || std::env::var("BPI_LOGIN_SESSION_TEST").as_deref() != Ok("1")
+        {
+            return;
+        }
         tracing::info!("获取二维码...");
 
         let bpi = BpiClient::new().expect("client should build");
         match bpi.login().qr_generate().await {
             Ok(data) => {
-                tracing::info!("二维码URL: {}", data.url);
                 tracing::info!("已获取二维码轮询 key");
 
                 for _ in 1..=3 {

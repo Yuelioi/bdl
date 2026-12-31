@@ -137,9 +137,27 @@ impl<'a> DanmakuClient<'a> {
             .await
     }
 
+    /// 获取并解码指定分段的 Web 弹幕。
+    pub async fn segment(&self, params: DanmakuSegmentParams) -> BpiResult<super::DanmakuSegment> {
+        super::DanmakuSegment::from_slice(&self.web_seg_wbi_proto(params).await?)
+    }
+
+    /// 读取播放器的弹幕分段信息、数量和指令。
+    pub async fn view(&self, params: DanmakuWebViewParams) -> BpiResult<super::DanmakuView> {
+        super::DanmakuView::from_slice(&self.web_view_proto(params).await?)
+    }
+
+    /// 读取并解码指定日期的历史弹幕。
+    pub async fn history_segment(
+        &self,
+        params: DanmakuHistoryBytesParams,
+    ) -> BpiResult<super::DanmakuSegment> {
+        super::DanmakuSegment::from_slice(&self.web_history_seg_proto(params).await?)
+    }
+
     /// 获取 WBI 签名的实时 Web protobuf 弹幕分段字节。
     pub async fn web_seg_wbi_proto(&self, params: DanmakuSegmentParams) -> BpiResult<Bytes> {
-        let signed = self.client.get_wbi_sign2(params.query_pairs()).await?;
+        let signed = self.client.sign_wbi_params(params.query_pairs()).await?;
 
         self.client
             .get(WEB_SEG_WBI_ENDPOINT)
@@ -181,7 +199,7 @@ impl<'a> DanmakuClient<'a> {
     /// 获取指定日期的原始压缩历史 XML 弹幕字节。
     pub async fn history_xml_bytes(&self, params: DanmakuHistoryBytesParams) -> BpiResult<Bytes> {
         self.client
-            .get_without_response_decoding(HISTORY_XML_ENDPOINT)?
+            .get_without_response_decoding(HISTORY_XML_ENDPOINT)
             .query(&params.query_pairs())
             .send_request("danmaku.history.xml")
             .await
@@ -189,25 +207,23 @@ impl<'a> DanmakuClient<'a> {
 
     /// 从 `/x/v1/dm/list.so` 获取并解析实时 XML 弹幕。
     pub async fn xml_list_so(&self, params: DanmakuXmlListParams) -> BpiResult<DanmakuXml> {
-        let response = self
+        let bytes = self
             .client
-            .get_without_response_decoding(XML_LIST_SO_ENDPOINT)?
+            .get_without_response_decoding(XML_LIST_SO_ENDPOINT)
             .query(&params.query_pairs())
-            .send()
+            .send_request("danmaku.xml")
             .await?;
-        let bytes = response.bytes().await?;
 
         parse_deflate_danmaku_xml(&bytes)
     }
 
     /// 从 comment host 获取并解析实时 XML 弹幕。
     pub async fn xml_list(&self, params: DanmakuXmlListParams) -> BpiResult<DanmakuXml> {
-        let response = self
+        let bytes = self
             .client
-            .get_without_response_decoding(&params.comment_xml_url())?
-            .send()
+            .get_without_response_decoding(&params.comment_xml_url())
+            .send_request("danmaku.xml")
             .await?;
-        let bytes = response.bytes().await?;
 
         parse_deflate_danmaku_xml(&bytes)
     }

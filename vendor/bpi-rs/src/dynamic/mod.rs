@@ -9,6 +9,7 @@ pub mod content;
 pub mod detail;
 pub mod dynamic_enum;
 pub mod get_dynamic_detail;
+pub mod modules;
 pub mod nav;
 pub mod params;
 pub mod publish;
@@ -16,7 +17,6 @@ pub mod space;
 pub mod topic;
 
 mod module;
-mod serde_utils;
 
 pub use action::{DynamicDraftDeleteParams, DynamicLikeParams, DynamicTopParams};
 pub use client::DynamicClient;

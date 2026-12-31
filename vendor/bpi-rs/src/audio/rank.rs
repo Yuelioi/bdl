@@ -119,9 +119,10 @@ impl<'a> AudioClient<'a> {
         &self,
         params: AudioRankSubscribeParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(RANK_SUBSCRIBE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("audio.rank.subscribe")

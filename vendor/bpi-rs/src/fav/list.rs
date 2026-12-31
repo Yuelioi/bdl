@@ -468,7 +468,7 @@ mod tests {
             if let Some(body) = local_probe_body("list-detail", profile) {
                 let payload = serde_json::from_value::<ApiEnvelope<FavListDetailData>>(body)?
                     .into_payload()?;
-                assert!(payload.info.media_count >= payload.medias.len() as u32);
+                assert!(payload.info.media_count >= u32::try_from(payload.medias.len()).unwrap());
             }
 
             if let Some(body) = local_probe_body("resource-ids", profile) {

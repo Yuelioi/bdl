@@ -3,6 +3,7 @@ pub mod level;
 pub mod nameplate;
 pub mod official;
 pub mod pendant;
+pub(crate) mod serde_utils;
 
 // 已有的
 mod sign;

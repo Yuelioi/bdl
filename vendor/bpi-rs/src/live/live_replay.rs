@@ -78,6 +78,27 @@ pub struct ReplayListData {
     pub pagination: Pagination,
 }
 
+impl ReplayListData {
+    /// 仅在当前页有回放且分页信息允许继续时返回下一页。
+    /// 平台可能省略总数，此时不足一页即为末页。无回放时列表可能为空或 null。
+    pub fn next_page(&self) -> Option<i32> {
+        let rows = self.replay_info.as_ref()?;
+        let Pagination {
+            page,
+            page_size,
+            total,
+        } = self.pagination;
+        if rows.is_empty() || page <= 0 || page_size <= 0 {
+            return None;
+        }
+        let more = match total {
+            Some(total) => i64::from(page) * i64::from(page_size) < i64::from(total),
+            None => rows.len() >= usize::try_from(page_size).ok()?,
+        };
+        if more { page.checked_add(1) } else { None }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +172,38 @@ mod tests {
         ))?
         .into_payload()?;
         assert!(payload.replay_info.is_none());
+        assert_eq!(payload.next_page(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn replay_pages_stop_at_the_reported_total_or_a_short_page() -> BpiResult<()> {
+        let mut page: ReplayListData = serde_json::from_value(serde_json::json!({
+            "pagination":{"page":1,"page_size":2},
+            "replay_info":[{
+                "replay_id":1, "room_id":2, "live_key":"sample",
+                "start_time":1, "end_time":2,
+                "live_info":{"title":"演示","cover":"","live_time":1,"live_type":0},
+                "video_info":{"replay_status":1,"estimated_time":"","duration":1},
+                "alarm_info":{"code":0,"message":"","cur_time":2,"is_ban_publish":false}
+            }]
+        }))?;
+        assert_eq!(page.next_page(), None);
+        page.pagination.page_size = 1;
+        assert_eq!(page.next_page(), Some(2));
+        page.pagination.total = Some(2);
+        assert_eq!(page.next_page(), Some(2));
+        page.pagination.page = 2;
+        assert_eq!(page.next_page(), None);
+        page.pagination.page = i32::MAX;
+        page.pagination.page_size = i32::MAX;
+        assert_eq!(page.next_page(), None);
+        page.pagination.page_size = 1;
+        page.pagination.total = None;
+        assert_eq!(page.next_page(), None);
+        page.pagination.page = 1;
+        page.replay_info = Some(vec![]);
+        assert_eq!(page.next_page(), None);
         Ok(())
     }
 

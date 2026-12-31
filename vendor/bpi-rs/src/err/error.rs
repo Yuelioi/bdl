@@ -256,8 +256,8 @@ impl BpiError {
     pub fn category(&self) -> ErrorCategory {
         match self {
             BpiError::Api { category, .. } => category.clone(),
-            BpiError::RequestLimit { .. } => ErrorCategory::Request,
             BpiError::Network { .. } => ErrorCategory::Network,
+            BpiError::RequestLimit { .. } => ErrorCategory::Request,
             BpiError::Transport { .. } => ErrorCategory::Network,
             BpiError::Http { .. } => ErrorCategory::Network,
             BpiError::HttpStatus { .. } => ErrorCategory::Network,
@@ -338,6 +338,16 @@ impl BpiError {
         matches!(self.code(), Some(-352) | Some(-412)) || matches!(self.http_status(), Some(412))
     }
 
+    /// 请求受平台限制，应暂停后续调用。保留 HTTP 状态或业务码供调用方判断。
+    pub fn is_request_limited(&self) -> bool {
+        self.is_risk_control() || self.http_status() == Some(429) || self.code() == Some(-509)
+    }
+
+    /// 服务端返回调用超时，区别于本地传输超时或权限错误。
+    pub fn is_service_timeout(&self) -> bool {
+        self.code() == Some(-504) || self.http_status() == Some(504)
+    }
+
     /// 判断是否为业务逻辑错误
     pub fn is_business_error(&self) -> bool {
         matches!(self.category(), ErrorCategory::Business)
@@ -391,6 +401,32 @@ mod tests {
         assert!(BpiError::from_code(-352).is_risk_control());
         assert!(BpiError::from_code(-412).is_risk_control());
         assert!(BpiError::http(412).is_risk_control());
+    }
+
+    #[test]
+    fn request_limits_are_distinct_from_service_timeouts_and_login_failures() {
+        for err in [
+            BpiError::http(412),
+            BpiError::http(429),
+            BpiError::from_code(-352),
+            BpiError::from_code(-412),
+            BpiError::from_code(-509),
+        ] {
+            assert!(err.is_request_limited());
+            assert!(!err.is_service_timeout());
+        }
+        for err in [BpiError::from_code(-504), BpiError::http(504)] {
+            assert!(err.is_service_timeout());
+            assert!(!err.is_request_limited());
+        }
+        for err in [
+            BpiError::http(401),
+            BpiError::from_code(-101),
+            BpiError::from_code(99),
+        ] {
+            assert!(!err.is_request_limited());
+            assert!(!err.is_service_timeout());
+        }
     }
 
     #[test]

@@ -120,7 +120,10 @@ mod tests {
         assert_eq!(contract.cases.len(), 3);
         for case in &contract.cases {
             assert_eq!(case.response.api_code, Some(0));
-            assert_eq!(case.response.rust_model.as_deref(), Some("SeasonInfoData"));
+            assert_eq!(
+                case.response.rust_model.as_deref(),
+                Some("manga::season::SeasonInfoData")
+            );
         }
         Ok(())
     }

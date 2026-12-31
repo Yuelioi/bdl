@@ -17,8 +17,8 @@ pub(crate) const SERIES_INFO_ENDPOINT: &str = "https://api.bilibili.com/x/series
 pub struct ArchiveStat {
     /// 稿件播放量
     pub view: u64,
-    /// vt
-    pub vt: Option<u64>,
+    /// 稿件统计可能返回负值，保留原始值。
+    pub vt: Option<i64>,
 }
 
 /// 合集/系列中的视频信息
@@ -37,13 +37,13 @@ pub struct Archive {
     /// 封面 URL
     pub pic: String,
     /// 会随着播放时间增长，播放完成后为 -1。单位为 %
-    pub playback_position: u64,
+    pub playback_position: i64,
     /// 发布日期Unix 时间戳
     pub pubdate: u64,
     /// 稿件信息
     pub stat: ArchiveStat,
-    /// state
-    pub state: u64,
+    /// 稿件状态，审核中等状态可为负数。
+    pub state: i32,
     /// 稿件标题
     pub title: String,
     /// UGC 付费? 0: 否
@@ -196,6 +196,7 @@ pub struct GetSeriesArchivesData {
     /// 页码信息
     pub page: PageInfo,
     /// 视频信息列表
+    #[serde(deserialize_with = "crate::models::serde_utils::list_or_null")]
     pub archives: Vec<Archive>,
 }
 
@@ -415,6 +416,28 @@ mod tests {
             }
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn archive_keeps_signed_playback_and_status_without_relaxing_identifiers() -> BpiResult<()> {
+        let mut response: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../tests/contracts/video/collection-read/seasons-archives-list/responses/success.json"
+        ))?;
+        let item = &mut response["data"]["archives"][0];
+        item["state"] = (-6).into();
+        item["stat"]["vt"] = (-1).into();
+        item["aid"] = u64::MAX.into();
+        for position in [-1, 0, 75] {
+            item["playback_position"] = position.into();
+            let archive: Archive = serde_json::from_value(item.clone())?;
+            assert_eq!(archive.playback_position, position);
+            assert_eq!(archive.state, -6);
+            assert_eq!(archive.stat.vt, Some(-1));
+            assert_eq!(archive.aid, u64::MAX);
+        }
+        item["aid"] = (-1).into();
+        assert!(serde_json::from_value::<Archive>(item.take()).is_err());
         Ok(())
     }
 

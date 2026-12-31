@@ -286,7 +286,7 @@ impl DynamicForwardsParams {
 /// `/x/polymer/web-dynamic/v1/detail/pic` 的参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DynamicPicsParams {
-    id: DynamicId,
+    pub(super) id: DynamicId,
 }
 
 impl DynamicPicsParams {

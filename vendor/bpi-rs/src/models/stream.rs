@@ -1,7 +1,5 @@
 use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
-use serde_with::DefaultOnError;
-use serde_with::serde_as;
 
 /// 视频清晰度标识
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,12 +255,22 @@ pub struct SegmentBase {
     pub index_range: String,
 }
 
-#[serde_as]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashDolby {
-    #[serde_as(as = "DefaultOnError")]
+    /// 番剧返回数值，课程分片无杜比音轨时返回 `"NONE"`，对应 0。
+    #[serde(deserialize_with = "deserialize_dolby_type")]
     pub r#type: u32,
     pub audio: Vec<DashTrack>,
+}
+
+fn deserialize_dolby_type<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u32, D::Error> {
+    match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::String(s) if s == "NONE" => Ok(0),
+        value => u32::deserialize(value)
+            .map_err(|_| serde::de::Error::custom("杜比音轨类型必须为 u32 整数或 NONE")),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -282,4 +290,30 @@ pub struct DashTrack {
     pub codecid: u32,
     pub size: u64,
     pub md5: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn dolby_type_accepts_only_the_known_marker_or_unsigned_codes() -> serde_json::Result<()> {
+        let decode = |value| serde_json::from_value::<DashDolby>(json!({"type":value, "audio":[]}));
+        assert_eq!(decode(json!("NONE"))?.r#type, 0);
+        for n in [0, 1, u32::MAX] {
+            assert_eq!(decode(json!(n))?.r#type, n);
+        }
+        for value in [
+            json!("unknown"),
+            json!("0"),
+            json!(-1),
+            json!(u64::from(u32::MAX) + 1),
+            json!(0.5),
+            json!(null),
+        ] {
+            assert!(decode(value).is_err());
+        }
+        Ok(())
+    }
 }

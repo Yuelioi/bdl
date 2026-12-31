@@ -140,7 +140,7 @@ mod tests {
             "../../tests/contracts/user/public-read/medal-wall/responses/success.json"
         ))?
         .into_payload()?;
-        assert_eq!(wall.uid, 2);
+        assert_eq!(wall.uid, 1_000_001);
         Ok(())
     }
 }

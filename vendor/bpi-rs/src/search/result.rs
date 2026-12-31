@@ -230,8 +230,8 @@ pub struct Movie {
 
 #[derive(Default, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LiveData {
-    live_room: Vec<LiveRoom>,
-    live_user: Vec<LiveUser>,
+    pub live_room: Vec<LiveRoom>,
+    pub live_user: Vec<LiveUser>,
 }
 
 #[derive(Default, Debug, Clone, PartialEq, Serialize, Deserialize)]

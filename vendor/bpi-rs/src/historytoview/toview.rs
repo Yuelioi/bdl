@@ -149,9 +149,10 @@ impl<'a> HistoryToViewClient<'a> {
         &self,
         params: ToViewAddParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(TOVIEW_ADD_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("historytoview.toview.add")
@@ -163,9 +164,10 @@ impl<'a> HistoryToViewClient<'a> {
         &self,
         params: ToViewDeleteParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(TOVIEW_DELETE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("historytoview.toview.delete")
@@ -174,11 +176,12 @@ impl<'a> HistoryToViewClient<'a> {
 
     /// 清空稍后再看列表并返回标准 payload 结果。
     pub async fn clear_toview(&self) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = [("csrf", csrf)];
 
-        self.client
+        session
             .post(TOVIEW_CLEAR_ENDPOINT)
             .form(&form)
             .send_bpi_optional_payload("historytoview.toview.clear")
@@ -259,7 +262,7 @@ mod tests {
                     assert!(err.requires_login());
                 } else {
                     let payload = envelope.into_payload()?;
-                    assert!(payload.count as usize >= payload.list.len());
+                    assert!(usize::try_from(payload.count).unwrap() >= payload.list.len());
                 }
             }
         }

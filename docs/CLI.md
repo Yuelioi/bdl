@@ -80,7 +80,7 @@ bdl download BV1ZA411g7Sb --parts 1,2 -o downloads --state .bdl/ae.json --resume
 
 ## 独立打包
 
-仓库的 `.github/workflows/cli.yml` 配置了 Windows x64、Linux x64、macOS ARM64/x64 的 CLI 测试、构建及归档；可手动触发或由相关 PR 触发。正式 Release 工作流会复用该矩阵，将四平台 CLI 归档和校验文件附加到版本；全部构建成功后才公开发布。
+`.github/workflows/cli.yml` 在 Windows x64 和 Linux x64 上测试、构建并归档 CLI，可手动运行或由相关 PR 触发。macOS 的 ARM64 和 x64 包由局域网 Mac 从同一提交构建。正式发布前，发布机检查四份 CLI 归档及其 SHA-256 校验文件，详见[发布清单](RELEASE_CHECKLIST.md)。
 
 本机打包示例（Python 3.11+；其他平台替换二进制路径和 target）：
 

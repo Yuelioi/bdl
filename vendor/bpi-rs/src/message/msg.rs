@@ -264,7 +264,7 @@ mod tests {
         .into_payload()?;
 
         assert_eq!(payload.items.len(), 1);
-        assert_eq!(payload.items[0].user.nickname, "sanitized user");
+        assert_eq!(payload.items[0].user.nickname, "sanitized-user");
         assert_eq!(payload.items[0].item.reply_type, "video");
         Ok(())
     }

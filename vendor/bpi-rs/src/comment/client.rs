@@ -220,7 +220,7 @@ mod tests {
         assert!(
             hot.cases
                 .iter()
-                .all(|case| case.response.rust_model.is_none())
+                .all(|case| case.response.rust_model.as_deref() == Some("Option<HotCommentData>"))
         );
 
         assert_eq!(count.name, "comment.read.count");

@@ -130,10 +130,11 @@ impl UserModifyRelationParams {
 impl<'a> UserClient<'a> {
     /// 修改用户关系并返回标准 payload 结果。
     pub async fn modify_relation(&self, params: UserModifyRelationParams) -> BpiResult<Option<()>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/modify")
             .multipart(form)
             .send_bpi_optional_payload("user.relation.modify")

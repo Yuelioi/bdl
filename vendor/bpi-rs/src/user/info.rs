@@ -260,7 +260,7 @@ pub struct UserCardInfo {
     /// 粉丝数
     pub follower: u32,
     /// 点赞数
-    pub like_num: u32,
+    pub like_num: u64,
 }
 
 /// 用户卡片详细信息

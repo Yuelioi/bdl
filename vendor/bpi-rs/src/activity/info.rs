@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 /// 活动主题信息数据
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActivityInfoData {
+    pub oid: i64,
     /// 活动 id
     pub id: u64,
     /// 开始时间 UNIX 秒级时间戳

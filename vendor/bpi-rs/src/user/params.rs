@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use crate::ids::Mid;
 use crate::{BpiError, BpiResult};
 
@@ -515,6 +517,14 @@ impl TryFrom<&str> for UserUploadedVideoOrder {
     type Error = BpiError;
 
     fn try_from(value: &str) -> BpiResult<Self> {
+        value.parse()
+    }
+}
+
+impl FromStr for UserUploadedVideoOrder {
+    type Err = BpiError;
+
+    fn from_str(value: &str) -> BpiResult<Self> {
         match value.trim() {
             "pubdate" => Ok(Self::Pubdate),
             "click" => Ok(Self::Click),
@@ -805,11 +815,19 @@ mod tests {
             UserUploadedVideoOrder::try_from("stow")?,
             UserUploadedVideoOrder::Stow
         );
+        assert_eq!(
+            "  click ".parse::<UserUploadedVideoOrder>()?,
+            UserUploadedVideoOrder::Click
+        );
         Ok(())
     }
 
     #[test]
     fn user_uploaded_video_order_rejects_unknown_value() {
+        assert!(matches!(
+            "  ".parse::<UserUploadedVideoOrder>(),
+            Err(BpiError::InvalidParameter { field: "order", .. })
+        ));
         let err = UserUploadedVideoOrder::try_from("invalid").unwrap_err();
 
         assert!(matches!(

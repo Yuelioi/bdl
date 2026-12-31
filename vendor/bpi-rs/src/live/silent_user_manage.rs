@@ -241,7 +241,8 @@ impl<'a> LiveClient<'a> {
         hour: i32,
         msg: Option<String>,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = vec![
             ("room_id", room_id.to_string()),
@@ -265,7 +266,7 @@ impl<'a> LiveClient<'a> {
         //     form.push(("msg", msg.to_string()));
         // }
 
-        self.client
+        session
             .post("https://api.live.bilibili.com/xlive/web-ucenter/v1/banned/AddSilentUser")
             .form(&form)
             .send_bpi_optional_payload("live.silent_user.add")
@@ -279,7 +280,8 @@ impl<'a> LiveClient<'a> {
         roomid: i64,
         tuid: i64,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = vec![
             ("room_id", roomid.to_string()),
@@ -288,7 +290,7 @@ impl<'a> LiveClient<'a> {
             ("csrf", csrf),
         ];
 
-        self.client
+        session
             .post("https://api.live.bilibili.com/xlive/web-ucenter/v1/banned/DelSilentUser")
             .form(&form)
             .send_bpi_optional_payload("live.silent_user.delete")
@@ -303,7 +305,8 @@ impl<'a> LiveClient<'a> {
         anchor_id: i64,
         tuid: i64,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = vec![
             ("tuid", tuid.to_string()),
@@ -314,7 +317,7 @@ impl<'a> LiveClient<'a> {
             ("visit_id", "".to_string()),
         ];
 
-        self.client
+        session
             .post("https://api.live.bilibili.com/xlive/app-ucenter/v2/xbanned/banned/AddBlack")
             .header("Referer", format!("https://live.bilibili.com/{}", room_id))
             .form(&form)
@@ -330,7 +333,8 @@ impl<'a> LiveClient<'a> {
         anchor_id: i64,
         tuid: i64,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = vec![
             ("tuid", tuid.to_string()),
@@ -343,7 +347,7 @@ impl<'a> LiveClient<'a> {
             ("platform", "android".to_string()),
         ];
 
-        self.client
+        session
             .post("https://api.live.bilibili.com/xlive/app-ucenter/v2/xbanned/banned/DelBlack")
             .header("Referer", format!("https://live.bilibili.com/{}", room_id))
             .form(&form)
@@ -358,7 +362,8 @@ impl<'a> LiveClient<'a> {
         room_id: i64,
         keyword: String,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = vec![
             ("keyword", keyword),
@@ -371,7 +376,7 @@ impl<'a> LiveClient<'a> {
             ("platform", "android".to_string()),
         ];
 
-        self.client
+        session
             .post("https://api.live.bilibili.com/xlive/app-ucenter/v1/banned/AddShieldKeyword")
             .form(&form)
             .send_bpi_optional_payload("live.shield_keyword.add")
@@ -385,7 +390,8 @@ impl<'a> LiveClient<'a> {
         room_id: i64,
         keyword: String,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = vec![
             ("keyword", keyword),
@@ -398,7 +404,7 @@ impl<'a> LiveClient<'a> {
             ("platform", "android".to_string()),
         ];
 
-        self.client
+        session
             .post("https://api.live.bilibili.com/xlive/app-ucenter/v1/banned/DelShieldKeyword")
             .form(&form)
             .send_bpi_optional_payload("live.shield_keyword.delete")
@@ -568,7 +574,7 @@ mod tests {
         ))?
         .into_payload()?;
         assert_eq!(banned_sample.total, 1);
-        assert_eq!(banned_sample.data[0].name, "<redacted-user>");
+        assert_eq!(banned_sample.data[0].name, "sanitized-user");
 
         let permission_denied = ApiEnvelope::<serde_json::Value>::from_slice(include_bytes!(
             "../../tests/contracts/live/moderation-private-read/shield-keywords/responses/normal.permission_denied.json"

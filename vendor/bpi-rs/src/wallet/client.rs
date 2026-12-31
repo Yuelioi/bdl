@@ -21,10 +21,11 @@ impl<'a> WalletClient<'a> {
 
     /// 获取已认证钱包信息。
     pub async fn info(&self, params: WalletInfoParams) -> BpiResult<UserWallet> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let body = params.body(&csrf);
 
-        self.client
+        session
             .post(INFO_ENDPOINT)
             .json(&body)
             .send_bpi_payload("wallet.info")

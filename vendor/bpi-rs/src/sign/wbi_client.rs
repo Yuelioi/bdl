@@ -20,7 +20,8 @@ struct NavData {
 }
 
 impl BpiClient {
-    pub(crate) async fn sign_wbi_params<I, K, V>(
+    /// 使用当前客户端缓存的 WBI 参数签名。首次调用可能访问导航接口。
+    pub async fn sign_wbi_params<I, K, V>(
         &self,
         params: I,
     ) -> Result<Vec<(String, String)>, BpiError>
@@ -42,19 +43,17 @@ impl BpiClient {
     }
 
     async fn fetch_wbi_keys(&self) -> Result<WbiKeys, BpiError> {
-        let bytes = crate::transport::ReqwestTransport::send_request_builder(
-            self.get(WBI_NAV_ENDPOINT),
-            "wbi-nav",
-        )
-        .await?
-        .body;
+        let bytes =
+            crate::BilibiliRequest::send_request(self.get(WBI_NAV_ENDPOINT), "sign.wbi_nav")
+                .await?;
 
         wbi_keys_from_nav_bytes(&bytes)
     }
 }
 
 fn wbi_keys_from_nav_bytes(bytes: &[u8]) -> Result<WbiKeys, BpiError> {
-    let resp = ApiEnvelope::<NavData>::from_slice(bytes)?;
+    // 匿名导航在 -101 回执的 data 中也会提供 WBI 图片，按导航协议读取。
+    let resp: ApiEnvelope<NavData> = serde_json::from_slice(bytes)?;
     let data = resp
         .data
         .ok_or_else(|| BpiError::parse("获取 wbi 签名失败"))?;

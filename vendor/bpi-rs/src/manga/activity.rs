@@ -4,7 +4,7 @@
 
 // ================= 数据结构 =================
 
-use crate::BpiError;
+use crate::BpiResult;
 use crate::manga::MangaClient;
 use crate::request::send_bpi_envelope;
 use crate::response::BpiResponse;
@@ -25,7 +25,7 @@ impl<'a> MangaClient<'a> {
     ///
     /// # 文档
     /// [查看API文档](https://github.com/SocialSisterYi/bilibili-API-collect/tree/master/docs/manga)
-    pub async fn manga_share_comic(&self) -> Result<ShareComicResponse, BpiError> {
+    pub async fn manga_share_comic(&self) -> BpiResult<ShareComicResponse> {
         let params = [("platform", "android")];
         let request = self
             .client

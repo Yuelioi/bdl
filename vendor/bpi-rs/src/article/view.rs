@@ -159,9 +159,17 @@ pub struct ArticleTag {
 /// 专栏Opus信息（富文本内容）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArticleOpus {
+    pub pub_info: Option<OpusPubInfo>,
     /// 以JSON呈现的文本内容
     #[serde(default)]
     pub ops: Vec<OpusOperation>,
+}
+
+/// 专栏动态发布信息
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpusPubInfo {
+    pub uid: u64,
+    pub pub_time: i64,
 }
 
 /// Opus操作

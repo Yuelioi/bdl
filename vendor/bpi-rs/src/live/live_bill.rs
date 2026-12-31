@@ -13,6 +13,16 @@ pub struct GiftTypeItem {
     pub price: i64,
 }
 
+impl From<super::gift::GiftItem> for GiftTypeItem {
+    fn from(item: super::gift::GiftItem) -> Self {
+        Self {
+            gift_id: item.id,
+            gift_name: item.name,
+            price: item.price,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,12 +42,16 @@ mod tests {
         let bpi = BpiClient::new().expect("client should build");
         let data = bpi.live().gift_types().await?;
 
-        assert!(data.is_empty());
+        assert!(!data.is_empty());
+        assert!(
+            data.iter()
+                .all(|gift| gift.gift_id > 0 && !gift.gift_name.is_empty())
+        );
         Ok(())
     }
 
     #[test]
-    fn live_gift_types_contract_matches_endpoint_request() -> BpiResult<()> {
+    fn archived_gift_types_contract_matches_original_request() -> BpiResult<()> {
         let contract = contract()?;
 
         assert_eq!(contract.name, "live.gift_types");

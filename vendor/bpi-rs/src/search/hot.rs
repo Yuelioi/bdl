@@ -40,8 +40,21 @@ pub struct HotWordItem {
 /// 热搜返回数据
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct HotWordDataResponse {
-    pub code: u32,
+    pub code: i32,
     pub list: Vec<HotWordItem>,
+}
+
+impl HotWordDataResponse {
+    /// 先检查业务码，再解析根节点的热搜列表。失败回执可以没有列表。
+    pub fn from_slice(body: &[u8]) -> crate::BpiResult<Self> {
+        let decode_error =
+            |err| crate::BpiError::response_decode(err, bytes::Bytes::copy_from_slice(body));
+        crate::protocol::Receipt::Standard
+            .parse::<serde::de::IgnoredAny>(body)
+            .map_err(decode_error)?
+            .ensure_success()?;
+        serde_json::from_slice(body).map_err(decode_error)
+    }
 }
 
 #[cfg(test)]
@@ -153,8 +166,26 @@ mod tests {
     }
 
     #[test]
+    fn hotwords_reports_business_errors_before_decoding_the_list() {
+        for body in [r#"{"code":-101}"#, r#"{"code":-101,"list":"not an array"}"#] {
+            let error = HotWordDataResponse::from_slice(body.as_bytes()).unwrap_err();
+            assert_eq!(error.code(), Some(-101));
+        }
+        for body in [
+            r#"{"code":0}"#,
+            r#"{"code":0,"list":null}"#,
+            r#"{"code":0,"errno":-101,"list":[]}"#,
+            r#"{"code":2147483648,"list":[]}"#,
+            r#"{"list":[]}"#,
+        ] {
+            let error = HotWordDataResponse::from_slice(body.as_bytes()).unwrap_err();
+            assert_eq!(error.response_body(), Some(body.as_bytes()));
+        }
+    }
+
+    #[test]
     fn search_hotwords_response_fixture_parses_declared_model() -> BpiResult<()> {
-        let payload = serde_json::from_slice::<HotWordDataResponse>(include_bytes!(
+        let payload = HotWordDataResponse::from_slice(include_bytes!(
             "../../tests/contracts/search/read/hotwords/responses/success.json"
         ))?;
 

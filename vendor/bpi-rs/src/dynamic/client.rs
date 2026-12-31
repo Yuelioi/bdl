@@ -25,7 +25,8 @@ const REACTIONS_ENDPOINT: &str =
 const LOTTERY_NOTICE_ENDPOINT: &str =
     "https://api.vc.bilibili.com/lottery_svr/v1/lottery_svr/lottery_notice";
 const FORWARDS_ENDPOINT: &str = "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail/forward";
-const PICS_ENDPOINT: &str = "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail/pic";
+#[cfg(test)]
+const ARCHIVED_PICS_ENDPOINT: &str = "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail/pic";
 const FORWARD_ITEM_ENDPOINT: &str =
     "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail/forward/item";
 const LIVE_USERS_ENDPOINT: &str =
@@ -86,8 +87,8 @@ impl<'a> DynamicClient<'a> {
     }
 
     #[cfg(test)]
-    pub(crate) fn pics_endpoint(&self) -> &'static str {
-        PICS_ENDPOINT
+    pub(crate) fn archived_pics_endpoint(&self) -> &'static str {
+        ARCHIVED_PICS_ENDPOINT
     }
 
     #[cfg(test)]
@@ -176,9 +177,10 @@ impl<'a> DynamicClient<'a> {
         &self,
         params: DynamicLotteryNoticeParams,
     ) -> BpiResult<DynamicLotteryData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .get(LOTTERY_NOTICE_ENDPOINT)
             .query(&params.query_pairs(&csrf))
             .send_bpi_payload("dynamic.lottery_notice")
@@ -194,13 +196,11 @@ impl<'a> DynamicClient<'a> {
             .await
     }
 
-    /// 获取动态条目的图片。
+    /// 直接从动态详情的图文卡片读取原图，返回顺序与原文一致。
     pub async fn pics(&self, params: DynamicPicsParams) -> BpiResult<Vec<DynamicPic>> {
-        self.client
-            .get(PICS_ENDPOINT)
-            .query(&params.query_pairs())
-            .send_bpi_payload("dynamic.detail_pic")
-            .await
+        self.detail(DynamicDetailParams::new(params.id))
+            .await?
+            .pictures()
     }
 
     /// 获取被转发的动态条目。
@@ -459,7 +459,11 @@ mod tests {
                 "dynamic.detail_forward",
                 dynamic.forwards_endpoint(),
             ),
-            ("detail/pics", "dynamic.detail_pic", dynamic.pics_endpoint()),
+            (
+                "detail/pics",
+                "dynamic.detail_pic",
+                dynamic.archived_pics_endpoint(),
+            ),
             (
                 "detail/forward-item",
                 "dynamic.detail_forward_item",

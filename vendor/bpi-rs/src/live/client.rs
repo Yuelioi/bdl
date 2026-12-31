@@ -1,7 +1,7 @@
 use crate::live::danmaku::LiveDanmuInfoData;
 use crate::live::emoticons::EmoticonData;
 use crate::live::follow_up_live::{FollowUpLiveData, LiveWebListData};
-use crate::live::gift::{BlindGiftData, RoomGiftData};
+use crate::live::gift::{BlindGiftData, GiftConfig, RoomGiftData};
 use crate::live::guard::GuardListData;
 use crate::live::info::RoomInfoData;
 use crate::live::live_area::LiveParentArea;
@@ -26,7 +26,8 @@ const RECOMMEND_ENDPOINT: &str =
     "https://api.live.bilibili.com/xlive/web-interface/v1/webMain/getMoreRecList";
 const VERSION_ENDPOINT: &str =
     "https://api.live.bilibili.com/xlive/app-blink/v1/liveVersionInfo/getHomePageLiveVersion";
-const GIFT_TYPES_ENDPOINT: &str = "https://api.live.bilibili.com/gift/v1/master/getGiftTypes";
+const GIFT_CATALOG_ENDPOINT: &str =
+    "https://api.live.bilibili.com/xlive/web-room/v1/giftPanel/giftConfig";
 const ROOM_GIFT_LIST_ENDPOINT: &str =
     "https://api.live.bilibili.com/xlive/web-room/v1/giftPanel/roomGiftList";
 const BLIND_GIFT_INFO_ENDPOINT: &str =
@@ -154,12 +155,24 @@ impl<'a> LiveClient<'a> {
             .await
     }
 
-    /// 获取已登录账号的直播礼物类型列表。
-    pub async fn gift_types(&self) -> BpiResult<Vec<GiftTypeItem>> {
+    /// PC 端礼物目录，含图片、货币类型和价格。特定房间的可送范围请查询 room_gift_list。
+    pub async fn gift_catalog(&self) -> BpiResult<GiftConfig> {
         self.client
-            .get(GIFT_TYPES_ENDPOINT)
-            .send_bpi_payload("live.gift_types")
+            .get(GIFT_CATALOG_ENDPOINT)
+            .query(&[("platform", "pc")])
+            .send_bpi_payload("live.gift_catalog")
             .await
+    }
+
+    /// 从同一公开礼物目录提取编号、名称与原始价格。目录中可能包含房间专属礼物。
+    pub async fn gift_types(&self) -> BpiResult<Vec<GiftTypeItem>> {
+        Ok(self
+            .gift_catalog()
+            .await?
+            .list
+            .into_iter()
+            .map(GiftTypeItem::from)
+            .collect())
     }
 
     /// 获取直播间礼物面板。
@@ -202,7 +215,7 @@ impl<'a> LiveClient<'a> {
     pub async fn danmu_info(&self, room_id: u64, info_type: u8) -> BpiResult<LiveDanmuInfoData> {
         let query = self
             .client
-            .get_wbi_sign2(vec![
+            .sign_wbi_params(vec![
                 ("id", room_id.to_string()),
                 ("type", info_type.to_string()),
             ])
@@ -231,7 +244,7 @@ impl<'a> LiveClient<'a> {
     pub async fn lottery_info(&self, room_id: i64) -> BpiResult<LotteryInfoData> {
         let query = self
             .client
-            .get_wbi_sign2(vec![("roomid", room_id.to_string())])
+            .sign_wbi_params(vec![("roomid", room_id.to_string())])
             .await?;
 
         self.client
@@ -349,10 +362,11 @@ impl<'a> LiveClient<'a> {
         &self,
         params: LiveSilentUserListParams,
     ) -> BpiResult<SilentUserListData> {
-        let csrf = self.client.csrf().unwrap_or_default();
+        let session = self.client.session();
+        let csrf = session.csrf().unwrap_or_default();
         let form = params.form_pairs(&csrf);
 
-        self.client
+        session
             .post(SILENT_USERS_ENDPOINT)
             .form(&form)
             .send_bpi_payload("live.silent_users")
@@ -364,10 +378,11 @@ impl<'a> LiveClient<'a> {
         &self,
         params: LiveBannedUserListParams,
     ) -> BpiResult<BannedUserListData> {
-        let csrf = self.client.csrf().unwrap_or_default();
+        let session = self.client.session();
+        let csrf = session.csrf().unwrap_or_default();
         let query = params.query_pairs(&csrf);
 
-        self.client
+        session
             .get(BANNED_USERS_ENDPOINT)
             .query(&query)
             .send_bpi_payload("live.banned_users")
@@ -379,10 +394,11 @@ impl<'a> LiveClient<'a> {
         &self,
         params: LiveShieldKeywordListParams,
     ) -> BpiResult<ShieldKeywordListData> {
-        let csrf = self.client.csrf().unwrap_or_default();
+        let session = self.client.session();
+        let csrf = session.csrf().unwrap_or_default();
         let form = params.form_pairs(&csrf);
 
-        self.client
+        session
             .post(SHIELD_KEYWORDS_ENDPOINT)
             .form(&form)
             .send_bpi_payload("live.shield_keywords")

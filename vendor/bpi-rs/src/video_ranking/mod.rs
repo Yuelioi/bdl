@@ -9,7 +9,9 @@ pub(crate) const POPULAR_PRECIOUS_ENDPOINT: &str =
     "https://api.bilibili.com/x/web-interface/popular/precious";
 pub(crate) const RANKING_LIST_ENDPOINT: &str =
     "https://api.bilibili.com/x/web-interface/ranking/v2";
-pub(crate) const REGION_DYNAMIC_ENDPOINT: &str =
+// 保留原始地址以复查历史失败契约。当前分区新稿统一使用 newlist。
+#[cfg(test)]
+pub(crate) const ARCHIVED_REGION_DYNAMIC_ENDPOINT: &str =
     "https://api.bilibili.com/x/web-interface/dynamic/region";
 pub(crate) const REGION_NEWLIST_ENDPOINT: &str = "https://api.bilibili.com/x/web-interface/newlist";
 pub(crate) const REGION_NEWLIST_RANK_ENDPOINT: &str =
@@ -128,7 +130,7 @@ mod tests {
             (
                 "region-dynamic",
                 "video_ranking.region_dynamic",
-                REGION_DYNAMIC_ENDPOINT,
+                ARCHIVED_REGION_DYNAMIC_ENDPOINT,
                 VideoRegionDynamicParams::new(21)?
                     .with_page(1)?
                     .with_page_size(2)?
@@ -205,6 +207,31 @@ mod tests {
             }
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn ranking_preserves_extra_fields_and_checks_numbers() -> BpiResult<()> {
+        let bytes = fixture("ranking-list", "anonymous", "success")?;
+        let mut body: serde_json::Value = serde_json::from_slice(&bytes)?;
+        let item = &mut body["data"]["list"][0];
+        item["owner"]["mid"] = serde_json::json!(u64::MAX);
+        item["stat"]["vt"] = serde_json::json!(-1);
+        item["extra_metric"] = serde_json::json!({"flag":true});
+        let video: ranking::RankingVideoItem = serde_json::from_value(item.clone())?;
+        assert_eq!((video.owner.mid, video.stat.vt), (u64::MAX, -1));
+        // 不把额外字段或未知数据写进断言失败输出。
+        assert!(serde_json::to_value(video)? == *item);
+        for invalid in [
+            serde_json::json!(-1),
+            serde_json::json!(null),
+            serde_json::json!("123"),
+        ] {
+            item["owner"]["mid"] = invalid;
+            assert!(serde_json::from_value::<ranking::RankingVideoItem>(item.clone()).is_err());
+        }
+        item["owner"].as_object_mut().unwrap().remove("mid");
+        assert!(serde_json::from_value::<ranking::RankingVideoItem>(item.clone()).is_err());
         Ok(())
     }
 

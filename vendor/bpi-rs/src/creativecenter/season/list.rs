@@ -9,6 +9,7 @@ use super::models::{Season, Section};
 /// 合集列表返回结构
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SeasonListData {
+    #[serde(deserialize_with = "crate::models::serde_utils::list_or_null")]
     pub seasons: Vec<SeasonItem>,
     pub tip: serde_json::Value,
     pub total: u32,
@@ -24,6 +25,7 @@ pub struct SeasonItem {
     #[serde(rename = "seasonStat")]
     pub season_stat: Option<SeasonStat>,
     pub sections: Option<SectionsWrapper>,
+    #[serde(deserialize_with = "crate::models::serde_utils::list_or_null")]
     pub part_episodes: Vec<PartEpisode>,
 }
 
@@ -50,7 +52,8 @@ pub struct SeasonStat {
     pub his_rank: u32,
     pub like: u64,
     pub subscription: u64,
-    pub vt: u32,
+    /// 与稿件统计保持一致，使用有符号数保留不可用标记。
+    pub vt: i64,
 }
 
 /// 小节包装器

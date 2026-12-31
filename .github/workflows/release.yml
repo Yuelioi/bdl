@@ -19,7 +19,41 @@ jobs:
     permissions:
       contents: read
 
+  draft:
+    name: Prepare release draft
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.release.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/verify-release-tag.mjs "${{ github.ref_name }}"
+      - uses: actions/github-script@v9
+        id: release
+        with:
+          script: |
+            const fs = require('node:fs');
+            const tag = context.ref.slice('refs/tags/'.length);
+            const notes = fs.readFileSync(`docs/releases/${tag}.md`, 'utf8')
+              .replace(/^# BDL [^\r\n]+\r?\n/, '').trim();
+            if (!notes) throw new Error('Release notes are empty.');
+            const repo = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, { ...repo, per_page: 100 });
+            const existing = releases.find(r => r.tag_name === tag);
+            if (existing) {
+              if (!existing.draft || existing.target_commitish !== context.sha ||
+                  existing.body.replaceAll('\r', '').trim() !== notes.replaceAll('\r', '')) {
+                throw new Error('Refusing to replace an existing release or a conflicting draft.');
+              }
+              return existing.id;
+            }
+            const { data } = await github.rest.repos.createRelease({
+              ...repo, tag_name: tag, target_commitish: context.sha,
+              name: `BDL ${tag}`, body: notes, draft: true, prerelease: false,
+            });
+            return data.id;
+
   build:
+    needs: draft
     name: Build ${{ matrix.name }} release
     strategy:
       fail-fast: false
@@ -27,19 +61,9 @@ jobs:
         include:
           - name: Windows x64
             platform: windows-latest
-            target: ""
             args: ""
-          - name: macOS Apple Silicon
-            platform: macos-latest
-            target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin
-          - name: macOS Intel
-            platform: macos-latest
-            target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin
           - name: Linux x64
             platform: ubuntu-22.04
-            target: ""
             args: --bundles appimage,deb
 
     runs-on: ${{ matrix.platform }}
@@ -66,8 +90,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.90
-        with:
-          targets: ${{ matrix.target }}
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -97,16 +119,6 @@ jobs:
         shell: pwsh
         run: python scripts/prepare-windows-nsis.py --tools-dir "$env:LOCALAPPDATA/tauri"
 
-      - name: Read release notes
-        id: release-notes
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const fs = require('node:fs');
-            const notesPath = `docs/releases/${context.ref.replace('refs/tags/', '')}.md`;
-            const notes = fs.existsSync(notesPath) ? fs.readFileSync(notesPath, 'utf8') : '';
-            core.setOutput('body', notes.replace(/^# BDL [^\r\n]+\r?\n/, '').trim());
-
       - name: Build and stage release
         uses: tauri-apps/tauri-action@v1
         env:
@@ -115,11 +127,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
-          tagName: ${{ github.ref_name }}
-          releaseName: BDL v__VERSION__
-          releaseBody: ${{ steps.release-notes.outputs.body }}
+          releaseId: ${{ needs.draft.outputs.id }}
           releaseDraft: true
-          prerelease: false
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: true
           args: ${{ matrix.args }}
 
       - name: Verify Windows GUI subsystem
@@ -134,20 +145,6 @@ jobs:
       - name: Verify AppImage starts as an ordinary user
         if: runner.os == 'Linux'
         run: xvfb-run -a dbus-run-session -- bash scripts/smoke-linux-appimage.sh ./target/release/bundle/appimage/*.AppImage
-
-      - name: Verify macOS ad-hoc signature
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          app_path="./target/${{ matrix.target }}/release/bundle/macos/BDL.app"
-          codesign --verify --deep --strict "$app_path"
-          signature_details="$(codesign -dv --verbose=4 "$app_path" 2>&1)"
-          printf '%s\n' "$signature_details"
-          if [[ "$signature_details" != *"Signature=adhoc"* ]]; then
-            echo "Expected an ad-hoc macOS signature." >&2
-            exit 1
-          fi
 
   android:
     name: Build Android ARM64 release
@@ -231,10 +228,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
-        run: gh release upload "${{ github.ref_name }}" dist/android/* --clobber
+        run: |
+          set -euo pipefail
+          test "$(gh release view "${{ github.ref_name }}" --json isDraft --jq .isDraft)" = true
+          gh release upload "${{ github.ref_name }}" dist/android/* --clobber
 
-  publish:
-    name: Publish staged release
+  stage-cli:
+    name: Attach CLI archives to the draft
     needs: [build, android, cli]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -254,88 +254,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          test "$(gh release view "${{ github.ref_name }}" --json isDraft --jq .isDraft)" = true
           cd dist/cli
           sha256sum --check *.sha256
           gh release upload "${{ github.ref_name }}" ./* --clobber --repo "${{ github.repository }}"
-
-      - name: Normalize updater download URLs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist/updater
-          release_id="$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
-            --jq '.[] | select(.tag_name == "${{ github.ref_name }}") | .id')"
-          test -n "$release_id"
-          gh api "repos/${{ github.repository }}/releases/${release_id}/assets?per_page=100" \
-            > dist/updater/assets.json
-          manifest_id="$(jq -r '.[] | select(.name == "latest.json") | .id' dist/updater/assets.json)"
-          test -n "$manifest_id"
-          gh api -H 'Accept: application/octet-stream' \
-            "repos/${{ github.repository }}/releases/assets/${manifest_id}" \
-            > dist/updater/latest.json
-          node scripts/normalize-updater-manifest.mjs \
-            dist/updater/latest.json \
-            dist/updater/assets.json \
-            "${{ github.ref_name }}"
-          gh release upload "${{ github.ref_name }}" \
-            dist/updater/latest.json \
-            --clobber \
-            --repo "${{ github.repository }}"
-
-      - name: Publish GitHub release
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const tag = context.ref.replace('refs/tags/', '');
-            const releases = await github.paginate(
-              github.rest.repos.listReleases,
-              { ...context.repo, per_page: 100 },
-            );
-            const release = releases.find(({ tag_name }) => tag_name === tag);
-            if (!release) {
-              throw new Error(`Draft release for ${tag} was not found.`);
-            }
-            // Linux packages must never consume another installer's fallback URL.
-            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
-              ...context.repo, release_id: release.id, per_page: 100,
-            });
-            const manifestAsset = assets.find(({ name }) => name === 'latest.json');
-            for (const [platform, extension] of [
-              ['windows-x64', 'zip'], ['linux-x64', 'tar.gz'],
-              ['macos-arm64', 'tar.gz'], ['macos-x64', 'tar.gz'],
-            ]) {
-              const name = `bdl-cli-${tag.slice(1)}-${platform}.${extension}`;
-              for (const required of [name, `${name}.sha256`]) {
-                if (!assets.some(asset => asset.name === required && asset.size > 0)) {
-                  throw new Error(`Missing CLI release asset ${required}`);
-                }
-              }
-            }
-            if (!manifestAsset) throw new Error('Signed updater manifest is missing.');
-            const response = await github.rest.repos.getReleaseAsset({
-              ...context.repo, asset_id: manifestAsset.id,
-              headers: { accept: 'application/octet-stream' },
-            });
-            const manifest = JSON.parse(typeof response.data === 'string'
-              ? response.data : Buffer.from(response.data).toString('utf8'));
-            for (const [format, extension] of [['appimage', '.AppImage'], ['deb', '.deb']]) {
-              const target = `linux-x86_64-${format}`;
-              const entry = manifest.platforms?.[target];
-              if (!entry?.signature || !entry?.url) throw new Error(`Missing signed updater target ${target}`);
-              const artifact = assets.find((asset) =>
-                entry.url === `https://github.com/${context.repo.owner}/${context.repo.repo}/releases/download/${tag}/${asset.name}`);
-              if (!artifact?.name.endsWith(extension)) {
-                throw new Error(`Updater target ${target} does not point to its uploaded ${extension} package.`);
-              }
-            }
-            const published = await github.rest.repos.updateRelease({
-              ...context.repo,
-              release_id: release.id,
-              draft: false,
-              prerelease: false,
-              make_latest: 'true',
-            });
-            core.info(`Published ${published.data.tag_name} as the latest release.`);

@@ -54,7 +54,7 @@ impl<'a> ArticleClient<'a> {
 
     /// 获取专栏内容。
     pub async fn view(&self, params: ArticleViewParams) -> BpiResult<ArticleViewData> {
-        let signed_params = self.client.get_wbi_sign2(params.query_pairs()).await?;
+        let signed_params = self.client.sign_wbi_params(params.query_pairs()).await?;
 
         self.client
             .get(VIEW_ENDPOINT)
@@ -65,7 +65,7 @@ impl<'a> ArticleClient<'a> {
 
     /// 获取专栏内容引用的专栏、视频或直播卡片。
     pub async fn cards(&self, params: ArticleCardsParams) -> BpiResult<CardData> {
-        let signed_params = self.client.get_wbi_sign2(params.query_pairs()).await?;
+        let signed_params = self.client.sign_wbi_params(params.query_pairs()).await?;
 
         self.client
             .get(CARDS_ENDPOINT)

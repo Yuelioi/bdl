@@ -245,6 +245,8 @@ impl CommentCountParams {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommentListData {
+    /// 楼中楼响应附带的根评论。
+    pub root: Option<Comment>,
     pub page: Option<PageInfo>,
     pub cursor: Option<Cursor>,        // 评论列表游标
     pub replies: Option<Vec<Comment>>, // 评论列表，禁用时为 null

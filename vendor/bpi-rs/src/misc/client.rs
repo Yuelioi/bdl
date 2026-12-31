@@ -74,14 +74,15 @@ impl<'a> MiscClient<'a> {
 
     /// 生成 bili_ticket payload。
     pub async fn bili_ticket(&self) -> BpiResult<TicketData> {
-        let csrf = self.client.csrf().unwrap_or_default();
+        let session = self.client.session();
+        let csrf = session.csrf().unwrap_or_default();
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|err| BpiError::network(format!("failed to get UNIX timestamp: {err}")))?
             .as_secs();
         let params = ticket_request_params(timestamp, csrf.as_str())?;
 
-        self.client
+        session
             .post(BILI_TICKET_ENDPOINT)
             .query(&params)
             .send_bpi_payload("misc.bili_ticket")

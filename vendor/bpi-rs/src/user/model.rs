@@ -388,9 +388,9 @@ pub struct UserFollowing {
     /// 关注时间戳，单位秒。
     #[serde(default)]
     pub mtime: u64,
-    /// 关系分组 ID 列表。
+    /// 关系分组 ID 列表。内置分组可为负数，与 [`UserFollowTag`] 一致。
     #[serde(default)]
-    pub tag: Option<Vec<u64>>,
+    pub tag: Option<Vec<i64>>,
     /// 该用户是否被特别关注。
     #[serde(default)]
     pub special: u8,
@@ -442,9 +442,9 @@ pub struct UserFollower {
     /// Bilibili 返回时的关注时间戳，单位秒。
     #[serde(default)]
     pub mtime: Option<u64>,
-    /// 关系分组 ID 列表。
+    /// 关系分组 ID 列表。内置分组可为负数，与 [`UserFollowTag`] 一致。
     #[serde(default)]
-    pub tag: Option<Vec<u64>>,
+    pub tag: Option<Vec<i64>>,
     /// 该用户是否被特别关注。
     #[serde(default)]
     pub special: u8,

@@ -29,19 +29,16 @@ pub fn sanitize_url_for_logging(url: &str) -> String {
 
     let safe_pairs = parsed
         .query_pairs()
-        .filter(|(key, _)| !is_sensitive_query_key(key))
+        .filter(|(key, _)| matches!(key.as_ref(), "mid" | "aid" | "cid" | "pn" | "ps" | "page"))
+        .filter(|(_, value)| value.bytes().all(|b| b.is_ascii_digit()))
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect::<Vec<_>>();
-
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.set_fragment(None);
     parsed.set_query(None);
-
     if !safe_pairs.is_empty() {
-        let query = safe_pairs
-            .into_iter()
-            .map(|(key, value)| format!("{key}={value}"))
-            .collect::<Vec<_>>()
-            .join("&");
-        parsed.set_query(Some(&query));
+        parsed.query_pairs_mut().extend_pairs(safe_pairs);
     }
 
     parsed.to_string()
@@ -56,32 +53,37 @@ pub fn sanitize_header_for_logging(name: &str, value: &str) -> Option<(String, S
     Some((name.to_string(), value.to_string()))
 }
 
-fn is_sensitive_query_key(key: &str) -> bool {
-    matches!(
-        key.to_ascii_lowercase().as_str(),
-        "sessdata"
-            | "dedeuserid"
-            | "dedeuserid__ckmd5"
-            | "bili_jct"
-            | "csrf"
-            | "csrf_token"
-            | "w_rid"
-            | "access_key"
-            | "token"
-            | "cookie"
-    )
-}
-
 fn is_sensitive_header_name(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
-        "cookie" | "authorization" | "proxy-authorization" | "set-cookie"
+        "cookie"
+            | "authorization"
+            | "proxy-authorization"
+            | "set-cookie"
+            | "x-csrf-token"
+            | "x-upos-auth"
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_and_auth_query_keys_are_never_logged() {
+        let url = sanitize_url_for_logging(
+            "https://someone:secret@example.org/path?refresh_token=x&qrcode_key=y&new_secret=z&mid=42#private",
+        );
+        assert_eq!(url, "https://example.org/path?mid=42");
+    }
+
+    #[test]
+    fn private_message_query_identity_is_not_logged() {
+        let url = sanitize_url_for_logging(
+            "https://api.vc.bilibili.com/web_im/v1/web_im/send_msg?w_sender_uid=1000001&w_receiver_id=1000002&w_dev_id=private-device&w_rid=signature&talker_id=1000002",
+        );
+        assert_eq!(url, "https://api.vc.bilibili.com/web_im/v1/web_im/send_msg");
+    }
 
     #[test]
     fn sanitize_url_for_logging_removes_sensitive_query_values() {

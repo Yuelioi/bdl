@@ -55,10 +55,11 @@ impl<'a> VideoClient<'a> {
         &self,
         params: VideoWatchProgressParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post(WATCH_PROGRESS_ENDPOINT)
             .multipart(form)
             .send_bpi_optional_payload("video.watch_progress.report")

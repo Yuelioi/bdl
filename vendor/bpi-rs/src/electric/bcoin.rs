@@ -94,9 +94,10 @@ impl<'a> ElectricClient<'a> {
         &self,
         params: BcoinQuickPayParams,
     ) -> BpiResult<BcoinQuickPayData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(BCOIN_QUICK_PAY_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("electric.bcoin.quick_pay")

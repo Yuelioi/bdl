@@ -25,6 +25,7 @@ pub struct ArchiveStat {
 /// 稿件基本信息
 #[derive(Debug, Serialize, Clone, Deserialize)]
 pub struct Archive {
+    pub mid: i64,
     pub aid: i64,
     pub bvid: String,
     pub title: String,
@@ -40,7 +41,8 @@ pub struct ArcAudit {
     pub archive: Option<Archive>,
     #[serde(rename = "Videos")]
     pub videos: Option<serde_json::Value>,
-    pub stat: ArchiveStat,
+    /// 创作中心可能尚未提供统计。缺失数据不能当作零播放。
+    pub stat: Option<ArchiveStat>,
     pub state_panel: i64,
     pub parent_tname: Option<String>,
     pub typename: Option<String>,
@@ -60,6 +62,7 @@ pub struct PageInfo {
 /// 稿件列表数据
 #[derive(Debug, Serialize, Clone, Deserialize)]
 pub struct SpArchivesData {
+    #[serde(deserialize_with = "crate::models::serde_utils::list_or_null")]
     pub arc_audits: Vec<ArcAudit>,
     pub page: PageInfo,
     pub play_type: i64,
@@ -199,6 +202,17 @@ mod tests {
         ] {
             let payload = ApiEnvelope::<SpArchivesData>::from_slice(bytes)?.into_payload()?;
             assert_eq!(payload.arc_audits.len(), 1);
+            assert!(payload.arc_audits[0].stat.is_some());
+            let mut raw: serde_json::Value = serde_json::from_slice(bytes)?;
+            let rows = raw["data"]["arc_audits"].as_array_mut().unwrap();
+            let mut pending = rows[0].clone();
+            pending["stat"] = serde_json::Value::Null;
+            rows.push(pending);
+            let page: SpArchivesData = serde_json::from_value(raw["data"].take())?;
+            assert!(page.arc_audits[0].stat.is_some());
+            assert!(page.arc_audits[1].stat.is_none());
+            assert_eq!(page.arc_audits[1].archive.as_ref().map(|a| &a.bvid),
+                       page.arc_audits[0].archive.as_ref().map(|a| &a.bvid));
         }
 
         let payload = ApiEnvelope::<ArchiveVideosData>::from_slice(include_bytes!(
@@ -263,7 +277,7 @@ mod tests {
         if let Some(body) = local_probe_body("archive-videos", "vip") {
             let payload =
                 serde_json::from_value::<ApiEnvelope<ArchiveVideosData>>(body)?.into_payload()?;
-            assert_eq!(payload.archive.aid, TEST_AID as i64);
+            assert_eq!(payload.archive.aid, i64::try_from(TEST_AID).unwrap());
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::dynamic::serde_utils::deserialize_u64_from_string_or_number;
+use crate::models::serde_utils::deserialize_u64_from_string_or_number;
 
 // --- 导航栏动态 API 结构体 ---
 
@@ -34,7 +34,7 @@ pub struct DynamicNavItem {
     pub title: String,
     /// 动态类型，8 表示视频
     #[serde(rename = "type")]
-    pub type_num: u8,
+    pub type_num: u32,
     /// 是否可见
     pub visible: bool,
 }
@@ -128,7 +128,7 @@ mod tests {
         ] {
             let payload = ApiEnvelope::<DynamicNavData>::from_slice(bytes)?.into_payload()?;
             assert_eq!(payload.items.len(), 1);
-            assert_eq!(payload.items[0].author.mid, 1);
+            assert_eq!(payload.items[0].author.mid, 1_000_001);
             assert_eq!(payload.update_num, 0);
         }
         Ok(())

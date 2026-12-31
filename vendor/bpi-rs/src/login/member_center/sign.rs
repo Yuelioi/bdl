@@ -42,9 +42,10 @@ impl<'a> LoginClient<'a> {
         &self,
         params: LoginUserSignParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(UPDATE_USER_SIGN_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("login.member_center.user_sign.update")

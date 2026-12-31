@@ -801,11 +801,11 @@ mod tests {
         assert_eq!(card.card.mid.get(), 2);
         assert_eq!(cards.len(), 1);
         assert_eq!(infos.len(), 1);
-        assert_eq!(medal_wall.uid.get(), 2);
+        assert_eq!(medal_wall.uid.get(), 1_000_001);
         assert_eq!(name_to_uid.uid_list.len(), 1);
         assert_eq!(nav_stat.channel.master, 0);
         assert_eq!(relation_stat.mid.get(), 2);
-        assert_eq!(space_info.mid.get(), 2);
+        assert_eq!(space_info.mid.get(), 1_000_001);
         assert_eq!(space_notice.content, "sanitized notice");
         assert_eq!(up_stat.likes, 1);
         assert!(uploaded_videos.list.videos.is_empty());

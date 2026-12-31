@@ -241,7 +241,8 @@ impl DynamicComplexCreateParams {
 impl<'a> DynamicClient<'a> {
     /// 上传动态图片并返回标准 payload 结果。
     pub async fn upload_pic(&self, params: DynamicUploadPicParams) -> BpiResult<UploadPicData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let file = File::open(&params.file_path)
             .await
@@ -263,7 +264,7 @@ impl<'a> DynamicClient<'a> {
             .text("category", params.category)
             .text("biz", "new_dyn".to_string());
 
-        self.client
+        session
             .post(UPLOAD_PIC_ENDPOINT)
             .multipart(form)
             .send_bpi_payload("dynamic.pic.upload")
@@ -275,7 +276,8 @@ impl<'a> DynamicClient<'a> {
         &self,
         params: DynamicTextCreateParams,
     ) -> BpiResult<CreateDynamicData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = Form::new()
             .text("dynamic_id", "0")
             .text("type", "4")
@@ -284,7 +286,7 @@ impl<'a> DynamicClient<'a> {
             .text("csrf", csrf.clone())
             .text("csrf_token", csrf);
 
-        self.client
+        session
             .post(CREATE_TEXT_ENDPOINT)
             .multipart(form)
             .send_bpi_payload("dynamic.text.create")
@@ -296,10 +298,11 @@ impl<'a> DynamicClient<'a> {
         &self,
         params: DynamicComplexCreateParams,
     ) -> BpiResult<CreateComplexDynamicData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let request_body = params.request_body();
 
-        self.client
+        session
             .post(CREATE_COMPLEX_ENDPOINT)
             .header("Content-Type", "application/json")
             .query(&[("csrf", csrf)])

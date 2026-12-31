@@ -1,9 +1,12 @@
 use std::time::Duration;
 
+use crate::protocol::Receipt;
 use bytes::Bytes;
-use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::de::DeserializeOwned;
 
-use crate::{BpiError, BpiResult, response::ApiEnvelope};
+#[cfg(test)]
+use crate::BpiError;
+use crate::{BpiResult, response::ApiEnvelope};
 
 /// 可安全写入响应日志的元数据。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,10 +17,19 @@ pub struct ResponseMetadata {
 }
 
 /// 原始 HTTP 响应字节和安全响应元数据。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TransportResponse {
     pub metadata: ResponseMetadata,
     pub body: Bytes,
+}
+
+impl std::fmt::Debug for TransportResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TransportResponse")
+            .field("metadata", &self.metadata)
+            .field("body_bytes", &self.body.len())
+            .finish()
+    }
 }
 
 /// 已解码的 JSON API envelope，以及解析前观察到的响应元数据。
@@ -33,19 +45,7 @@ impl TransportResponse {
     where
         T: DeserializeOwned,
     {
-        let header: ApiEnvelope<IgnoredAny> = serde_json::from_slice(&self.body)
-            .map_err(|source| BpiError::response_decode(source, self.body.clone()))?;
-        let envelope = if header.code == 0 {
-            serde_json::from_slice(&self.body)
-                .map_err(|source| BpiError::response_decode(source, self.body.clone()))?
-        } else {
-            ApiEnvelope {
-                code: header.code,
-                data: None,
-                message: header.message,
-                status: header.status,
-            }
-        };
+        let envelope = Receipt::Standard.envelope(&self.body)?;
         let mut metadata = self.metadata.clone();
         metadata.api_code = Some(envelope.code);
 

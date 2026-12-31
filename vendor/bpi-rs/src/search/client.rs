@@ -109,7 +109,7 @@ impl<'a> SearchClient<'a> {
 
     /// 获取默认 Web 搜索内容。
     pub async fn default(&self) -> BpiResult<DefaultSearchData> {
-        let signed_params = self.client.get_wbi_sign2(vec![("foo", "bar")]).await?;
+        let signed_params = self.client.sign_wbi_params(vec![("foo", "bar")]).await?;
 
         self.client
             .get(DEFAULT_ENDPOINT)
@@ -129,9 +129,12 @@ impl<'a> SearchClient<'a> {
 
     /// 获取 Web 热词列表。
     pub async fn hotwords(&self) -> BpiResult<HotWordDataResponse> {
-        let response = self.client.get(HOTWORDS_ENDPOINT).send().await?;
-
-        Ok(response.json().await?)
+        let bytes = self
+            .client
+            .get(HOTWORDS_ENDPOINT)
+            .send_request("search.hotwords")
+            .await?;
+        HotWordDataResponse::from_slice(&bytes)
     }
 
     async fn typed_search<T>(
@@ -142,7 +145,7 @@ impl<'a> SearchClient<'a> {
     where
         T: serde::de::DeserializeOwned,
     {
-        let signed_params = self.client.get_wbi_sign2(query_pairs).await?;
+        let signed_params = self.client.sign_wbi_params(query_pairs).await?;
 
         self.client
             .get(TYPED_ENDPOINT)

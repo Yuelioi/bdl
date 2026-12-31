@@ -227,8 +227,9 @@ impl CommentReportParams {
 impl<'a> CommentClient<'a> {
     /// 发布评论并返回标准 payload 结果。
     pub async fn add(&self, params: CommentAddParams) -> BpiResult<CommentData> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(ADD_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("comment.action.add")
@@ -237,8 +238,9 @@ impl<'a> CommentClient<'a> {
 
     /// 点赞或取消点赞评论，并返回标准 payload 结果。
     pub async fn like(&self, params: CommentActionParams) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(LIKE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("comment.action.like")
@@ -250,8 +252,9 @@ impl<'a> CommentClient<'a> {
         &self,
         params: CommentActionParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(DISLIKE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("comment.action.dislike")
@@ -263,8 +266,9 @@ impl<'a> CommentClient<'a> {
         &self,
         params: CommentDeleteParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(DELETE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("comment.action.delete")
@@ -273,8 +277,9 @@ impl<'a> CommentClient<'a> {
 
     /// 置顶或取消置顶评论，并返回标准 payload 结果。
     pub async fn top(&self, params: CommentActionParams) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(TOP_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("comment.action.top")
@@ -286,8 +291,9 @@ impl<'a> CommentClient<'a> {
         &self,
         params: CommentReportParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(REPORT_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("comment.action.report")

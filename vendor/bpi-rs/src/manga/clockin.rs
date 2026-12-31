@@ -4,7 +4,7 @@
 
 // ================= 数据结构 =================
 
-use crate::BpiError;
+use crate::BpiResult;
 use crate::manga::MangaClient;
 use crate::request::send_bpi_envelope;
 use crate::response::BpiResponse;
@@ -69,7 +69,7 @@ impl<'a> MangaClient<'a> {
     ///
     /// # 文档
     /// [查看API文档](https://github.com/SocialSisterYi/bilibili-API-collect/tree/master/docs/manga)
-    pub async fn manga_clock_in(&self) -> Result<BpiResponse<serde_json::Value>, BpiError> {
+    pub async fn manga_clock_in(&self) -> BpiResult<BpiResponse<serde_json::Value>> {
         let params = [("platform", "android")];
         let request = self
             .client
@@ -92,7 +92,7 @@ impl<'a> MangaClient<'a> {
     pub async fn manga_clock_in_makeup(
         &self,
         date: &str,
-    ) -> Result<BpiResponse<serde_json::Value>, BpiError> {
+    ) -> BpiResult<BpiResponse<serde_json::Value>> {
         let params = ClockInMakeupRequest {
             r#type: 0,
             date: date.to_string(),

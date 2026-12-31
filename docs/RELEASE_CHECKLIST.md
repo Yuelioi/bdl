@@ -25,6 +25,35 @@
 - [ ] 安装包与诊断输出不包含开发路径、Cookie、令牌或签名 URL。
 - [ ] 自动更新仍为最后阶段能力；启用前必须单独审核签名、回滚与渠道策略。
 
+## 本机 macOS 构建与正式发布
+
+GitHub Actions 只运行 Windows、Linux 和 Android 作业。推送版本标签会创建 **Release 草稿**。云端上传 Windows 和 Linux 安装包、更新签名、CLI 归档与校验文件，以及 Android APK 和 AAB。只有本机补齐 macOS 产物、六份更新签名和完整的 `latest.json` 后才能公开。
+
+1. 在 Windows 的干净工作区确认版本、发布说明和待发布提交，运行 `./scripts/check.ps1`。安装并配置 `lan-mac-build`，采用其中的 Tauri 配方，在局域网 Mac 上运行 `./scripts/check.sh` 并构建两个架构。设置 `$MacPython`、`$MacTool` 为技能的 Python 与 `mac_build.py` 绝对路径，`$MacDir` 为仓库外本次任务的全新目录。以下步骤按任务状态分别执行。
+
+   ```powershell
+   $Commit = git rev-parse HEAD
+   & $MacPython -B $MacTool probe
+   & $MacPython -B $MacTool start --repo $PWD.Path --ref $Commit --output $MacDir --tauri --rust 1.90.0 --cli bdl-cli bdl
+   & $MacPython -B $MacTool status --output $MacDir
+   & $MacPython -B $MacTool collect --output $MacDir
+   ```
+
+2. 对照控制文件和构建回执核对提交、任务 ID、架构、签名与文件摘要。确认两份 DMG、应用归档、CLI 和校验文件都通过验证。断线时使用原目录查询，不重复启动。正式包及回执留在 Windows。取回并验收后用 `clean --output $MacDir` 回收 Mac 临时任务。
+3. 经授权将同一提交推送为稳定版标签，等待 `Release` 工作流成功。确认主分支检查通过。`$Tag` 是 `vX.Y.Z`，`$RunId` 是该标签的工作流运行编号，`$VerificationDir` 是仓库外本版本专用目录。使用 Python 3.11+、已登录的 `gh`、本项目的 Rust 工具链和已安装依赖的 Tauri CLI。更新私钥只在 Windows 上使用，`$KeyPath` 指向既有密钥文件。
+
+   ```powershell
+   $ReleaseArgs = @('--tag', $Tag, '--run', $RunId, '--mac-dir', $MacDir, '--output', $VerificationDir)
+   python -B scripts/finalize_release.py @ReleaseArgs --key $KeyPath --stage
+   ```
+
+4. 核对草稿中 25 个附件的来源、大小和 SHA-256。确认 Android 签名与旧版一致，确认更新清单的 10 个目标均指向对应包型。`--stage` 只补齐缺失的附件。中断后沿用相同目录、运行编号和原件，先回读草稿。遇到内容冲突、提交不符或已公开的版本，停止写入并核查。
+5. 取得正式发布授权后执行下列命令。发布机会再次核对工作流、草稿、更新签名与附件，成功后将草稿公开为最新稳定版。GitHub 出现网络中断时先核对正式版本和附件，避免重复发布。
+
+   ```powershell
+   python -B scripts/finalize_release.py @ReleaseArgs --publish
+   ```
+
 ## Windows 部署与软件站同步
 
 收到 BDL 部署请求时，等本次 GitHub 正式 Release 公开，在 Windows 发布机运行 `python scripts/sync-software-site.py --tag vX.Y.Z --apply`。将 `vX.Y.Z` 换成本次部署标签。脚本核对标签与 GitHub 最新正式版一致，完成后报告五个平台的托管和公开下载来源。

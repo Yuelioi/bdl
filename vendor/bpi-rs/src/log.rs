@@ -36,13 +36,13 @@ impl FormatTime for TimeFormat {
 }
 
 // 简化的日期计算函数
-fn days_to_month_day(days: u64) -> (u32, u32) {
+fn days_to_month_day(days: u64) -> (u64, u64) {
     // 这是一个简化版本，基于平均月份长度
     // 对于生产环境，建议使用更精确的日期计算
     let year_days = days % 365;
     let month = ((year_days * 12) / 365) + 1;
     let day = (year_days % 30) + 1;
-    (month as u32, day as u32)
+    (month, day)
 }
 
 pub fn init_log() {

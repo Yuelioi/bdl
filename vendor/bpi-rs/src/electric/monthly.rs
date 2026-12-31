@@ -565,7 +565,7 @@ mod tests {
             "../../tests/contracts/electric/private-read/charge-follow-info/responses/authenticated.success.json"
         ))?
         .into_payload()?;
-        assert_eq!(follow_info.up_card.mid, 1265680561);
+        assert_eq!(follow_info.up_card.mid, 1_000_001);
         Ok(())
     }
 

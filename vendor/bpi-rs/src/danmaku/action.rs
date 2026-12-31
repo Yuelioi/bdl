@@ -362,14 +362,16 @@ impl<'a> DanmakuClient<'a> {
     /// 文档: [弹幕相关](https://github.com/SocialSisterYi/bilibili-API-collect/tree/master/docs/danmaku)
     ///
     pub async fn send(&self, params: DanmakuSendParams) -> BpiResult<DanmakuPostData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = params.form_pairs(csrf);
 
         // 签名参数加入表单
-        let signed_params = self.client.get_wbi_sign2(form.clone()).await?;
+        let signed_params = self.client.sign_wbi_params(form.clone()).await?;
+        session.ensure_current()?;
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/v2/dm/post")
             .form(&signed_params)
             .send_bpi_payload("danmaku.send")
@@ -381,8 +383,9 @@ impl<'a> DanmakuClient<'a> {
         &self,
         params: DanmakuRecallParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post("https://api.bilibili.com/x/dm/recall")
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("danmaku.recall")
@@ -394,8 +397,9 @@ impl<'a> DanmakuClient<'a> {
         &self,
         params: DanmakuBuyAdvParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post("https://api.bilibili.com/x/dm/adv/buy")
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("danmaku.adv.buy")
@@ -407,9 +411,10 @@ impl<'a> DanmakuClient<'a> {
         &self,
         params: DanmakuThumbupParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/v2/dm/thumbup/add")
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("danmaku.thumbup")
@@ -421,9 +426,10 @@ impl<'a> DanmakuClient<'a> {
         &self,
         params: DanmakuReportParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/dm/report/add")
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("danmaku.report")
@@ -435,9 +441,10 @@ impl<'a> DanmakuClient<'a> {
         &self,
         params: DanmakuEditStateParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/v2/dm/edit/state")
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("danmaku.edit.state")
@@ -449,9 +456,10 @@ impl<'a> DanmakuClient<'a> {
         &self,
         params: DanmakuEditPoolParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/v2/dm/edit/pool")
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("danmaku.edit.pool")

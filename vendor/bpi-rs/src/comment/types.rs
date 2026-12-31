@@ -98,6 +98,7 @@ pub struct Member {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Vip {
+    pub label: Option<CommentVipLabel>,
     pub vip_type: i64,
     pub vip_due_date: i64,
     pub due_remark: String,
@@ -109,6 +110,13 @@ pub struct Vip {
     pub avatar_subscript: i64,
     #[serde(rename = "nickname_color")]
     pub nickname_color: String,
+}
+
+/// 会员标签 ID 可以是负数。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CommentVipLabel {
+    pub label_id: i64,
+    pub text: String,
 }
 
 /// 会员铭牌样式

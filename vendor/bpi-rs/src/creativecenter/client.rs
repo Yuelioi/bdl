@@ -212,23 +212,23 @@ impl<'a> CreativeCenterClient<'a> {
             .await
     }
 
-    /// 获取创作者专栏趋势数据。
+    /// 获取创作者专栏趋势数据。尚无统计时返回 `None`。
     pub async fn article_trend(
         &self,
         params: UpArticleTrendParams,
-    ) -> BpiResult<Vec<ArticleTrendItem>> {
+    ) -> BpiResult<Option<Vec<ArticleTrendItem>>> {
         self.client
             .get(ARTICLE_TREND_ENDPOINT)
             .query(&params.query_pairs())
-            .send_bpi_payload("creativecenter.statistics.article_trend")
+            .send_bpi_optional_payload("creativecenter.statistics.article_trend")
             .await
     }
 
-    /// 获取创作者播放来源分布。
-    pub async fn play_source(&self) -> BpiResult<PlaySourceData> {
+    /// 获取创作者播放来源分布。尚无统计时返回 `None`。
+    pub async fn play_source(&self) -> BpiResult<Option<PlaySourceData>> {
         self.client
             .get(PLAY_SOURCE_ENDPOINT)
-            .send_bpi_payload("creativecenter.statistics.play_source")
+            .send_bpi_optional_payload("creativecenter.statistics.play_source")
             .await
     }
 
@@ -336,13 +336,13 @@ mod tests {
 
     fn assert_article_trend_future<F>(_future: F)
     where
-        F: Future<Output = BpiResult<Vec<ArticleTrendItem>>>,
+        F: Future<Output = BpiResult<Option<Vec<ArticleTrendItem>>>>,
     {
     }
 
     fn assert_play_source_future<F>(_future: F)
     where
-        F: Future<Output = BpiResult<PlaySourceData>>,
+        F: Future<Output = BpiResult<Option<PlaySourceData>>>,
     {
     }
 

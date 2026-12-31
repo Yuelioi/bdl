@@ -39,32 +39,32 @@ pub struct Danmaku {
 
 impl Danmaku {
     /// 解析 p 属性并返回 DanmakuMeta
-    pub fn parse_p(&mut self) -> Result<(), BpiError> {
+    pub fn parse_p(&mut self) -> BpiResult<()> {
+        self.meta = None;
         let parts: Vec<&str> = self.p_value.split(',').collect();
         if parts.len() < 9 {
             return Err(BpiError::parse("解析xml失败 弹幕参数不足9"));
         }
 
-        let time: f32 = parts[0].parse().unwrap_or(0.0);
-        let danmaku_type: i32 = parts[1].parse().unwrap_or(1);
-        let font_size: i32 = parts[2].parse().unwrap_or(25);
-        let color: i32 = parts[3].parse().unwrap_or(16777215); // 默认白色
-        let send_time: i64 = parts[4].parse().unwrap_or(0);
-        let pool_type: i32 = parts[5].parse().unwrap_or(0);
-        let user_hash = parts[6].to_string();
-        let dmid: i64 = parts[7].parse().unwrap_or(0);
+        fn number<T: std::str::FromStr>(text: &str, field: &str) -> BpiResult<T> {
+            text.parse()
+                .map_err(|_| BpiError::parse(format!("弹幕参数 {field} 数值无效")))
+        }
 
-        let block_level = parts[8].parse().unwrap_or(0);
+        let time: f32 = number(parts[0], "time")?;
+        if !time.is_finite() {
+            return Err(BpiError::parse("弹幕时间必须是有限数值"));
+        }
         self.meta = Some(DanmakuMeta {
             time,
-            danmaku_type,
-            font_size,
-            color,
-            send_time,
-            pool_type,
-            user_hash,
-            dmid,
-            block_level,
+            danmaku_type: number(parts[1], "danmaku_type")?,
+            font_size: number(parts[2], "font_size")?,
+            color: number(parts[3], "color")?,
+            send_time: number(parts[4], "send_time")?,
+            pool_type: number(parts[5], "pool_type")?,
+            user_hash: parts[6].to_owned(),
+            dmid: number(parts[7], "dmid")?,
+            block_level: number(parts[8], "block_level")?,
         });
         Ok(())
     }
@@ -104,7 +104,8 @@ impl DanmakuXmlListParams {
     }
 }
 
-pub(crate) fn parse_deflate_danmaku_xml(bytes: &[u8]) -> BpiResult<DanmakuXml> {
+/// 解析以 DEFLATE 压缩的 XML 弹幕响应。
+pub fn parse_deflate_danmaku_xml(bytes: &[u8]) -> BpiResult<DanmakuXml> {
     let mut decoder = DeflateDecoder::new(bytes);
     let mut xml = String::new();
     decoder
@@ -133,6 +134,47 @@ mod tests {
     use tracing::info;
 
     const TEST_CID: u64 = 16546;
+
+    #[test]
+    fn malformed_metadata_is_never_replaced_by_defaults() -> BpiResult<()> {
+        let valid = [
+            "1.5",
+            "1",
+            "25",
+            "16777215",
+            "4294967296",
+            "0",
+            "hash",
+            "9223372036854775807",
+            "0",
+        ];
+        let mut item = Danmaku {
+            content: String::new(),
+            p_value: valid.join(","),
+            meta: None,
+        };
+        item.parse_p()?;
+        let meta = item.meta.as_ref().unwrap();
+        assert_eq!((meta.dmid, meta.send_time), (i64::MAX, 1_i64 << 32));
+        for (i, invalid) in [
+            (0, "NaN"),
+            (0, "1e99"),
+            (1, "bad"),
+            (2, ""),
+            (3, "2147483648"),
+            (4, "9223372036854775808"),
+            (5, "0.1"),
+            (7, "-9223372036854775809"),
+            (8, "bad"),
+        ] {
+            let mut parts = valid;
+            parts[i] = invalid;
+            item.p_value = parts.join(",");
+            assert!(item.parse_p().is_err());
+            assert!(item.meta.is_none());
+        }
+        Ok(())
+    }
 
     #[derive(Debug, Deserialize)]
     struct BinaryFixture {

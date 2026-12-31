@@ -17,6 +17,8 @@ pub mod recommend;
 pub mod redpocket;
 pub mod report;
 pub mod silent_user_manage;
+pub mod socket;
 pub mod user;
 
 pub use client::LiveClient;
+pub use socket::{LiveCommand, LiveDanmaku, LiveEvent, LiveSocket, decode_live_events};

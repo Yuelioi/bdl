@@ -2,8 +2,12 @@
 
 pub mod action;
 pub mod client;
+mod density;
+pub use density::{DensityBucket, SegmentDensity};
 pub mod danmaku_xml;
 pub mod history;
+pub mod proto;
+pub use proto::{DanmakuElement, DanmakuSegment, DanmakuView};
 
 pub mod snapshot;
 pub mod thumbup;

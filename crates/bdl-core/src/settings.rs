@@ -35,6 +35,7 @@ impl ProxyMode {
         builder: reqwest::ClientBuilder,
         proxy_url: Option<&str>,
     ) -> BdlResult<reqwest::ClientBuilder> {
+        let builder = bpi_rs::client::with_bundled_roots(builder);
         match self {
             Self::System => Ok(builder),
             Self::Direct => Ok(builder.no_proxy()),

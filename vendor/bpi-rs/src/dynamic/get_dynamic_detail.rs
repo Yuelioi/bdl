@@ -226,7 +226,7 @@ mod tests {
                 .expect("sanitized fixture should include my_info");
             assert_eq!(my_info.dyns, 0);
             assert_eq!(my_info.following, 0);
-            assert_eq!(my_info.mid, 1);
+            assert_eq!(my_info.mid, 1_000_001);
         }
         Ok(())
     }

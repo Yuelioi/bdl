@@ -198,6 +198,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn numeric_ids_keep_unsigned_range_and_require_integer_json() {
+        fn validate<T: serde::de::DeserializeOwned + serde::Serialize>() {
+            for id in [1, 1_u64 << 32, 1_u64 << 63, u64::MAX] {
+                let decoded: T = serde_json::from_str(&id.to_string()).unwrap();
+                assert_eq!(
+                    serde_json::to_value(decoded).unwrap(),
+                    serde_json::json!(id)
+                );
+            }
+            for invalid in ["0", "-1", "18446744073709551616", "1.5", "null", r#""42""#] {
+                assert!(serde_json::from_str::<T>(invalid).is_err());
+            }
+        }
+        validate::<Aid>();
+        validate::<Mid>();
+        validate::<Cid>();
+        validate::<AudioId>();
+        validate::<RoomId>();
+        validate::<MediaId>();
+        validate::<SeasonId>();
+        validate::<EpisodeId>();
+        validate::<NoteId>();
+        validate::<Cvid>();
+    }
+
+    #[test]
     fn aid_rejects_zero() {
         let err = Aid::new(0).unwrap_err();
 

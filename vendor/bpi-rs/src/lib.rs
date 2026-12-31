@@ -1,3 +1,6 @@
+#[cfg(feature = "api")]
+pub mod api;
+
 #[cfg(feature = "activity")]
 pub mod activity;
 
@@ -85,8 +88,10 @@ pub mod client;
 pub mod err;
 pub mod ids;
 pub mod log;
-#[doc(hidden)]
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
 pub mod probe;
+mod protocol;
 pub mod request;
 pub mod response;
 pub mod session;
@@ -98,6 +103,7 @@ mod testing;
 
 // bv aid互转, 以及生成wbi
 pub mod utils;
+pub mod verification;
 
 pub use client::{BpiClient, DEFAULT_USER_AGENT};
 pub use err::error::BpiError;

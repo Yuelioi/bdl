@@ -9,7 +9,7 @@ use super::params::{PopularSeriesOneParams, VideoPopularListParams};
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PopularListData {
     /// 视频列表
-    pub list: Vec<serde_json::Value>, // 视频内容复杂，这里用Value代替
+    pub list: Vec<super::ranking::RankingVideoItem>,
     /// 是否有更多数据
     pub no_more: bool,
 }
@@ -82,7 +82,7 @@ pub struct PopularSeriesOneData {
     /// 提醒
     pub reminder: Option<String>,
     /// 选期视频列表
-    pub list: Vec<serde_json::Value>,
+    pub list: Vec<super::ranking::RankingVideoItem>,
 }
 
 #[cfg(test)]

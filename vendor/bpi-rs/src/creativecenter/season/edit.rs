@@ -110,14 +110,15 @@ impl<'a> CreativeCenterClient<'a> {
         season: SeasonEdit,
         sorts: Vec<SeasonSectionSort>,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let payload = json!({
             "season": season,
             "sorts": sorts
         });
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/edit")
             .query(&[("csrf", csrf)])
             .json(&payload)
@@ -141,14 +142,15 @@ impl<'a> CreativeCenterClient<'a> {
         section: SeasonSectionEdit,
         sorts: Vec<SectionSort>,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let payload = json!({
             "section": section,
             "sorts": sorts
         });
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/section/edit")
             .query(&[("csrf", csrf)])
             .json(&payload)
@@ -173,11 +175,12 @@ impl<'a> CreativeCenterClient<'a> {
         section: EpisodeEdit,
         sorts: Vec<EpisodeSort>,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let payload = EpisodeEditPayload { section, sorts };
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/section/episode/edit")
             .query(&[("csrf", csrf)])
             .json(&payload)
@@ -194,14 +197,15 @@ impl<'a> CreativeCenterClient<'a> {
         season_id: u64,
         enable: bool,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let params = vec![
             ("csrf", csrf),
             ("season_id", season_id.to_string()),
             ("no_section", (if enable { "0" } else { "1" }).to_string()),
         ];
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/section/switch")
             .form(&params)
             .send_bpi_optional_payload("creativecenter.season.section.switch")
@@ -226,14 +230,15 @@ impl<'a> CreativeCenterClient<'a> {
         section_id: u64,
         episodes: Vec<Episode>,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let payload = SectionAddEpisodesRequest {
             section_id,
             episodes,
         };
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/section/episodes/add")
             .json(&payload)
             .query(&[("csrf", csrf)])

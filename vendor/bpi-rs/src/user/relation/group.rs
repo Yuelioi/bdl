@@ -141,10 +141,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserGroupCreateParams,
     ) -> BpiResult<CreateTagResponseData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/tag/create")
             .multipart(form)
             .send_bpi_payload("user.group.create")
@@ -155,10 +156,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserGroupUpdateParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/tag/update")
             .multipart(form)
             .send_bpi_optional_payload("user.group.update")
@@ -169,10 +171,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserGroupDeleteParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/tag/del")
             .multipart(form)
             .send_bpi_optional_payload("user.group.delete")
@@ -183,10 +186,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserGroupUsersParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/tags/addUsers")
             .multipart(form)
             .send_bpi_optional_payload("user.group.users.add")
@@ -197,10 +201,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserGroupUsersParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/tags/addUsers")
             .multipart(form)
             .send_bpi_optional_payload("user.group.users.remove")
@@ -211,10 +216,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserGroupUsersParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/tags/copyUsers")
             .multipart(form)
             .send_bpi_optional_payload("user.group.users.copy")
@@ -225,10 +231,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserGroupMoveUsersParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/relation/tags/moveUsers")
             .multipart(form)
             .send_bpi_optional_payload("user.group.users.move")

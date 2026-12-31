@@ -161,7 +161,9 @@ mod tests {
                 );
 
                 if vip.vip_due_date > 0 {
-                    let due_date = chrono::DateTime::from_timestamp_millis(vip.vip_due_date as i64);
+                    let due_date = i64::try_from(vip.vip_due_date)
+                        .ok()
+                        .and_then(chrono::DateTime::from_timestamp_millis);
                     if let Some(date) = due_date {
                         tracing::info!("会员到期时间: {}", date.format("%Y-%m-%d %H:%M:%S"));
                     }
@@ -296,8 +298,9 @@ mod tests {
                     return;
                 };
                 if vip.vip_due_date > 0
-                    && let Some(due_date) =
-                        chrono::DateTime::from_timestamp_millis(vip.vip_due_date as i64)
+                    && let Some(due_date) = i64::try_from(vip.vip_due_date)
+                        .ok()
+                        .and_then(chrono::DateTime::from_timestamp_millis)
                 {
                     let now = chrono::Utc::now();
                     let duration = due_date.signed_duration_since(now);

@@ -18,8 +18,9 @@ const RESOURCE_CLEAN_ENDPOINT: &str = "https://api.bilibili.com/x/v3/fav/resourc
 impl<'a> FavClient<'a> {
     /// 创建收藏夹并返回标准 payload 结果。
     pub async fn add_folder(&self, params: FavFolderAddParams) -> BpiResult<FavFolderInfo> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(FOLDER_ADD_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("fav.folder.add")
@@ -28,8 +29,9 @@ impl<'a> FavClient<'a> {
 
     /// 编辑收藏夹并返回标准 payload 结果。
     pub async fn edit_folder(&self, params: FavFolderEditParams) -> BpiResult<FavFolderInfo> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(FOLDER_EDIT_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("fav.folder.edit")
@@ -38,8 +40,9 @@ impl<'a> FavClient<'a> {
 
     /// 删除收藏夹并返回标准 payload 结果。
     pub async fn delete_folders(&self, params: FavFolderDeleteParams) -> BpiResult<i32> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(FOLDER_DEL_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("fav.folder.delete")
@@ -48,8 +51,9 @@ impl<'a> FavClient<'a> {
 
     /// 复制收藏资源并返回标准 payload 结果。
     pub async fn copy_resources(&self, params: FavResourceTransferParams) -> BpiResult<i32> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(RESOURCE_COPY_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("fav.resource.copy")
@@ -58,8 +62,9 @@ impl<'a> FavClient<'a> {
 
     /// 移动收藏资源并返回标准 payload 结果。
     pub async fn move_resources(&self, params: FavResourceTransferParams) -> BpiResult<i32> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(RESOURCE_MOVE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("fav.resource.move")
@@ -68,8 +73,9 @@ impl<'a> FavClient<'a> {
 
     /// 删除收藏资源并返回标准 payload 结果。
     pub async fn delete_resources(&self, params: FavResourceBatchDeleteParams) -> BpiResult<i32> {
-        let csrf = self.client.csrf()?;
-        self.client
+        let session = self.client.session();
+        let csrf = session.csrf()?;
+        session
             .post(RESOURCE_BATCH_DEL_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("fav.resource.batch_delete")
@@ -78,9 +84,10 @@ impl<'a> FavClient<'a> {
 
     /// 清理失效收藏资源并返回标准 payload 结果。
     pub async fn clean_resources(&self, params: FavResourceCleanParams) -> BpiResult<i32> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(RESOURCE_CLEAN_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("fav.resource.clean")

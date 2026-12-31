@@ -9,8 +9,8 @@ use crate::video_ranking::precious_videos::PreciousVideoData;
 use crate::video_ranking::ranking::RankingListData;
 use crate::video_ranking::{
     POPULAR_LIST_ENDPOINT, POPULAR_PRECIOUS_ENDPOINT, POPULAR_SERIES_LIST_ENDPOINT,
-    POPULAR_SERIES_ONE_ENDPOINT, RANKING_LIST_ENDPOINT, REGION_DYNAMIC_ENDPOINT,
-    REGION_NEWLIST_ENDPOINT, REGION_NEWLIST_RANK_ENDPOINT, REGION_TAG_DYNAMIC_ENDPOINT,
+    POPULAR_SERIES_ONE_ENDPOINT, RANKING_LIST_ENDPOINT, REGION_NEWLIST_ENDPOINT,
+    REGION_NEWLIST_RANK_ENDPOINT, REGION_TAG_DYNAMIC_ENDPOINT,
 };
 use crate::{BilibiliRequest, BpiClient, BpiResult};
 
@@ -52,7 +52,7 @@ impl<'a> VideoRankingClient<'a> {
 
     #[cfg(test)]
     pub(crate) fn region_dynamic_endpoint(&self) -> &'static str {
-        REGION_DYNAMIC_ENDPOINT
+        REGION_NEWLIST_ENDPOINT
     }
 
     #[cfg(test)]
@@ -92,7 +92,7 @@ impl<'a> VideoRankingClient<'a> {
         &self,
         params: PopularSeriesOneParams,
     ) -> BpiResult<PopularSeriesOneData> {
-        let signed_params = self.client.get_wbi_sign2(params.query_pairs()).await?;
+        let signed_params = self.client.sign_wbi_params(params.query_pairs()).await?;
 
         self.client
             .get(POPULAR_SERIES_ONE_ENDPOINT)
@@ -118,13 +118,13 @@ impl<'a> VideoRankingClient<'a> {
             .await
     }
 
-    /// 获取分区最新视频列表。
+    /// 按分区读取最新投稿。使用 newlist，页号和每页数量传至同一次请求。
     pub async fn region_dynamic(
         &self,
         params: VideoRegionDynamicParams,
     ) -> BpiResult<RegionArchivesData> {
         self.client
-            .get(REGION_DYNAMIC_ENDPOINT)
+            .get(REGION_NEWLIST_ENDPOINT)
             .query(&params.query_pairs())
             .send_bpi_payload("video_ranking.region_dynamic")
             .await
@@ -298,7 +298,7 @@ mod tests {
         );
         assert_eq!(
             video_ranking.region_dynamic_endpoint(),
-            "https://api.bilibili.com/x/web-interface/dynamic/region"
+            "https://api.bilibili.com/x/web-interface/newlist"
         );
         assert_eq!(
             video_ranking.region_tag_dynamic_endpoint(),
@@ -406,8 +406,8 @@ mod tests {
                 false,
             ),
             (
-                "region-dynamic",
-                "video_ranking.region_dynamic",
+                "region-newlist",
+                "video_ranking.region_newlist",
                 video_ranking.region_dynamic_endpoint(),
                 false,
             ),

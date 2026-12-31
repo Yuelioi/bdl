@@ -171,10 +171,11 @@ fn bool_flag(value: bool) -> String {
 impl<'a> NoteClient<'a> {
     /// 保存视频笔记并返回标准 payload 结果。
     pub async fn add(&self, params: NoteAddParams) -> BpiResult<NoteAddResponseData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.form_pairs(csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/note/add")
             .form(&form)
             .send_bpi_payload("note.add")
@@ -183,10 +184,11 @@ impl<'a> NoteClient<'a> {
 
     /// 删除视频笔记并返回标准 payload 结果。
     pub async fn delete(&self, params: NoteDeleteParams) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.form_pairs(csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/note/del")
             .form(&form)
             .send_bpi_optional_payload("note.delete")

@@ -2,8 +2,6 @@
 mod live_gate_tests {
     use std::path::Path;
 
-    const OFFLINE_ASYNC_TEST_FILES: &[&str] = &["src/probe/run.rs"];
-
     #[test]
     fn legacy_tokio_tests_are_ignored_by_default() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -14,9 +12,6 @@ mod live_gate_tests {
                 .strip_prefix(root)
                 .expect("source file should be under root");
             let relative = relative.to_string_lossy().replace('\\', "/");
-            if OFFLINE_ASYNC_TEST_FILES.contains(&relative.as_str()) {
-                continue;
-            }
 
             let source = std::fs::read_to_string(&file).expect("source file should be readable");
             let lines = source.lines().collect::<Vec<_>>();

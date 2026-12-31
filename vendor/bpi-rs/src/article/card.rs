@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub type CardData = std::collections::HashMap<String, CardItem>;
 
 /// 卡片项目（可以是视频、专栏或直播间）
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum CardItem {
     /// 视频卡片
@@ -21,6 +21,29 @@ pub enum CardItem {
 
     /// 未知卡片类型
     Unknown(serde_json::Value),
+}
+
+// 可识别的卡片必须通过相应模型，避免数值错误被 Unknown 吞掉。
+impl<'de> Deserialize<'de> for CardItem {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        if value.get("aid").is_some() && value.get("stat").is_some() {
+            return VideoCard::deserialize(value)
+                .map(|v| Self::Video(Box::new(v)))
+                .map_err(serde::de::Error::custom);
+        }
+        if value.get("author").is_some() && value.get("stats").is_some() {
+            return ArticleCard::deserialize(value)
+                .map(|v| Self::Article(Box::new(v)))
+                .map_err(serde::de::Error::custom);
+        }
+        if value.get("room_id").is_some() && value.get("area_v2_name").is_some() {
+            return LiveCard::deserialize(value)
+                .map(|v| Self::Live(Box::new(v)))
+                .map_err(serde::de::Error::custom);
+        }
+        Ok(Self::Unknown(value))
+    }
 }
 
 /// 视频卡片
@@ -151,9 +174,9 @@ pub struct VideoStat {
     /// 播放数
     pub view: i64,
     /// VT值
-    pub vt: i32,
+    pub vt: i64,
     /// VV值
-    pub vv: i32,
+    pub vv: i64,
 }
 
 /// 专栏卡片
@@ -164,7 +187,7 @@ pub struct ArticleCard {
     /// 申请时间
     pub apply_time: String,
     /// 属性
-    pub attributes: i32,
+    pub attributes: Option<i32>,
     /// 认证标记
     #[serde(rename = "authenMark")]
     pub authen_mark: Option<serde_json::Value>,
@@ -189,7 +212,7 @@ pub struct ArticleCard {
     /// 争议信息
     pub dispute: Option<serde_json::Value>,
     /// 动态内容
-    pub dynamic: String,
+    pub dynamic: Option<String>,
     /// 专栏ID
     pub id: i64,
     /// 图片URL列表
@@ -417,6 +440,11 @@ mod tests {
 
             assert!(payload.contains_key("av2"));
             assert!(payload.contains_key("cv1"));
+            assert!(matches!(payload.get("av2"), Some(CardItem::Video(_))));
+            assert!(matches!(payload.get("cv1"), Some(CardItem::Article(_))));
+            assert!(
+                matches!(payload.get("cv2"),Some(CardItem::Article(card)) if card.attributes.is_none() && card.dynamic.is_none())
+            );
         }
         Ok(())
     }
@@ -452,6 +480,11 @@ mod tests {
             let payload = serde_json::from_value::<ApiEnvelope<CardData>>(body)?.into_payload()?;
 
             assert!(payload.contains_key("cv1"));
+            assert!(matches!(payload.get("av2"), Some(CardItem::Video(_))));
+            assert!(matches!(payload.get("cv1"), Some(CardItem::Article(_))));
+            assert!(
+                matches!(payload.get("cv2"),Some(CardItem::Article(card)) if card.attributes.is_none() && card.dynamic.is_none())
+            );
         }
         Ok(())
     }

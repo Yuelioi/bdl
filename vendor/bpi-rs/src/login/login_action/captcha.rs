@@ -8,7 +8,7 @@ const CAPTCHA_GENERATE_ENDPOINT: &str = "https://passport.bilibili.com/x/passpor
 #[cfg(test)]
 const CAPTCHA_SOURCE: &str = "main_web";
 
-#[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeetestData {
     #[serde(rename = "type")]
     pub type_field: String,
@@ -16,24 +16,27 @@ pub struct GeetestData {
     pub geetest: Geetest,
     pub tencent: Tencent,
 }
+private_debug!(GeetestData);
 
-#[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Geetest {
     pub challenge: String,
     pub gt: String,
 }
+private_debug!(Geetest);
 
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tencent {
     pub appid: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenerateCaptcha {
     pub token: String,
     pub gt: String,
     pub challenge: String,
 }
+private_debug!(GenerateCaptcha);
 
 #[cfg(test)]
 mod tests {

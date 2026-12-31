@@ -221,10 +221,11 @@ impl<'a> VideoClient<'a> {
         &self,
         params: CollectionCreateAndAddArchivesParams,
     ) -> BpiResult<CreateSeriesResponseData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart();
 
-        self.client
+        session
             .post(CREATE_AND_ADD_ARCHIVES_ENDPOINT)
             .query(&[("csrf", csrf)])
             .multipart(form)
@@ -237,9 +238,10 @@ impl<'a> VideoClient<'a> {
         &self,
         params: CollectionDeleteSeriesParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(DELETE_SERIES_ENDPOINT)
             .query(&params.query_pairs(&csrf))
             .send_bpi_optional_payload("video.collection.series.delete")
@@ -251,9 +253,10 @@ impl<'a> VideoClient<'a> {
         &self,
         params: CollectionArchivesMutationParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(DELETE_ARCHIVES_ENDPOINT)
             .query(&[("csrf", csrf)])
             .form(&params.form_pairs())
@@ -266,9 +269,10 @@ impl<'a> VideoClient<'a> {
         &self,
         params: CollectionArchivesMutationParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(ADD_ARCHIVES_ENDPOINT)
             .query(&[("csrf", csrf)])
             .form(&params.form_pairs())
@@ -281,10 +285,11 @@ impl<'a> VideoClient<'a> {
         &self,
         params: CollectionUpdateSeriesParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart();
 
-        self.client
+        session
             .post(UPDATE_SERIES_ENDPOINT)
             .query(&[("csrf", csrf)])
             .multipart(form)

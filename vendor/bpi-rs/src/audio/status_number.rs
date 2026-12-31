@@ -39,7 +39,7 @@ mod tests {
             .await?;
         tracing::info!("{:#?}", data);
 
-        assert_eq!(data.sid, TEST_SID as i64);
+        assert_eq!(data.sid, i64::try_from(TEST_SID).unwrap());
         assert!(data.play >= 0);
         assert!(data.collect >= 0);
         assert!(data.comment >= 0);
@@ -89,7 +89,7 @@ mod tests {
             let payload =
                 ApiEnvelope::<AudioStatusNumberData>::from_slice(bytes)?.into_payload()?;
 
-            assert_eq!(payload.sid, TEST_SID as i64);
+            assert_eq!(payload.sid, i64::try_from(TEST_SID).unwrap());
         }
         Ok(())
     }
@@ -115,7 +115,7 @@ mod tests {
             let payload = serde_json::from_value::<ApiEnvelope<AudioStatusNumberData>>(body)?
                 .into_payload()?;
 
-            assert_eq!(payload.sid, TEST_SID as i64);
+            assert_eq!(payload.sid, i64::try_from(TEST_SID).unwrap());
         }
         Ok(())
     }

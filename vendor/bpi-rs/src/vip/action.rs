@@ -22,9 +22,10 @@ impl<'a> VipClient<'a> {
         &self,
         params: VipPrivilegeReceiveParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(PRIVILEGE_RECEIVE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("vip.privilege.receive")
@@ -33,9 +34,10 @@ impl<'a> VipClient<'a> {
 
     /// 增加每日 VIP 经验并返回标准 payload 结果。
     pub async fn add_experience(&self) -> BpiResult<VipExperienceData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let params = [("csrf", csrf)];
-        self.client
+        session
             .post(EXPERIENCE_ADD_ENDPOINT)
             .form(&params)
             .send_bpi_payload("vip.experience.add")

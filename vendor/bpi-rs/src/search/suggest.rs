@@ -1,4 +1,5 @@
 use crate::BpiError;
+use crate::BpiResult;
 use serde::Deserialize;
 
 /// 搜索建议结果
@@ -23,7 +24,7 @@ pub struct SearchSuggestParams {
 }
 
 impl SearchSuggestParams {
-    pub fn new(term: impl Into<String>) -> Result<Self, BpiError> {
+    pub fn new(term: impl Into<String>) -> BpiResult<Self> {
         let term = term.into().trim().to_string();
         if term.is_empty() {
             return Err(BpiError::invalid_parameter(

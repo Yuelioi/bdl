@@ -21,13 +21,13 @@ authors = ["YUELI <yuelioi1210@gmail.com>"]
 [workspace.dependencies]
 anyhow = "1"
 async-trait = "0.1"
-bpi-rs = { version = "0.3.0", default-features = false, features = ["bangumi", "cheese", "danmaku", "fav", "historytoview", "login", "user", "video"] }
+bpi-rs = { version = "=0.4.1", default-features = false, features = ["bangumi", "cheese", "danmaku", "fav", "historytoview", "login", "user", "video"] }
 bytes = "1"
 chrono = { version = "0.4", features = ["clock", "serde"] }
 futures = "0.3"
 flate2 = "1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "cookies", "gzip", "deflate", "brotli", "system-proxy", "socks"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json", "query", "cookies", "gzip", "deflate", "brotli", "system-proxy", "socks"] }
 rusqlite = { version = "0.43", features = ["bundled", "chrono", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

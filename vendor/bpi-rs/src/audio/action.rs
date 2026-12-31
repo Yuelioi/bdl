@@ -24,9 +24,10 @@ pub struct PromptData {
 impl<'a> AudioClient<'a> {
     /// 将音频歌曲添加到收藏夹，或从收藏夹中移除。
     pub async fn favorite(&self, params: AudioCollectionToFavParams) -> BpiResult<PromptData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(COLLECTION_TO_FAV_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("audio.favorite")
@@ -35,9 +36,10 @@ impl<'a> AudioClient<'a> {
 
     /// 将音频歌曲添加到合集。
     pub async fn collect(&self, params: AudioCollectionToParams) -> BpiResult<bool> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(COLLECTION_TO_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("audio.collect")
@@ -46,9 +48,10 @@ impl<'a> AudioClient<'a> {
 
     /// 给音频歌曲投币并返回标准 payload 结果。
     pub async fn coin(&self, params: AudioCoinParams) -> BpiResult<String> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(COIN_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("audio.coin")

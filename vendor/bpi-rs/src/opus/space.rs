@@ -48,8 +48,8 @@ pub struct SpaceData {
     pub items: Vec<SpaceItem>,
     /// 下一页 offset
     pub offset: String,
-    /// 更新数
-    pub update_num: u32,
+    /// 有些空间不返回更新数。缺失时无法推断为零。
+    pub update_num: Option<u32>,
 }
 
 #[cfg(test)]

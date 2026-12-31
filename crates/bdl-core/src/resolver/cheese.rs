@@ -658,7 +658,12 @@ fn non_empty(value: String) -> Option<String> {
 mod tests {
     use super::*;
     use bpi_rs::ApiEnvelope;
+    use bpi_rs::cheese::info::{CourseEpList, CourseInfo};
     use bpi_rs::cheese::videostream_url::CourseVideoStreamData;
+    use serde_json::json;
+
+    const COURSE_INFO: &[u8] =
+        include_bytes!("../../tests/fixtures/cheese/no-coupon.sanitized.json");
 
     #[test]
     fn preview_streams_are_not_treated_as_complete_episodes() {
@@ -681,12 +686,10 @@ mod tests {
 
     #[test]
     fn course_without_promotions_preserves_episode_directory() {
-        let info = ApiEnvelope::<bpi_rs::cheese::info::CourseInfo>::from_slice(include_bytes!(
-            "../../tests/fixtures/cheese/no-coupon.sanitized.json"
-        ))
-        .unwrap()
-        .into_payload()
-        .unwrap();
+        let info = ApiEnvelope::<CourseInfo>::from_slice(COURSE_INFO)
+            .unwrap()
+            .into_payload()
+            .unwrap();
         let ep_id = info.episodes[2].id;
         for focused in [None, Some(ep_id)] {
             let page = ResolvedCheesePage::from_info_episodes(
@@ -702,6 +705,39 @@ mod tests {
             assert!(page.episodes.iter().any(|episode| episode.ep_id == ep_id));
             assert_eq!(page.focused_ep_id, focused);
         }
+    }
+
+    #[test]
+    fn negative_watch_progress_preserves_focused_episode_and_paged_directory() {
+        let mut response: serde_json::Value = serde_json::from_slice(COURSE_INFO).unwrap();
+        let data = &mut response["data"];
+        // 刷新某一集时，详情中也包含其他集的观看记录。
+        data["episodes"][0]["watched"] = json!(true);
+        data["episodes"][0]["watchedHistory"] = json!(-1);
+        data["user_status"]["payed"] = json!(1);
+        data["user_status"]["progress"] = json!({
+            "last_ep_id": data["episodes"][0]["id"],
+            "last_ep_index": "P1",
+            "last_time": -1,
+        });
+        let list = json!({ "items": data["episodes"], "page": data["episode_page"] });
+
+        let info = ApiEnvelope::<CourseInfo>::from_slice(&serde_json::to_vec(&response).unwrap())
+            .unwrap()
+            .into_payload()
+            .unwrap();
+        assert_eq!(info.episodes[0].watched_history, -1);
+        assert_eq!(info.user_status.progress.as_ref().unwrap().last_time, -1);
+        let list: CourseEpList = serde_json::from_value(list).unwrap();
+        assert_eq!(list.items[0].watched_history, -1);
+        let request = PageRequest::first(PagedSourceKind::CheeseEpisodes, None);
+        let ep_id = info.episodes[2].id;
+        let focused = ResolvedCheesePage::from_info_episodes(info.clone(), request, Some(ep_id));
+        let paged = ResolvedCheesePage::from_info_and_list(info, list, request);
+        assert_eq!(focused.focused_ep_id, Some(ep_id));
+        assert_eq!(focused.episodes[2].ep_id, ep_id);
+        assert_eq!(focused.episodes.len(), 7);
+        assert_eq!(paged.episodes, focused.episodes);
     }
 
     #[test]

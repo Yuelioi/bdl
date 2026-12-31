@@ -47,7 +47,8 @@ impl<'a> CreativeCenterClient<'a> {
         season_price: Option<u32>,
     ) -> BpiResult<u64> {
         // 校验 csrf
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let mut form = vec![
             ("title", title.to_string()),
@@ -62,7 +63,7 @@ impl<'a> CreativeCenterClient<'a> {
             form.push(("season_price", price.to_string()));
         }
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/add")
             .form(&form)
             .send_bpi_payload("creativecenter.season.create")
@@ -81,11 +82,12 @@ impl<'a> CreativeCenterClient<'a> {
     /// # 文档
     /// [删除合集](https://github.com/Yuelioi/bilibili-API-collect/tree/cfc5fddcc8a94b74d91970bb5b4eaeb349addc47/docs/creativecenter/season/del.md#删除合集)
     pub async fn season_delete(&self, season_id: u64) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let form = vec![("id", season_id.to_string()), ("csrf", csrf)];
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/del")
             .form(&form)
             .send_bpi_optional_payload("creativecenter.season.delete")
@@ -110,14 +112,15 @@ impl<'a> CreativeCenterClient<'a> {
         episodes: Vec<EpisodeAdd>,
     ) -> BpiResult<Option<serde_json::Value>> {
         // 校验 csrf
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let payload = json!({
             "sectionId": section_id,
             "episodes": episodes
         });
 
-        self.client
+        session
             .post("https://member.bilibili.com/x2/creative/web/season/section/episodes/add")
             .query(&[("csrf", csrf)])
             .json(&payload)

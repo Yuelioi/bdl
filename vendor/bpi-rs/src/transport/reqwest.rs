@@ -4,9 +4,9 @@ use reqwest::{Client, RequestBuilder};
 
 use crate::{BpiError, BpiResult};
 
-use super::{RequestMetadata, ResponseMetadata, TransportResponse};
+use super::{RequestMetadata, ResponseMetadata, TransportResponse, observer};
 
-/// endpoint 模块迁移期间使用的基于 reqwest 的 transport 占位类型。
+/// 复用一个连接池，统一检查 HTTP 状态。业务响应由协议层处理。
 #[derive(Debug, Clone)]
 pub struct ReqwestTransport {
     client: Client,
@@ -21,11 +21,36 @@ impl ReqwestTransport {
         &self.client
     }
 
+    /// 需要 Cookie 等响应头的登录接口也使用相同的 HTTP 状态与错误处理。
+    pub(crate) async fn send_checked(builder: RequestBuilder) -> BpiResult<reqwest::Response> {
+        Self::send_observed(builder, None).await
+    }
+
+    async fn send_observed(
+        builder: RequestBuilder,
+        permit: Option<&mut (dyn observer::RequestPermit + 'static)>,
+    ) -> BpiResult<reqwest::Response> {
+        let response = builder.send().await?;
+        if let Some(permit) = permit {
+            permit.observe(response.status().as_u16(), response.headers(), &[])?;
+        }
+        if !response.status().is_success() {
+            return Err(BpiError::http(response.status().as_u16()));
+        }
+        Ok(response)
+    }
+
+    /// 私密请求不得把路径、临时签名、文件名或正文传给日志。
+    #[cfg(feature = "creativecenter")]
+    pub(crate) async fn send_private(builder: RequestBuilder) -> BpiResult<bytes::Bytes> {
+        Ok(Self::send_checked(builder).await?.bytes().await?)
+    }
+
     pub async fn send_request_builder(
         builder: RequestBuilder,
         endpoint: &str,
     ) -> BpiResult<TransportResponse> {
-        let retry = if super::observer::retry_transient_get()
+        let retry = if observer::retry_transient_get()
             && RequestMetadata::from_builder(&builder, endpoint)
                 .is_some_and(|metadata| metadata.method == reqwest::Method::GET)
         {
@@ -49,38 +74,14 @@ impl ReqwestTransport {
     }
 
     async fn send_once(builder: RequestBuilder, endpoint: &str) -> BpiResult<TransportResponse> {
-        let request_metadata = RequestMetadata::from_builder(&builder, endpoint);
-        if let Some(metadata) = &request_metadata {
-            tracing::info!(
-                endpoint = metadata.endpoint.as_str(),
-                method = %metadata.method,
-                url = metadata.sanitized_url.as_str(),
-                "sending Bilibili request"
-            );
-        } else {
-            tracing::info!(endpoint, "sending Bilibili request");
-        }
-
-        let mut permit = super::observer::before().await?;
+        let mut permit = observer::before().await?;
+        tracing::info!(endpoint, "发送请求");
         let start = Instant::now();
-        let response = builder.send().await.map_err(BpiError::from)?;
+        let response = Self::send_observed(builder, permit.as_deref_mut()).await?;
         let status = response.status();
-        let headers = response.headers().clone();
-        if let Some(permit) = &mut permit {
-            permit.observe(status.as_u16(), &headers, &[])?;
-        }
-
-        if !status.is_success() {
-            tracing::error!(
-                endpoint,
-                status = status.as_u16(),
-                "Bilibili request returned HTTP error"
-            );
-            return Err(BpiError::http(status.as_u16()));
-        }
-
-        let body = response.bytes().await.map_err(BpiError::from)?;
-        if let Some(permit) = &mut permit {
+        let observed = permit.map(|permit| (permit, response.headers().clone()));
+        let body = response.bytes().await?;
+        if let Some((mut permit, headers)) = observed {
             permit.observe(status.as_u16(), &headers, &body)?;
         }
         let duration = start.elapsed();
@@ -88,7 +89,7 @@ impl ReqwestTransport {
             endpoint,
             status = status.as_u16(),
             duration_ms = duration.as_millis(),
-            "Bilibili request completed"
+            "已收到 HTTP 响应"
         );
 
         Ok(TransportResponse {

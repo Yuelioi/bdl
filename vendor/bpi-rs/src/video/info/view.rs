@@ -33,7 +33,7 @@ pub struct Stat {
     pub evaluation: String,
     #[serde(rename = "argue_msg")]
     pub argue_msg: Option<String>,
-    pub vt: u64,
+    pub vt: i64,
     pub vv: Option<u64>,
 }
 
@@ -185,7 +185,7 @@ pub struct EpisodeArc {
     pub pubdate: u64,
     pub ctime: u64,
     pub desc: String,
-    pub state: u8,
+    pub state: i32,
     pub duration: u64,
     pub rights: Rights,
     pub author: Owner,
@@ -242,7 +242,7 @@ pub struct UgcSeasonStat {
     pub now_rank: i64,
     pub his_rank: i64,
     pub like: u64,
-    pub vt: u64,
+    pub vt: i64,
     pub vv: u64,
 }
 
@@ -280,7 +280,7 @@ pub struct VideoData {
     pub ctime: u64,
     pub desc: String,
     pub desc_v2: Option<Vec<serde_json::Value>>,
-    pub state: u32,
+    pub state: i32,
     pub duration: u64, // 单位为秒
     #[serde(default = "default_forward")] // 仅撞车视频存在此字段
     pub forward: u64,
@@ -336,6 +336,16 @@ mod tests {
     use crate::ids::Aid;
     use crate::video::params::VideoViewParams;
     use crate::{BpiClient, BpiError};
+
+    #[test]
+    fn video_stat_preserves_negative_vt_and_large_view_counts() -> serde_json::Result<()> {
+        let stat: super::Stat = serde_json::from_value(serde_json::json!({
+            "aid":1, "view":u64::MAX, "danmaku":0, "reply":0, "coin":0, "share":0,
+            "now_rank":0, "his_rank":0, "like":0, "dislike":0, "evaluation":"", "vt":-1
+        }))?;
+        assert_eq!((stat.vt, stat.view), (-1, u64::MAX));
+        Ok(())
+    }
 
     #[ignore = "legacy live API test; requires explicit BPI_LIVE_TEST review"]
     #[tokio::test]

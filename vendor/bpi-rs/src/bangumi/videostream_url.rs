@@ -10,7 +10,7 @@ pub struct BangumiVideoStreamData {
     pub base: crate::models::VideoStreamData,
 
     /// 响应码
-    pub code: u32,
+    pub code: i32,
     /// fnver参数
     pub fnver: u32,
     /// 是否为视频项目
@@ -209,6 +209,18 @@ mod tests {
             contract.cases[0].response.fixture_kind.as_deref(),
             Some("sanitized_probe_body")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn stream_preserves_inner_response_code() -> BpiResult<()> {
+        let mut response: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../tests/contracts/bangumi/playurl/responses/anonymous.success.json"
+        ))?;
+        response["result"]["code"] = (-1).into();
+        let stream = serde_json::from_value::<ApiEnvelope<BangumiVideoStreamData>>(response)?
+            .into_payload()?;
+        assert_eq!(stream.code, -1);
         Ok(())
     }
 

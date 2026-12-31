@@ -1,4 +1,4 @@
-//! 音频投币
+//! 音频、歌单、榜单和收藏。
 //!
 //!
 //! [查看 API 文档](https://github.com/Yuelioi/bilibili-API-collect/tree/cfc5fddcc8a94b74d91970bb5b4eaeb349addc47/docs/audio/action.md)
@@ -14,6 +14,7 @@ pub mod info;
 pub mod music_list;
 pub mod musicstream_url;
 pub mod params;
+pub mod playlist;
 pub mod rank;
 pub mod status_number;
 
@@ -23,4 +24,5 @@ pub use params::{
     AudioCollectionToParams, AudioPageParams, AudioRankListParams, AudioRankListType,
     AudioRankPeriodParams, AudioSongParams, AudioStreamUrlParams, AudioStreamUrlWebParams,
 };
+pub use playlist::{AudioPlaylist, PlaylistInfo, PlaylistSong};
 pub use rank::AudioRankSubscribeParams;

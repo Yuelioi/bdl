@@ -132,7 +132,7 @@ impl Account {
         let settings = Config::builder()
             .add_source(File::from(path.to_path_buf()))
             .build()
-            .map_err(|err| BpiError::parse(format!("failed to load account config: {err}")))?;
+            .map_err(|_| BpiError::parse("无法读取账号配置，请检查文件格式"))?;
 
         load_profile_from_settings(&settings, profile)
     }
@@ -196,10 +196,7 @@ fn load_profile_from_settings(
             config::ConfigError::NotFound(_) => {
                 BpiError::invalid_parameter("account_profile", "account profile does not exist")
             }
-            err => BpiError::parse(format!(
-                "failed to parse account profile {}: {err}",
-                profile.section()
-            )),
+            _ => BpiError::parse(format!("无法解析账号配置 {}", profile.section())),
         })
         .and_then(|account| {
             account.validate_complete()?;

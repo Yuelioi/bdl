@@ -397,13 +397,13 @@ mod tests {
             if let Some(body) = local_probe_body("created-list", profile) {
                 let payload = serde_json::from_value::<ApiEnvelope<CreatedFolderListData>>(body)?
                     .into_payload()?;
-                assert!(payload.count >= payload.list.len() as u32);
+                assert!(payload.count >= u32::try_from(payload.list.len()).unwrap());
             }
 
             if let Some(body) = local_probe_body("collected-list", profile) {
                 let payload = serde_json::from_value::<ApiEnvelope<CollectedFolderListData>>(body)?
                     .into_payload()?;
-                assert!(payload.count >= payload.list.len() as u32);
+                assert!(payload.count >= u32::try_from(payload.list.len()).unwrap());
             }
 
             if let Some(body) = local_probe_body("resource-infos", profile) {

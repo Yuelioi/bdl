@@ -30,7 +30,9 @@ where
     {
         let raw = RawEnvelope::<T>::deserialize(deserializer)?;
         Ok(Self {
-            code: raw.code.or(raw.errno).unwrap_or_default(),
+            code: raw
+                .business_code()
+                .ok_or_else(|| serde::de::Error::custom("missing or conflicting business code"))?,
             data: raw.data,
             message: raw.message.or(raw.msg).or(raw.show_msg).unwrap_or_default(),
             status: raw.status,
@@ -39,12 +41,14 @@ where
 }
 
 impl<T> ApiEnvelope<T> {
-    /// 从字节解析 JSON envelope。
+    /// 从字节解析标准响应。业务失败时保留错误码和消息，忽略不符合成功模型的错误数据。
     pub fn from_slice(bytes: &[u8]) -> BpiResult<Self>
     where
         T: DeserializeOwned,
     {
-        serde_json::from_slice(bytes).map_err(BpiError::from)
+        crate::protocol::Receipt::Standard
+            .parse(bytes)
+            .map_err(BpiError::from)
     }
 
     /// 如果此 envelope 表示成功的 API 响应，则返回它。
@@ -73,7 +77,7 @@ impl<T> ApiEnvelope<T> {
     /// 不检查响应码，直接提取必需 payload。
     ///
     /// 这是为 payload 包含业务状态的 endpoint 保留的，例如 QR 轮询。
-    pub fn into_data(self) -> Result<T, BpiError> {
+    pub fn into_data(self) -> BpiResult<T> {
         self.data.ok_or(BpiError::missing_data())
     }
 }
@@ -83,21 +87,30 @@ pub type BpiResponse<T> = ApiEnvelope<T>;
 
 #[derive(Debug, Deserialize)]
 #[serde(bound(deserialize = "T: Deserialize<'de>"))]
-struct RawEnvelope<T> {
+pub(crate) struct RawEnvelope<T> {
     #[serde(default)]
-    code: Option<i32>,
+    pub(crate) code: Option<i32>,
     #[serde(default)]
-    errno: Option<i32>,
+    pub(crate) errno: Option<i32>,
     #[serde(default, alias = "result")]
-    data: Option<T>,
+    pub(crate) data: Option<T>,
     #[serde(default)]
-    message: Option<String>,
+    pub(crate) message: Option<String>,
     #[serde(default)]
-    msg: Option<String>,
+    pub(crate) msg: Option<String>,
     #[serde(default, rename = "showMsg")]
-    show_msg: Option<String>,
+    pub(crate) show_msg: Option<String>,
     #[serde(default)]
-    status: bool,
+    pub(crate) status: bool,
+}
+
+impl<T> RawEnvelope<T> {
+    pub(crate) fn business_code(&self) -> Option<i32> {
+        match (self.code, self.errno) {
+            (Some(a), Some(b)) if a != b => None,
+            (code, errno) => code.or(errno),
+        }
+    }
 }
 
 #[cfg(test)]

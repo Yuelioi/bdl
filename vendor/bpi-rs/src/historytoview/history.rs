@@ -131,9 +131,10 @@ impl<'a> HistoryToViewClient<'a> {
         &self,
         params: HistoryDeleteParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(HISTORY_DELETE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("historytoview.history.delete")
@@ -142,11 +143,12 @@ impl<'a> HistoryToViewClient<'a> {
 
     /// 清空全部历史记录条目并返回标准 payload 结果。
     pub async fn clear_history(&self) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
         let payload = [("csrf", &csrf)];
 
-        self.client
+        session
             .post(HISTORY_CLEAR_ENDPOINT)
             .form(&payload)
             .send_bpi_optional_payload("historytoview.history.clear")
@@ -158,9 +160,10 @@ impl<'a> HistoryToViewClient<'a> {
         &self,
         params: HistoryShadowSetParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(HISTORY_SHADOW_SET_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("historytoview.history.shadow_set")
@@ -288,7 +291,7 @@ mod tests {
                 } else {
                     let payload = envelope.into_payload()?;
                     assert!(payload.cursor.ps > 0);
-                    assert!(payload.cursor.ps as usize >= payload.list.len());
+                    assert!(usize::try_from(payload.cursor.ps).unwrap() >= payload.list.len());
                 }
             }
 

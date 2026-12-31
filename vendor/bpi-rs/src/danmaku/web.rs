@@ -1,7 +1,4 @@
-//! Web / App 弹幕二进制接口（protobuf，见 bilibili-API-collect `danmaku_proto.md`、`danmaku_view_proto.md`）
-//!
-//! 响应体需使用官方 [`dm.proto`](https://github.com/SocialSisterYi/bilibili-API-collect/tree/master/grpc_api/bilibili/community/service/dm/v1)
-//! 中的 `DmSegMobileReply`、`DmWebViewReply` 等自行反序列化。
+//! 弹幕分段和视图请求参数。响应模型及解码入口见 [super::proto]。
 
 use crate::{BpiError, BpiResult};
 

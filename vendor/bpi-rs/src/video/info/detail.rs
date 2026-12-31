@@ -89,7 +89,7 @@ pub struct DescV2 {
     pub raw_text: String,
     #[serde(rename = "type")]
     pub desc_type: i32,
-    pub biz_id: i32,
+    pub biz_id: i64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -124,18 +124,18 @@ pub struct Owner {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Stat {
     pub aid: i64,
-    pub view: i32,
-    pub danmaku: i32,
-    pub reply: i32,
-    pub favorite: i32,
-    pub coin: i32,
-    pub share: i32,
+    pub view: i64,
+    pub danmaku: i64,
+    pub reply: i64,
+    pub favorite: i64,
+    pub coin: i64,
+    pub share: i64,
     pub now_rank: i32,
     pub his_rank: i32,
-    pub like: i32,
-    pub dislike: i32,
+    pub like: i64,
+    pub dislike: i64,
     pub evaluation: String,
-    pub vt: i32,
+    pub vt: i64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -185,7 +185,7 @@ pub struct Card {
     pub archive_count: i32,
     pub article_count: i32,
     pub follower: i32,
-    pub like_num: i32,
+    pub like_num: i64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -258,7 +258,7 @@ pub struct Space {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Tag {
-    pub tag_id: i32,
+    pub tag_id: i64,
     pub tag_name: String,
     pub music_id: String,
     pub tag_type: String,
@@ -273,14 +273,14 @@ pub struct Reply {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct ReplyItem {
-    pub rpid: i32,
-    pub oid: i32,
+    pub rpid: i64,
+    pub oid: i64,
     #[serde(rename = "type")]
     pub reply_type: i32,
-    pub mid: i32,
-    pub root: i32,
-    pub parent: i32,
-    pub dialog: i32,
+    pub mid: i64,
+    pub root: i64,
+    pub parent: i64,
+    pub dialog: i64,
     pub count: i32,
     pub rcount: i32,
     pub state: i32,
@@ -359,18 +359,18 @@ pub struct RelatedRights {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct RelatedStat {
     pub aid: i64,
-    pub view: i32,
-    pub danmaku: i32,
-    pub reply: i32,
-    pub favorite: i32,
-    pub coin: i32,
-    pub share: i32,
+    pub view: i64,
+    pub danmaku: i64,
+    pub reply: i64,
+    pub favorite: i64,
+    pub coin: i64,
+    pub share: i64,
     pub now_rank: i32,
     pub his_rank: i32,
-    pub like: i32,
-    pub dislike: i32,
-    pub vt: i32,
-    pub vv: i32,
+    pub like: i64,
+    pub dislike: i64,
+    pub vt: i64,
+    pub vv: i64,
     pub fav_g: i32,
     pub like_g: i32,
 }
@@ -416,6 +416,45 @@ mod tests {
     use crate::ids::Aid;
     use crate::video::params::VideoDetailParams;
     use crate::{BpiClient, BpiError};
+
+    #[test]
+    fn video_counts_can_exceed_32_bits() -> serde_json::Result<()> {
+        let wide = 1_i64 << 32;
+        let data = serde_json::json!({
+            "aid":wide,"view":wide,"danmaku":wide,"reply":wide,"favorite":wide,"coin":wide,
+            "share":wide,"now_rank":0,"his_rank":0,"like":wide,"dislike":wide,
+            "evaluation":"","vt":-1,"vv":wide,"fav_g":0,"like_g":0
+        });
+        let main: super::Stat = serde_json::from_value(data.clone())?;
+        let other: super::RelatedStat = serde_json::from_value(data)?;
+        assert_eq!(
+            (main.view, main.vt, other.vv, other.vt),
+            (wide, -1, wide, -1)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reply_identifiers_retain_all_64_bits() -> serde_json::Result<()> {
+        let id = i64::from(u32::MAX) + 1;
+        let item: super::ReplyItem = serde_json::from_value(serde_json::json!({
+            "rpid":id, "oid":id+1, "mid":id+2, "root":id+3, "parent":id+4, "dialog":i64::MAX,
+            "type":1, "count":0, "rcount":0, "state":0, "fansgrade":0, "attr":0,
+            "ctime":0, "like":0, "action":0, "assist":0, "show_follow":false
+        }))?;
+        assert_eq!(
+            [
+                item.rpid,
+                item.oid,
+                item.mid,
+                item.root,
+                item.parent,
+                item.dialog
+            ],
+            [id, id + 1, id + 2, id + 3, id + 4, i64::MAX]
+        );
+        Ok(())
+    }
 
     #[ignore = "legacy live API test; requires explicit BPI_LIVE_TEST review"]
     #[tokio::test]

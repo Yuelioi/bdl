@@ -1,5 +1,16 @@
 //! 登录相关
 
+// 登录链接、手机号码、验证码和会话材料只允许调用方显式读取。
+macro_rules! private_debug {
+    ($name:ident) => {
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!($name)).finish_non_exhaustive()
+            }
+        }
+    };
+}
+
 pub mod client;
 pub mod cookie_refresh;
 pub mod exit;

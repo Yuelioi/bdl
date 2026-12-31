@@ -1,26 +1,27 @@
-use crate::ApiEnvelope;
 use crate::BilibiliRequest;
 use crate::BpiError;
 use crate::BpiResult;
 use crate::login::LoginClient;
-use reqwest::header::SET_COOKIE;
-use serde::{Deserialize, Serialize};
-use tracing::{error, info};
+use crate::session::state::Session;
 
-#[derive(Debug, Deserialize, Serialize)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
 pub struct SMSSendData {
     captcha_key: String, // 短信登录 token
 }
+private_debug!(SMSSendData);
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 struct SMSLoginData {
     is_new: bool, // 是否为新用户
     status: i32,  // 0:成功
     url: String,  // 跳转url
 }
+private_debug!(SMSLoginData);
 
 /// 发送 Web SMS 登录验证码的参数。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LoginSmsCodeParams {
     cid: u32,
     tel: String,
@@ -30,6 +31,7 @@ pub struct LoginSmsCodeParams {
     validate: String,
     seccode: String,
 }
+private_debug!(LoginSmsCodeParams);
 
 impl LoginSmsCodeParams {
     /// 创建 SMS 验证码请求参数。
@@ -105,7 +107,7 @@ impl<'a> LoginClient<'a> {
             .await
     }
 
-    /// 短信登录
+    /// 短信登录。仅在平台确认成功且回执包含完整登录信息时替换当前会话。
     ///
     /// * `cid` - 国际冠字码
     /// * `tel` - 手机号码
@@ -114,13 +116,20 @@ impl<'a> LoginClient<'a> {
     pub async fn login_with_sms(
         &self,
         cid: u32,
-        tel: u32,
+        tel: impl ToString,
         captcha_key: &str,
         code: &str,
-    ) -> Result<(), String> {
+    ) -> BpiResult<()> {
+        let tel = tel.to_string();
+        if cid == 0 {
+            return Err(BpiError::invalid_parameter("cid", "国际冠字码不能为 0"));
+        }
+        validate_required("tel", &tel)?;
+        validate_required("captcha_key", captcha_key)?;
+        validate_required("code", code)?;
         let form = vec![
             ("cid", cid.to_string()),
-            ("tel", tel.to_string()),
+            ("tel", tel),
             ("code", code.to_string()),
             ("source", "main_web".to_string()),
             ("captcha_key", captcha_key.to_string()),
@@ -128,56 +137,26 @@ impl<'a> LoginClient<'a> {
             ("keep", true.to_string()),
         ];
 
-        let response = self
-            .client
+        let session = self.client.session();
+        let request = session
             .post("https://passport.bilibili.com/x/passport-login/web/login/sms")
-            .form(&form)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if let Some(cookies) = response
-            .headers()
-            .get_all(SET_COOKIE)
-            .iter()
-            .map(|v| v.to_str().unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join("; ")
-            .into()
-        {
-            info!("登录返回的 Cookie: {}", cookies);
+            .form(&form);
+        let response = crate::transport::ReqwestTransport::send_checked(request).await?;
+        let cookies = response
+            .cookies()
+            .map(|cookie| (cookie.name().to_owned(), cookie.value().to_owned()))
+            .collect();
+        let data: SMSLoginData = crate::protocol::Receipt::Standard
+            .envelope(&response.bytes().await?)?
+            .into_payload()?;
+        if data.status != 0 {
+            return Err(BpiError::auth("短信登录尚未完成"));
         }
-
-        let resp = response
-            .json::<ApiEnvelope<SMSLoginData>>()
-            .await
-            .map_err(|e| {
-                error!("解析短信登录响应失败: {:?}", e);
-                e.to_string()
-            })?;
-
-        if resp.code != 0 {
-            error!("短信登录失败: code={}, message={}", resp.code, resp.message);
-            return Err(resp.message);
+        let next = Session::from_pairs(cookies)?;
+        if next.account.is_none() {
+            return Err(BpiError::auth("登录回执未提供完整账号，未替换当前会话"));
         }
-
-        match resp.code {
-            0 => {
-                info!("短信登录成功");
-                Ok(())
-            }
-            code => {
-                error!("验证码发送失败: code={}, message={}", code, resp.message);
-                let msg = match code {
-                    -400 => "请求错误".to_string(),
-                    1006 => "请输入正确的短信验证码".to_string(),
-                    1007 => "短信验证码已过期".to_string(),
-
-                    _ => resp.message,
-                };
-                Err(msg)
-            }
-        }
+        self.client.replace_if_current(&session, next)
     }
 }
 

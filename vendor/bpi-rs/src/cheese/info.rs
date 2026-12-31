@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CourseInfo {
+    pub cooperators: Option<Vec<CourseCooperator>>,
     pub brief: CourseBrief,
     /// 优惠券；无可用优惠时可能为 null 或省略
     pub coupon: Option<CourseCoupon>,
@@ -35,6 +36,13 @@ pub struct CourseInfo {
     pub title: String,
     pub up_info: CourseUpInfo,
     pub user_status: CourseUserStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CourseCooperator {
+    pub mid: u64,
+    pub nick_name: String,
+    pub role: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,8 +91,9 @@ pub struct CourseEpisode {
     pub status: i32,       // 1 可看、2 不可看
     pub title: String,     // 分集标题
     pub watched: bool,     // 是否观看（需登录 + 正确 Referer）
-    #[serde(rename = "watchedHistory")] // 文档里为驼峰
-    pub watched_history: u64,
+    /// 分集观看进度，保留负数标记。
+    #[serde(rename = "watchedHistory")]
+    pub watched_history: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,7 +163,8 @@ pub struct CourseUpInfo {
 pub struct CoursePendant {
     pub image: String,
     pub name: String,
-    pub pid: u64,
+    /// 无有效挂件时可能返回负数，与通用挂件模型一致。
+    pub pid: i64,
     // pub follower: u64,
 }
 
@@ -171,7 +181,8 @@ pub struct CourseUserStatus {
 pub struct CourseProgress {
     pub last_ep_id: u64,
     pub last_ep_index: String,
-    pub last_time: u64, // 秒
+    /// 上次观看进度（秒），保留负数标记。
+    pub last_time: i64,
 }
 
 // ==========================
@@ -207,6 +218,31 @@ mod tests {
 
     const TEST_SEASON_ID: u64 = 556;
     const TEST_EP_ID: u64 = 20767;
+
+    #[test]
+    fn course_pendant_preserves_signed_identifier() -> serde_json::Result<()> {
+        for pid in [-1, 0, i64::from(u32::MAX) + 1] {
+            let pendant: CoursePendant = serde_json::from_value(serde_json::json!({
+                "image":"", "name":"", "pid":pid
+            }))?;
+            assert_eq!(pendant.pid, pid);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn course_without_coupon_or_discount_decodes() -> BpiResult<()> {
+        // ss877726892 的真实匿名响应没有优惠券，也不返回折扣描述。
+        let payload = ApiEnvelope::<CourseInfo>::from_slice(include_bytes!(
+            "../../tests/fixtures/cheese/no-coupon.sanitized.json"
+        ))?
+        .into_payload()?;
+        assert_eq!(payload.season_id, 877726892);
+        assert_eq!(payload.episodes.len(), 7);
+        assert!(payload.coupon.is_none());
+        assert!(payload.payment.discount_desc.is_empty());
+        Ok(())
+    }
 
     fn contract(name: &str) -> BpiResult<EndpointContract> {
         let bytes = match name {

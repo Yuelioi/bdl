@@ -23,9 +23,10 @@ pub struct CoinResponseData {
 impl<'a> ArticleClient<'a> {
     /// 点赞或取消点赞专栏，并返回标准 payload 结果。
     pub async fn like(&self, params: ArticleLikeParams) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(LIKE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("article.like")
@@ -34,9 +35,10 @@ impl<'a> ArticleClient<'a> {
 
     /// 给专栏投币并返回标准 payload 结果。
     pub async fn coin(&self, params: ArticleCoinParams) -> BpiResult<CoinResponseData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(COIN_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("article.coin")
@@ -48,9 +50,10 @@ impl<'a> ArticleClient<'a> {
         &self,
         params: ArticleFavoriteParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(FAVORITE_ADD_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("article.favorite")
@@ -62,9 +65,10 @@ impl<'a> ArticleClient<'a> {
         &self,
         params: ArticleFavoriteParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(FAVORITE_DEL_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("article.unfavorite")

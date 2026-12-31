@@ -5,13 +5,49 @@ use super::params::VideoRankingListParams;
 
 // --- 获取分区视频排行榜列表 ---
 
-/// 排行榜列表中的单个视频
+/// 排行榜、热门与分区列表共用的稿件。不同榜单的扩展字段仍保留在 inner。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RankingVideoItem {
-    // 文档未提供具体字段，通常与视频详细信息相似
-    // 这里用 serde_json::Value 代替
+    pub aid: u64,
+    pub cid: u64,
+    pub bvid: String,
+    pub title: String,
+    pub state: i32,
+    pub duration: u64,
+    pub owner: RankingOwner,
+    pub stat: RankingStat,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub others: Option<Vec<RankingVideoItem>>,
     #[serde(flatten)]
-    pub inner: serde_json::Value,
+    pub inner: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RankingOwner {
+    pub mid: u64,
+    pub name: String,
+    pub face: String,
+    #[serde(flatten)]
+    pub extra: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RankingStat {
+    pub aid: u64,
+    pub view: u64,
+    pub danmaku: u64,
+    pub reply: u64,
+    pub favorite: u64,
+    pub coin: u64,
+    pub share: u64,
+    pub like: u64,
+    pub dislike: u64,
+    pub now_rank: i64,
+    pub his_rank: i64,
+    pub vt: i64,
+    pub vv: u64,
+    #[serde(flatten)]
+    pub extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 /// 排行榜列表数据

@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::BpiError;
+use crate::BpiResult;
 
 /// B站首页头图数据
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -26,7 +27,7 @@ pub struct HeaderData {
 }
 
 impl HeaderData {
-    pub fn parse_split_layer(&mut self) -> Result<(), BpiError> {
+    pub fn parse_split_layer(&mut self) -> BpiResult<()> {
         let result = serde_json::from_str(&self.split_layer);
         match result {
             Ok(r) => {

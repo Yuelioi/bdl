@@ -17,7 +17,7 @@ pub struct Season {
     pub is_act: u32,
 
     pub is_pay: u32,
-    pub state: u32,
+    pub state: i32,
 
     #[serde(rename = "partState")]
     pub part_state: u32,
@@ -68,7 +68,7 @@ pub struct Section {
 
     pub title: String,
     pub order: u32,
-    pub state: u32,
+    pub state: i32,
 
     #[serde(rename = "partState")]
     pub part_state: u32,

@@ -59,7 +59,7 @@ pub struct SeasonSectionEpisode {
     pub archive_state: i32,
     #[serde(rename = "rejectReason")]
     pub reject_reason: Option<String>,
-    pub state: u32,
+    pub state: i32,
     pub cover: String,
     #[serde(rename = "is_free")]
     pub is_free: u32,

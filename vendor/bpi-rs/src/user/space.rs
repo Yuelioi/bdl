@@ -253,10 +253,11 @@ impl<'a> UserClient<'a> {
         &self,
         params: UserSpaceNoticeSetParams,
     ) -> BpiResult<Option<()>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.into_multipart(&csrf);
 
-        self.client
+        session
             .post("https://api.bilibili.com/x/space/notice/set")
             .multipart(form)
             .send_bpi_optional_payload("user.space_notice.set")

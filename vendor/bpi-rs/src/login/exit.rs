@@ -70,14 +70,18 @@ impl LogoutWebParams {
 impl<'a> LoginClient<'a> {
     /// 登出当前 Web 会话并返回标准 payload 结果。
     pub async fn logout(&self, params: LogoutWebParams) -> BpiResult<LogoutData> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
         let form = params.form_pairs(&csrf);
 
-        self.client
+        let data = session
             .post(LOGOUT_WEB_ENDPOINT)
             .form(&form)
             .send_bpi_payload("login.logout")
-            .await
+            .await?;
+        self.client
+            .replace_if_current(&session, Default::default())?;
+        Ok(data)
     }
 }
 

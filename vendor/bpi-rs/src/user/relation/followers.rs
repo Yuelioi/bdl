@@ -24,8 +24,8 @@ pub struct RelationListItem {
     pub attribute: u8,
     /// 对方关注目标用户时间，秒级时间戳
     pub mtime: Option<u64>,
-    /// 目标用户将对方分组到的 id
-    pub tag: Option<Vec<u64>>,
+    /// 目标用户将对方分到的组，内置分组 ID 可为负数。
+    pub tag: Option<Vec<i64>>,
     /// 目标用户特别关注对方标识，0: 否, 1: 是
     pub special: u8,
     pub contract_info: Option<serde_json::Value>,

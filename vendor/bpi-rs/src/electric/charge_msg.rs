@@ -139,9 +139,10 @@ impl<'a> ElectricClient<'a> {
         &self,
         params: ElectricMessageSendParams,
     ) -> BpiResult<Option<serde_json::Value>> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(ELEC_MESSAGE_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_optional_payload("electric.message.send")
@@ -150,9 +151,10 @@ impl<'a> ElectricClient<'a> {
 
     /// 回复充电留言并返回标准 payload 结果。
     pub async fn reply_remark(&self, params: ElectricRemarkReplyParams) -> BpiResult<u64> {
-        let csrf = self.client.csrf()?;
+        let session = self.client.session();
+        let csrf = session.csrf()?;
 
-        self.client
+        session
             .post(ELEC_REMARK_REPLY_ENDPOINT)
             .form(&params.form_pairs(&csrf))
             .send_bpi_payload("electric.remark.reply")

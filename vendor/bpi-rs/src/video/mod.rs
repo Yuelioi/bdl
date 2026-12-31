@@ -42,3 +42,4 @@ pub use params::{
     VideoViewParams,
 };
 pub use report::VideoWatchProgressParams;
+pub use snapshot::VideoSnapshot;

@@ -68,10 +68,11 @@ impl LoginLogParams {
 }
 
 /// `/x/passport-login/web/qrcode/poll` 的参数。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LoginQrPollParams {
     qrcode_key: String,
 }
+private_debug!(LoginQrPollParams);
 
 impl LoginQrPollParams {
     pub fn new(qrcode_key: impl Into<String>) -> BpiResult<Self> {

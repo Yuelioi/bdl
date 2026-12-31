@@ -509,7 +509,7 @@ pub struct BangumiSeasonStat {
     pub favorites: u64,
     pub series_follow: u64,
     pub views: u64,
-    pub vt: u64,
+    pub vt: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -624,7 +624,7 @@ pub struct BangumiStat {
     pub share: u64,
     #[serde(alias = "play")]
     pub views: u64,
-    pub vt: u64,
+    pub vt: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -714,6 +714,15 @@ mod tests {
     const TEST_SEASON_ID: u64 = 1172; // ssid
     const TEST_EP_ID: u64 = 21265; // epid
     const TEST_MEDIA_ID: u64 = 28220978; //  mdid
+
+    #[test]
+    fn season_and_episode_statistics_preserve_signed_vt() -> serde_json::Result<()> {
+        let stats = serde_json::json!({"favorites":1,"series_follow":2,"views":3,"vt":-1});
+        let season: BangumiSeasonStat = serde_json::from_value(stats.clone())?;
+        let episode: BangumiStat = serde_json::from_value(stats)?;
+        assert_eq!((season.vt, episode.vt), (-1, -1));
+        Ok(())
+    }
 
     #[test]
     fn bangumi_section_episode_stat_accepts_compact_stat_shape() {

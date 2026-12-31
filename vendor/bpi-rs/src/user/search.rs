@@ -17,7 +17,7 @@ pub struct CollectionStat {
     pub season_id: u64,
     pub share: u64,
     pub view: u64,
-    pub vt: u64,
+    pub vt: i64,
     pub vv: u64,
 }
 
@@ -67,14 +67,15 @@ pub struct ContributedVideo {
     pub meta: Option<VideoMeta>,
     pub pic: String,
     pub play: u64,
-    pub playback_position: u64,
+    /// 播放进度百分比，已播完时为 -1。
+    pub playback_position: i64,
     pub review: u64,
     pub season_id: u64,
     pub subtitle: String,
     pub title: String,
     pub typeid: u64,
     pub video_review: u64,
-    pub vt: u64,
+    pub vt: i64,
     pub vt_display: String,
 }
 
@@ -220,6 +221,28 @@ mod tests {
         assert_eq!(
             contract.request.query.get("ps").map(String::as_str),
             Some("30")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn contributed_video_keeps_completed_playback() -> serde_json::Result<()> {
+        // 已收录的投稿列表为空，单独构造包含已看完稿件的列表。
+        let list: ContributedVideoList = serde_json::from_value(serde_json::json!({
+            "vlist": [{
+                "aid":1, "attribute":0, "author":"", "bvid":"", "comment":0,
+                "copyright":"", "created":0, "description":"", "elec_arc_type":0,
+                "enable_vt":0, "hide_click":false, "is_avoided":0, "is_charging_arc":false,
+                "is_lesson_video":0, "is_lesson_finished":0, "is_live_playback":0,
+                "is_pay":0, "is_self_view":true, "is_steins_gate":0, "is_union_video":0,
+                "length":"", "mid":1, "pic":"", "play":0, "playback_position":-1,
+                "review":0, "season_id":0, "subtitle":"", "title":"", "typeid":1,
+                "video_review":0, "vt":-1, "vt_display":""
+            }]
+        }))?;
+        assert_eq!(
+            (list.vlist[0].playback_position, list.vlist[0].vt),
+            (-1, -1)
         );
         Ok(())
     }

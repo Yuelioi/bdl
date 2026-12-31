@@ -126,7 +126,7 @@ impl VideoRankingListParams {
     }
 }
 
-/// `/x/web-interface/dynamic/region` 的参数。
+/// 通过 `/x/web-interface/newlist` 获取分区最新投稿的参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoRegionDynamicParams {
     rid: u32,

@@ -12,7 +12,7 @@ pub struct PreciousVideoData {
     /// 解释（概括）
     pub explain: String,
     /// 视频列表
-    pub list: Vec<serde_json::Value>, // 视频内容复杂，这里用Value代替
+    pub list: Vec<super::ranking::RankingVideoItem>,
 }
 
 #[cfg(test)]

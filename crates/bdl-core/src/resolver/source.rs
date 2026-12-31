@@ -189,14 +189,11 @@ impl SourceResolver {
     }
 
     pub fn from_optional_cookie(cookie: Option<&str>) -> BdlResult<Self> {
-        let http = reqwest::Client::builder()
+        // The SDK disables redirects and automatic retries on both connection pools.
+        let mut builder = BpiClient::builder()
             .timeout(Duration::from_secs(20))
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(|error| crate::error::bpi_error(error))?;
-        let mut builder = BpiClient::builder().reqwest_client(http);
+            .connect_timeout(Duration::from_secs(20))
+            .no_proxy(true);
         if let Some(cookie) = cookie.filter(|value| !value.trim().is_empty()) {
             builder = builder.cookie(cookie);
         }

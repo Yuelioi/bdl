@@ -22,7 +22,7 @@ pub struct RegionPage {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RegionArchivesData {
     /// 视频列表
-    pub archives: Vec<serde_json::Value>, // archives内容复杂，这里用Value代替
+    pub archives: Vec<super::ranking::RankingVideoItem>,
     /// 页面信息
     pub page: RegionPage,
 }

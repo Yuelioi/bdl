@@ -46,11 +46,14 @@ pub struct Stat {
     pub like: u64,
     /// 点踩数
     pub dislike: u64,
+    pub vt: i64,
+    pub vv: u64,
 }
 
 /// 主页推荐视频/直播统计数据
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct HomeRmdStat {
+    pub vt: Option<i64>,
     /// 播放量
     pub view: u64,
     /// 弹幕数

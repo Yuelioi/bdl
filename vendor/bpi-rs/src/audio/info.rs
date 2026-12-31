@@ -266,7 +266,7 @@ mod tests {
         ] {
             let payload = ApiEnvelope::<AudioInfoData>::from_slice(bytes)?.into_payload()?;
 
-            assert_eq!(payload.id, TEST_SID as i64);
+            assert_eq!(payload.id, i64::try_from(TEST_SID).unwrap());
             assert!(!payload.title.is_empty());
         }
         Ok(())
@@ -407,7 +407,7 @@ mod tests {
                 let payload =
                     serde_json::from_value::<ApiEnvelope<AudioInfoData>>(body)?.into_payload()?;
 
-                assert_eq!(payload.id, TEST_SID as i64);
+                assert_eq!(payload.id, i64::try_from(TEST_SID).unwrap());
             }
 
             if let Some(body) = local_probe_body("tags", profile) {
