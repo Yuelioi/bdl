@@ -393,8 +393,15 @@ impl AppState {
         })
     }
 
-    pub fn verify_task_outputs(&self, task_id: &str) -> BdlResult<DownloadTask> {
+    pub fn verify_task_outputs(
+        &self,
+        task_id: &str,
+        skipped: &[std::path::PathBuf],
+    ) -> BdlResult<DownloadTask> {
         self.update_task(task_id, |task| {
+            task.media_selection
+                .artifacts
+                .retain(|artifact| !skipped.contains(&artifact.path));
             task.media_selection.outputs_verified = true;
             Ok(())
         })

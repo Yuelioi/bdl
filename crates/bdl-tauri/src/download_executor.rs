@@ -243,7 +243,7 @@ async fn process_workflow(
     task: &DownloadTask,
     ffmpeg_path: Option<PathBuf>,
 ) -> CommandResult<()> {
-    let warnings =
+    let (warnings, skipped) =
         crate::workflow_execution::execute(task, &state.media_mux(), ffmpeg_path).await?;
     for warning in warnings {
         emit_queue_warning(observer, state, &task.id, &warning);
@@ -255,7 +255,7 @@ async fn process_workflow(
     {
         state.update_resource_status(&task.id, &resource.id, ResourceStatus::Completed)?;
     }
-    let verified = state.verify_task_outputs(&task.id)?;
+    let verified = state.verify_task_outputs(&task.id, &skipped)?;
     cleanup_workflow(observer, state, &verified).await;
     Ok(())
 }

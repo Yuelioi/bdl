@@ -366,6 +366,16 @@ impl DownloadTask {
         self.resources.iter().flat_map(|resource| {
             let source = &resource.target_path;
             let converted = match resource.intent {
+                DownloadResourceIntent::Danmaku if self.media_selection.workflow.is_some() => self
+                    .media_selection
+                    .artifacts
+                    .iter()
+                    .find(|artifact| {
+                        artifact.resource_id.as_ref() == Some(&resource.id)
+                            && !artifact.original
+                            && artifact.path != *source
+                    })
+                    .map(|artifact| artifact.path.clone()),
                 DownloadResourceIntent::Subtitle | DownloadResourceIntent::Danmaku => {
                     let output = self.sidecar_output_path(resource);
                     if output != *source {

@@ -357,6 +357,43 @@ fn retry_paths(task: &DownloadTask) -> impl Iterator<Item = std::path::PathBuf> 
         }))
 }
 
+fn prepare_redownload(part: &mut DownloadTask) -> BdlResult<()> {
+    use bdl_core::error::IoResultExt;
+
+    // The receipt only owns files produced last time. A skipped ASS may now
+    // be produced, but an existing file at that path belongs to someone else.
+    let planned = part
+        .media_selection
+        .workflow
+        .as_ref()
+        .filter(|workflow| {
+            workflow.has_media_output()
+                && workflow.danmaku.enabled
+                && workflow.danmaku.save
+                && workflow.danmaku.format == "ass"
+        })
+        .map(|workflow| {
+            bdl_core::planner::workflow_artifacts(workflow, &part.resources, &part.output_path)
+        });
+    let outputs = planned.iter().flatten().map(|a| a.path.clone());
+    for path in part
+        .resource_paths()
+        .chain(outputs)
+        .filter(|path| !part.retains_path(path))
+    {
+        if path.try_exists().path_context("check_retry_input", &path)? {
+            return Err(bdl_core::BdlError::classified(
+                bdl_core::public_error::ErrorCode::QueueTransitionBlocked,
+                "下载路径已有其他文件，请先移走该文件或创建新任务。",
+            ));
+        }
+    }
+    if let Some(artifacts) = planned {
+        part.media_selection.artifacts = artifacts;
+    }
+    Ok(())
+}
+
 impl RetryReservations {
     pub(crate) fn new(queue: &[DownloadTask], removing: &HashSet<String>) -> Self {
         let mut active = ReservedPaths::new();
@@ -373,20 +410,12 @@ impl RetryReservations {
 
     pub(crate) fn restart(&mut self, task: &mut DownloadTask, mode: ManualRetry) -> BdlResult<()> {
         if task.status == TaskStatus::Completed {
-            for part in task.file_parts() {
-                for path in part
-                    .resource_paths()
-                    .filter(|path| !part.retains_path(path))
-                {
-                    use bdl_core::error::IoResultExt;
-                    if path.try_exists().path_context("check_retry_input", &path)? {
-                        return Err(bdl_core::BdlError::classified(
-                            bdl_core::public_error::ErrorCode::QueueTransitionBlocked,
-                            "临时素材路径已有文件，请先移走该文件或创建新任务。",
-                        ));
-                    }
+            if let Some(post) = &mut task.media_selection.post {
+                for part in post.finished.iter_mut().chain(&mut post.replay) {
+                    prepare_redownload(part)?;
                 }
             }
+            prepare_redownload(task)?;
         }
         let paths: Vec<_> = retry_paths(task).collect();
         if paths.iter().any(|path| {

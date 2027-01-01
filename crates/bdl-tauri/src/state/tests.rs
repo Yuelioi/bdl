@@ -194,6 +194,74 @@ fn deferred_commit_checks_the_frozen_selection_and_preserves_the_queue_id() {
 }
 
 #[test]
+fn redownload_reclaims_skipped_danmaku_without_overwriting_an_unowned_file() {
+    use bdl_core::model::{AssetKind, DerivedAsset, FetchPolicy};
+    use bdl_core::planner::{DownloadOptions, plan_selected_parts};
+    use bdl_core::workflow::DownloadWorkflow;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut tree = video_tree();
+    let part = &mut tree.groups[0].items[0].parts[0];
+    part.streams = vec![
+        media_stream(MediaKind::Video, "https://cdn.example/video.m4s"),
+        media_stream(MediaKind::Audio, "https://cdn.example/audio.m4s"),
+    ];
+    part.assets.push(DerivedAsset::with_urls(
+        AssetKind::Danmaku,
+        FetchPolicy::OnDemand,
+        "xml",
+        vec!["https://cdn.example/danmaku.xml".into()],
+        vec![],
+    ));
+    let selected = [part.id.clone()];
+    let mut workflow = DownloadWorkflow::default();
+    workflow.danmaku.enabled = true;
+    workflow.danmaku.format = "ass".into();
+    workflow.danmaku.retain_original = true;
+    let mut options = DownloadOptions::new(dir.path().to_owned());
+    workflow.apply(&mut options).unwrap();
+    let mut task = plan_selected_parts(&tree, &selected, &options)
+        .unwrap()
+        .remove(0);
+    let planned = task.media_selection.artifacts.clone();
+    let ass = planned
+        .iter()
+        .find(|a| a.path.extension().unwrap() == "ass")
+        .unwrap();
+    let id = task.id.clone();
+    task.status = TaskStatus::Muxing;
+    let state = test_state_with_tasks(dir.path(), vec![task]);
+    let token = state.register_task_cancel_token(&id).unwrap();
+    let verified = state
+        .verify_task_outputs(&id, std::slice::from_ref(&ass.path))
+        .unwrap();
+    assert!(!verified.file_paths().contains(&ass.path));
+    state.complete_download_part(&id, &token).unwrap().unwrap();
+    state.clear_task_cancel_token(&id).unwrap();
+
+    std::fs::create_dir_all(ass.path.parent().unwrap()).unwrap();
+    std::fs::write(&ass.path, b"other file").unwrap();
+    assert!(state.retry_task(&id).is_err());
+    assert_eq!(std::fs::read(&ass.path).unwrap(), b"other file");
+    assert!(
+        !state
+            .task_snapshot(&id)
+            .unwrap()
+            .file_paths()
+            .contains(&ass.path)
+    );
+    std::fs::remove_file(&ass.path).unwrap();
+
+    let retried = state.retry_task(&id).unwrap();
+    assert!(retried.file_paths().contains(&ass.path));
+    assert_eq!(retried.media_selection.artifacts, planned);
+    assert_eq!(
+        state.storage.lock().unwrap().load_tasks().unwrap(),
+        [retried]
+    );
+}
+
+#[test]
 fn retry_does_not_consume_another_downloads_retained_input() {
     let dir = tempfile::tempdir().unwrap();
     let mut task = task_with_id("done");

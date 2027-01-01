@@ -865,7 +865,9 @@ fn workflow_output_extension(
     })
 }
 
-fn workflow_artifacts(
+/// Derive the full output plan from the task's frozen workflow, before any
+/// optional files are skipped or Android export receipts are recorded.
+pub fn workflow_artifacts(
     workflow: &crate::workflow::DownloadWorkflow,
     resources: &[DownloadResource],
     output: &Path,

@@ -134,7 +134,7 @@ pub(super) async fn try_direct_output(
     tokio::task::spawn_blocking(move || storage.confirm_mux_document(&key, &target))
         .await
         .map_err(worker_error)??;
-    let verified = state.verify_task_outputs(&task.id)?;
+    let verified = state.verify_task_outputs(&task.id, &[])?;
     if let Some(completed) = state.complete_download_part(&task.id, cancel)? {
         for warning in cleanup_verified_inputs(&verified).await {
             emit_queue_warning(observer, state, &task.id, &warning);
