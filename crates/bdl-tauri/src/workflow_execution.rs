@@ -9,15 +9,23 @@ use std::path::{Path, PathBuf};
 use tokio::fs;
 
 pub(crate) async fn outputs_complete(task: &DownloadTask) -> BdlResult<bool> {
-    if task.media_selection.artifacts.is_empty() {
-        return Ok(false);
-    }
-    for artifact in &task.media_selection.artifacts {
+    outputs_complete_except(task, &[]).await
+}
+
+async fn outputs_complete_except(task: &DownloadTask, skipped: &[PathBuf]) -> BdlResult<bool> {
+    let mut has_output = false;
+    for artifact in task
+        .media_selection
+        .artifacts
+        .iter()
+        .filter(|artifact| !skipped.contains(&artifact.path))
+    {
+        has_output = true;
         if !nonempty(&artifact.path).await? {
             return Ok(false);
         }
     }
-    Ok(true)
+    Ok(has_output)
 }
 
 async fn nonempty(path: &Path) -> BdlResult<bool> {
@@ -62,7 +70,7 @@ pub(crate) async fn execute(
     task: &DownloadTask,
     mux: &MediaMuxBackend,
     ffmpeg: Option<PathBuf>,
-) -> BdlResult<Vec<BdlError>> {
+) -> BdlResult<(Vec<BdlError>, Vec<PathBuf>)> {
     let workflow = task.media_selection.workflow.as_ref().ok_or_else(|| {
         BdlError::classified(ErrorCode::QueueRecipeMissing, "任务缺少下载流程配置。")
     })?;
@@ -90,8 +98,17 @@ pub(crate) async fn execute(
             crate::media_finalize::write_nfo(task, resource).await?;
         }
     }
-    crate::media_finalize::prepare_sidecars(task).await?;
+    let skipped = crate::media_finalize::prepare_sidecars(task).await?;
+    if !skipped.is_empty() {
+        warnings.push(BdlError::classified(
+            ErrorCode::MediaAttachmentMissing,
+            "没有可转换的普通文字弹幕，已跳过 ASS 输出。",
+        ));
+    }
     for artifact in &task.media_selection.artifacts {
+        if skipped.contains(&artifact.path) {
+            continue;
+        }
         let Some(id) = &artifact.resource_id else {
             continue;
         };
@@ -174,13 +191,13 @@ pub(crate) async fn execute(
         )
         .await?;
     }
-    if !outputs_complete(task).await? {
+    if !outputs_complete_except(task, &skipped).await? {
         return Err(BdlError::classified(
             ErrorCode::MediaEmptyOutput,
             "部分输出文件未生成或为空，已保留素材以便重试。",
         ));
     }
-    Ok(warnings)
+    Ok((warnings, skipped))
 }
 
 pub(crate) async fn cleanup(task: &DownloadTask) -> Vec<BdlError> {
@@ -750,6 +767,8 @@ mod tests {
         archive.subtitles.retain_original = true;
         archive.danmaku.format = "html".into();
         archive.danmaku.retain_original = true;
+        let mut empty_danmaku = archive.clone();
+        empty_danmaku.danmaku.format = "ass".into();
         let mut embedded = presets[5].workflow.clone();
         embedded.cover.save = false;
         embedded.subtitles.save = false;
@@ -768,6 +787,7 @@ mod tests {
             ("mp3-cover", mp3_cover, true),
             ("video-and-mp3-cover", video_and_mp3_cover, true),
             ("archive", archive, true),
+            ("archive-empty-danmaku", empty_danmaku, true),
             ("embedded-only", embedded, true),
             ("assets-only", assets, false),
         ] {
@@ -800,7 +820,11 @@ mod tests {
                     .unwrap(),
                     Intent::Danmaku => fs::write(
                         &resource.target_path,
-                        r#"<i><d p="1,1,25,16777215">测试弹幕</d></i>"#,
+                        if name == "archive-empty-danmaku" {
+                            "<i></i>"
+                        } else {
+                            r#"<i><d p="1,1,25,16777215">测试弹幕</d></i>"#
+                        },
                     )
                     .await
                     .unwrap(),
@@ -813,9 +837,20 @@ mod tests {
             } else {
                 MediaMuxBackend::unsupported()
             };
-            execute(&task, &backend, Some(ffmpeg.clone()))
+            let (_, skipped) = execute(&task, &backend, Some(ffmpeg.clone()))
                 .await
                 .unwrap();
+            if name == "archive-empty-danmaku" {
+                assert_eq!(skipped.len(), 1);
+                assert_eq!(skipped[0].extension().unwrap(), "ass");
+                assert!(!skipped[0].exists());
+                assert!(task.output_path.is_file());
+            } else {
+                assert!(skipped.is_empty());
+            }
+            task.media_selection
+                .artifacts
+                .retain(|artifact| !skipped.contains(&artifact.path));
             task.media_selection.outputs_verified = true;
             assert!(cleanup(&task).await.is_empty());
             assert!(outputs_complete(&task).await.unwrap());

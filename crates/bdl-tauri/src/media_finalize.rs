@@ -98,7 +98,13 @@ pub(crate) async fn select_mux_attachments_for_output(
     selection
 }
 
-pub(crate) async fn prepare_sidecars(task: &DownloadTask) -> BdlResult<()> {
+pub(crate) async fn prepare_sidecars(task: &DownloadTask) -> BdlResult<Vec<PathBuf>> {
+    let mut skipped = Vec::new();
+    let has_media_output = task
+        .media_selection
+        .workflow
+        .as_ref()
+        .is_some_and(|workflow| workflow.has_media_output());
     for resource in task
         .resources
         .iter()
@@ -160,6 +166,17 @@ pub(crate) async fn prepare_sidecars(task: &DownloadTask) -> BdlResult<()> {
                         &raw,
                         bdl_core::danmaku::DanmakuFormat::Srt,
                     )?,
+                    Some("ass") if has_media_output => {
+                        let Some(content) = bdl_core::danmaku::xml_to_optional_subtitle(
+                            &raw,
+                            bdl_core::danmaku::DanmakuFormat::Ass,
+                        )?
+                        else {
+                            skipped.push(output);
+                            continue;
+                        };
+                        content
+                    }
                     Some("ass") => bdl_core::danmaku::xml_to_subtitle(
                         &raw,
                         bdl_core::danmaku::DanmakuFormat::Ass,
@@ -183,7 +200,7 @@ pub(crate) async fn prepare_sidecars(task: &DownloadTask) -> BdlResult<()> {
             .await
             .path_context("write_sidecar", &output)?;
     }
-    Ok(())
+    Ok(skipped)
 }
 
 pub(crate) async fn cleanup_converted_sources(task: &DownloadTask) -> BdlResult<()> {

@@ -44,6 +44,16 @@ struct Comment {
 
 /// Bilibili timestamps are seconds relative to the video, not wall-clock time.
 pub fn xml_to_subtitle(xml: &str, format: DanmakuFormat) -> crate::BdlResult<String> {
+    xml_to_optional_subtitle(xml, format)?.ok_or_else(|| crate::BdlError::Planning {
+        message: "弹幕没有可转换的普通文字内容。".into(),
+    })
+}
+
+/// Returns no subtitle when valid XML contains no supported text comments.
+pub fn xml_to_optional_subtitle(
+    xml: &str,
+    format: DanmakuFormat,
+) -> crate::BdlResult<Option<String>> {
     let invalid = |message: String| crate::BdlError::Planning { message };
     let parsed: XmlComments = quick_xml::de::from_str(xml.trim_start_matches('\u{feff}'))
         .map_err(|error| invalid(format!("弹幕 XML 无效：{error}")))?;
@@ -84,7 +94,7 @@ pub fn xml_to_subtitle(xml: &str, format: DanmakuFormat) -> crate::BdlResult<Str
     }
     comments.sort_by_key(|comment| comment.start);
     if comments.is_empty() {
-        return Err(invalid("弹幕没有可转换的普通文字内容。".into()));
+        return Ok(None);
     }
     match format {
         DanmakuFormat::Srt => {
@@ -99,9 +109,9 @@ pub fn xml_to_subtitle(xml: &str, format: DanmakuFormat) -> crate::BdlResult<Str
                     timestamp(comment.start + 4000, false)
                 ));
             }
-            Ok(output)
+            Ok(Some(output))
         }
-        DanmakuFormat::Ass => Ok(comments_to_ass(&comments)),
+        DanmakuFormat::Ass => Ok(Some(comments_to_ass(&comments))),
         _ => Err(invalid("弹幕字幕格式需要选择 SRT 或 ASS。".into())),
     }
 }
@@ -227,6 +237,20 @@ mod tests {
         for xml in ["<i><d", "<i></i>", r#"<i><d p="-1,1,25,0">无效</d></i>"#] {
             assert!(xml_to_subtitle(xml, DanmakuFormat::Srt).is_err());
         }
+    }
+
+    #[test]
+    fn optional_ass_skips_empty_and_unsupported_comments_but_rejects_invalid_xml() {
+        use super::{DanmakuFormat::Ass, xml_to_optional_subtitle};
+
+        for xml in ["<i></i>", r#"<i><d p="1,7,25,0">高级弹幕</d></i>"#] {
+            assert_eq!(xml_to_optional_subtitle(xml, Ass).unwrap(), None);
+        }
+        assert!(xml_to_optional_subtitle("<i><d", Ass).is_err());
+        let ordinary = r#"<i><d p="1,1,25,0">普通弹幕</d></i>"#;
+        let ass = xml_to_optional_subtitle(ordinary, Ass).unwrap().unwrap();
+        assert!(ass.contains("Dialogue:"));
+        assert!(ass.contains("普通弹幕"));
     }
 
     #[test]
